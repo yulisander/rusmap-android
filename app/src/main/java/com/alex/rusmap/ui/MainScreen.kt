@@ -52,6 +52,7 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
@@ -170,6 +171,9 @@ val FullPageSaver: Saver<FullPage?, String> = Saver(
 /** Zoom for a search around a point handed over by another app (`geo:<lat>,<lon>?q=…`). */
 private const val SEARCH_NEAR_ZOOM = 15.0
 
+/** Space kept between a fitted route and the panels around it. */
+private val FIT_MARGIN = 16.dp
+
 /** The full-screen page shown over the tabs, if any; kept across rotation, window resizing and process death. */
 @Composable
 fun rememberFullPage(): MutableState<FullPage?> = rememberSaveable(stateSaver = FullPageSaver) { mutableStateOf(null) }
@@ -260,6 +264,8 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     var showNavigationRationale by rememberSaveable { mutableStateOf(false) }
     var pendingNavigationRouteId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDemo by rememberSaveable { mutableStateOf(false) }
+    // Map height covered by the route planner (top) and results panel (bottom), measured on phones for camera fits.
+    var routeObscured by remember { mutableStateOf<Pair<Dp, Dp>?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -716,7 +722,9 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                         colors = overlayColors,
                         fitPadding = when {
                             twoPane -> PaddingValues(start = 48.dp, top = 96.dp, end = 72.dp, bottom = 96.dp)
-                            tab == MainTab.ROUTE -> PaddingValues(start = 48.dp, top = 300.dp, end = 72.dp, bottom = 360.dp)
+                            tab == MainTab.ROUTE -> routeObscured?.let { (top, bottom) ->
+                                PaddingValues(start = 48.dp, top = top + FIT_MARGIN, end = 72.dp, bottom = bottom + FIT_MARGIN)
+                            } ?: PaddingValues(start = 48.dp, top = 300.dp, end = 72.dp, bottom = 360.dp)
                             else -> PaddingValues(start = 48.dp, top = 180.dp, end = 72.dp, bottom = 340.dp)
                         },
                         vm = vms.map,
@@ -740,6 +748,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                             onEnableDemo = enableDemo,
                             onOpenLicenses = openLicenses,
                             panelsInPane = twoPane,
+                            onObscuredChange = { top, bottom -> routeObscured = top to bottom },
                         )
                         tab == MainTab.MAP || twoPane -> MapTabOverlay(
                             state = mapState,

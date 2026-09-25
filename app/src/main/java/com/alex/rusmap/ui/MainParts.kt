@@ -21,9 +21,19 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.alex.rusmap.R
 import com.alex.rusmap.core.domain.format.CoordinateFormatter
@@ -349,14 +359,31 @@ fun RouteTabOverlay(
     onEnableDemo: () -> Unit,
     onOpenLicenses: () -> Unit,
     panelsInPane: Boolean = false,
+    /** Heights of the map covered by the planner (top) and the results panel (bottom), for camera fits. */
+    onObscuredChange: (top: Dp, bottom: Dp) -> Unit = { _, _ -> },
 ) {
-    Box(Modifier.fillMaxSize()) {
+    val density = LocalDensity.current
+    var overlayBounds by remember { mutableStateOf(Rect.Zero) }
+    var plannerBottom by remember { mutableStateOf<Float?>(null) }
+    var panelTop by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(overlayBounds, plannerBottom, panelTop) {
+        if (overlayBounds.height <= 0f) return@LaunchedEffect
+        val top = (plannerBottom?.minus(overlayBounds.top) ?: 0f).coerceAtLeast(0f)
+        val bottom = (panelTop?.let { overlayBounds.bottom - it } ?: 0f).coerceAtLeast(0f)
+        with(density) { onObscuredChange(top.toDp(), bottom.toDp()) }
+    }
+    Box(Modifier.fillMaxSize().onGloballyPositioned { overlayBounds = it.boundsInRoot() }) {
         if (panelsInPane) {
             Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(8.dp)) { MapBanners(mapState, mapVm::retryStyle) }
             if (mapState.pickingOnMap) Box(Modifier.align(Alignment.Center)) { CenterCrosshair() }
         } else if (!mapState.pickingOnMap) {
             Column(
-                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(8.dp).widthIn(max = PANEL_MAX_WIDTH),
+                Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .padding(8.dp)
+                    .widthIn(max = PANEL_MAX_WIDTH)
+                    .onGloballyPositioned { plannerBottom = it.boundsInRoot().bottom },
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 RoutePlannerCard(state = routeState, actions = routePlannerActions(routeVm, onPick))
@@ -393,7 +420,7 @@ fun RouteTabOverlay(
                         state = routeState,
                         units = units,
                         actions = routeResultActions(routeVm, onFitRoute, onStartNavigation, onStartPreview, onShare, onEnableDemo),
-                        modifier = panelModifier,
+                        modifier = panelModifier.onGloballyPositioned { panelTop = it.boundsInRoot().top },
                     )
                 }
             }

@@ -15,6 +15,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -216,15 +217,19 @@ fun MapLibreHost(
         m.easeCamera(CameraUpdateFactory.newCameraPosition(position), 900)
     }
 
+    val currentFitPadding by rememberUpdatedState(fitPadding)
     LaunchedEffect(map, command?.id) {
         val m = map ?: return@LaunchedEffect
         val cmd = command ?: return@LaunchedEffect
+        // A panel that appears together with the command (a new route's results) is measured first, so the camera
+        // fits into the space the panels really leave free.
+        repeat(2) { withFrameNanos { } }
         val padding = with(density) {
             intArrayOf(
-                fitPadding.calculateLeftPadding(layoutDirection).roundToPx(),
-                fitPadding.calculateTopPadding().roundToPx(),
-                fitPadding.calculateRightPadding(layoutDirection).roundToPx(),
-                fitPadding.calculateBottomPadding().roundToPx(),
+                currentFitPadding.calculateLeftPadding(layoutDirection).roundToPx(),
+                currentFitPadding.calculateTopPadding().roundToPx(),
+                currentFitPadding.calculateRightPadding(layoutDirection).roundToPx(),
+                currentFitPadding.calculateBottomPadding().roundToPx(),
             )
         }
         applyCommand(m, cmd.action, fitIntoView(padding, m.width, m.height))
@@ -274,13 +279,20 @@ private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArr
 
 private const val ANIMATION_MS = 600
 
-/** Scales [padding] (left, top, right, bottom) down so that at least 30% of the map stays usable. */
+/** Share of the map that a camera fit always keeps, however large the overlays are. */
+internal const val MIN_FIT_FRACTION = 0.15f
+
+/**
+ * Scales [padding] (left, top, right, bottom) down so that at least [MIN_FIT_FRACTION] of the map stays usable. Phone
+ * route panels cover ~75 % of the map height: the camera must still fit into the gap between them.
+ */
 internal fun fitIntoView(padding: IntArray, width: Float, height: Float): IntArray {
     if (width <= 0f || height <= 0f) return padding
     val horizontal = padding[0] + padding[2]
     val vertical = padding[1] + padding[3]
-    val sx = if (horizontal > width * 0.7f) width * 0.7f / horizontal else 1f
-    val sy = if (vertical > height * 0.7f) height * 0.7f / vertical else 1f
+    val usable = 1f - MIN_FIT_FRACTION
+    val sx = if (horizontal > width * usable) width * usable / horizontal else 1f
+    val sy = if (vertical > height * usable) height * usable / vertical else 1f
     return intArrayOf((padding[0] * sx).toInt(), (padding[1] * sy).toInt(), (padding[2] * sx).toInt(), (padding[3] * sy).toInt())
 }
 private const val TAG = "RusMapMap"
