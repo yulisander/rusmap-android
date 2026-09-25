@@ -30,6 +30,9 @@ sealed interface StyleState {
 sealed interface CameraAction {
     data class MoveTo(val target: GeoPoint, val zoom: Double? = null) : CameraAction
     data class FitBounds(val box: BoundingBox, val maxZoom: Double = 16.0) : CameraAction
+
+    /** Flat and north-up again (after the tilted, heading-up navigation camera). */
+    data object ResetView : CameraAction
     data object ResetNorth : CameraAction
     data class Tilt(val degrees: Double) : CameraAction
     data class ZoomBy(val delta: Double) : CameraAction

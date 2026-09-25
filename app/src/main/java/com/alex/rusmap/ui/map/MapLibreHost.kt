@@ -265,6 +265,10 @@ private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArr
                 map.animateCamera(CameraUpdateFactory.newCameraPosition(position), ANIMATION_MS)
             }
         }
+        CameraAction.ResetView -> map.animateCamera(
+            CameraUpdateFactory.newCameraPosition(MlCameraPosition.Builder(current).bearing(0.0).tilt(0.0).build()),
+            ANIMATION_MS,
+        )
         CameraAction.ResetNorth -> map.animateCamera(
             CameraUpdateFactory.newCameraPosition(MlCameraPosition.Builder(current).bearing(0.0).build()),
             ANIMATION_MS,

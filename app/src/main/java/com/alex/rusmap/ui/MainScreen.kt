@@ -240,6 +240,16 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     val searchState by vms.search.state.collectAsStateWithLifecycle()
     val routeState by vms.route.state.collectAsStateWithLifecycle()
     val navState by vms.navigation.state.collectAsStateWithLifecycle()
+    // The navigation camera leaves the map tilted and heading-up: once guidance ends, the map is flat and north-up again.
+    var wasNavigating by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(navState.active) {
+        if (navState.active) {
+            wasNavigating = true
+        } else if (wasNavigating) {
+            wasNavigating = false
+            vms.map.moveCamera(CameraAction.ResetView)
+        }
+    }
     val favoritesState by vms.favorites.state.collectAsStateWithLifecycle()
     val transitState by vms.transit.state.collectAsStateWithLifecycle()
     val settingsState by vms.settings.state.collectAsStateWithLifecycle()
