@@ -135,8 +135,12 @@ if [[ ! -f "${ANDROID_AVD_HOME}/${AVD}.ini" ]]; then
     > "${RUN_DIR}/avdmanager.log" 2>&1
 fi
 CONFIG="${ANDROID_AVD_HOME}/${AVD}.avd/config.ini"
-set_config() {
-  if grep -q "^$1=" "${CONFIG}"; then sed -i "s|^$1=.*|$1=$2|" "${CONFIG}"; else echo "$1=$2" >> "${CONFIG}"; fi
+set_config() { # avdmanager writes "key = value", later edits may have written "key=value"
+  local key="${1//./\\.}"
+  if grep -q -E "^${key}[[:space:]]*=" "${CONFIG}"; then
+    sed -i -E "/^${key}[[:space:]]*=/d" "${CONFIG}"
+  fi
+  echo "$1=$2" >> "${CONFIG}"
 }
 set_config hw.ramSize "${RAM_MB}"
 set_config disk.dataPartition.size 2G
@@ -150,6 +154,20 @@ set_config hw.camera.front none
 set_config hw.keyboard yes
 set_config hw.gps yes
 set_config fastboot.forceColdBoot yes
+if [[ "${PROFILE}" == "tablet" ]]; then
+  # medium_tablet is 2560x1600 px at 320 dpi. Software rendering of the map at that size starved the two guest vCPUs
+  # (UI dumps hung while the map was drawn), so by default the same 1280x800 dp window is used at 160 dpi: the layout
+  # depends only on dp and stays identical, while a quarter of the pixels are drawn. RUSMAP_TABLET_DISPLAY=2560x1600@320
+  # restores the full-resolution display on a stronger host.
+  TABLET_DISPLAY="${RUSMAP_TABLET_DISPLAY:-1280x800@160}"
+  if [[ ! "${TABLET_DISPLAY}" =~ ^([0-9]+)x([0-9]+)@([0-9]+)$ ]]; then
+    fail "RUSMAP_TABLET_DISPLAY должен иметь вид ШИРИНАxВЫСОТА@DPI, например 1280x800@160"
+    exit 2
+  fi
+  set_config hw.lcd.width "${BASH_REMATCH[1]}"
+  set_config hw.lcd.height "${BASH_REMATCH[2]}"
+  set_config hw.lcd.density "${BASH_REMATCH[3]}"
+fi
 cp "${CONFIG}" "${RUN_DIR}/avd-config.ini"
 
 # --- Boot --------------------------------------------------------------------------------------------------------
@@ -173,7 +191,7 @@ until [[ "$(timeout 10 "${ADB}" -s "${SERIAL}" shell getprop sys.boot_completed 
   sleep 5
 done
 pass "Android загрузился за $((SECONDS - boot_started)) с"
-info "устройство: Android $(adb_s shell getprop ro.build.version.release | tr -d '\r') (API $(adb_s shell getprop ro.build.version.sdk | tr -d '\r')), $(adb_s shell getprop ro.product.cpu.abi | tr -d '\r'), экран $(adb_s shell wm size | tr -d '\r' | sed 's/.*: //')"
+info "устройство: Android $(adb_s shell getprop ro.build.version.release | tr -d '\r') (API $(adb_s shell getprop ro.build.version.sdk | tr -d '\r')), $(adb_s shell getprop ro.product.cpu.abi | tr -d '\r'), экран $(adb_s shell wm size | tr -d '\r' | sed 's/.*: //'), $(adb_s shell wm density | tr -d '\r' | sed 's/.*: //') dpi"
 for setting in window_animation_scale transition_animation_scale animator_duration_scale; do
   adb_s shell settings put global "${setting}" 0 > /dev/null 2>&1 || true
 done
@@ -247,15 +265,23 @@ sys.exit(1)
 PY
 }
 
-ui_bounds() { # ui_bounds <dump> <exact text> -> "x1 y1 x2 y2"
-  python3 - "$1" "$2" << 'PY'
+ui_two_pane() { # ui_two_pane <dump> -> positions; exit 0 when the search field lies in a pane left of the map view
+  python3 - "$1" << 'PY'
 import re, sys
 import xml.etree.ElementTree as ET
-for node in ET.parse(sys.argv[1]).getroot().iter("node"):
-    if sys.argv[2] in (node.get("text"), node.get("content-desc")):
-        print(*re.findall(r"\d+", node.get("bounds", "")))
-        sys.exit(0)
-sys.exit(1)
+nodes = list(ET.parse(sys.argv[1]).getroot().iter("node"))
+def bounds(node):
+    return [int(v) for v in re.findall(r"\d+", node.get("bounds", ""))]
+search = next((bounds(n) for n in nodes if n.get("text") == "Поиск мест и адресов"), None)
+# MapLibre's MapView announces itself ("...MapLibre..."); its GL surface is the fallback.
+maps = [bounds(n) for n in nodes if "MapLibre" in (n.get("content-desc") or "")] or \
+       [bounds(n) for n in nodes if n.get("class") == "android.view.SurfaceView"]
+if not search or not maps:
+    print("поле поиска или карта не найдены")
+    sys.exit(2)
+m = maps[0]
+print(f"поле поиска x {search[0]}–{search[2]}, карта x {m[0]}–{m[2]} px")
+sys.exit(0 if 0 < m[0] and search[2] <= m[0] else 1)
 PY
 }
 
@@ -342,14 +368,18 @@ if ${ui_available}; then
   else
     fail "главный экран с картой не появился"
   fi
-  if [[ "${PROFILE}" == "tablet" ]]; then
-    screen_width="$(adb_s shell wm size | tr -d '\r' | sed -n 's/.*size: \([0-9]*\)x.*/\1/p' | tail -1)"
-    if map_dump="$(ui_dump tablet-layout)" && read -r x1 _ x2 _ < <(ui_bounds "${map_dump}" "Поиск мест и адресов") &&
-      (( screen_width > 0 && (x2 - x1) * 100 < screen_width * 60 )); then
-      pass "планшет: строка поиска в боковой панели (${x1}–${x2} из ${screen_width} px), карта рядом"
-    else
-      fail "планшет: двухпанельная раскладка не обнаружена (ui-tablet-layout.xml)"
-    fi
+  # Two panes: the search field sits in a side pane entirely left of the map view; one pane: it floats over the map.
+  if layout_dump="$(ui_dump layout)"; then
+    layout="$(ui_two_pane "${layout_dump}")" && layout_rc=0 || layout_rc=$?
+    case "${PROFILE}:${layout_rc}" in
+      tablet:0) pass "планшет: две панели — ${layout} (поиск в боковой панели слева от карты)" ;;
+      phone:1) pass "телефон: одна панель, поиск поверх карты — ${layout}" ;;
+      tablet:1) fail "планшет: двухпанельная раскладка не обнаружена — ${layout} (ui-layout.xml)" ;;
+      phone:0) fail "телефон: неожиданно две панели — ${layout} (ui-layout.xml)" ;;
+      *) fail "раскладка экрана не определена — ${layout} (ui-layout.xml)" ;;
+    esac
+  else
+    fail "раскладка экрана не проверена: снимок интерфейса не получен"
   fi
   sleep 10 # style, tiles (or the offline grid) render
   app_healthy "карта"

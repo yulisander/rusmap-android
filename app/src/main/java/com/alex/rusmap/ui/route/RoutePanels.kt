@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
@@ -36,6 +37,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LocalTextStyle
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.PrimaryTabRow
@@ -62,6 +64,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.alex.rusmap.R
 import com.alex.rusmap.core.domain.geo.PolylineCodec
 import com.alex.rusmap.core.domain.model.Avoidance
@@ -136,7 +139,16 @@ fun RoutePlannerCard(state: RouteUiState, actions: RoutePlannerActions, modifier
                         selected = state.mode == mode,
                         onClick = { actions.setMode(mode) },
                         icon = { Icon(mode.icon(), contentDescription = null) },
-                        text = { Text(modeLabel(mode), maxLines = 1) },
+                        // Four tabs in a 400 dp side pane or with a large system font: shrink «Велосипед» rather than clip it.
+                        text = {
+                            Text(
+                                modeLabel(mode),
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis,
+                                autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = LocalTextStyle.current.fontSize.takeIf { it.isSp } ?: 14.sp),
+                            )
+                        },
                     )
                 }
             }
