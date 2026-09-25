@@ -34,6 +34,15 @@ import com.alex.rusmap.ui.common.RadioRow
 import com.alex.rusmap.ui.common.SectionHeader
 import com.alex.rusmap.ui.common.SwitchRow
 
+@Composable
+private fun DemoEntry(content: @Composable () -> Unit) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(Modifier.weight(1f)) { content() }
+        DemoBadge()
+        Spacer(Modifier.width(16.dp))
+    }
+}
+
 /** Callbacks of the layers & tools sheet. */
 interface LayersActions {
     fun setStyle(choice: MapStyleChoice)
@@ -103,11 +112,15 @@ fun LayersSheet(settings: AppSettings, trafficOn: Boolean, hasRoute: Boolean, ac
                 }
             }
             if (settings.demoMode) {
-                NavigationRow(stringResource(R.string.layers_panorama_open), stringResource(R.string.layers_panorama), Icons.Filled.Streetview) {
-                    actions.openPanorama()
+                DemoEntry {
+                    NavigationRow(stringResource(R.string.layers_panorama_open), stringResource(R.string.layers_panorama), Icons.Filled.Streetview) {
+                        actions.openPanorama()
+                    }
                 }
-                NavigationRow(stringResource(R.string.layers_indoor_open), stringResource(R.string.layers_indoor), Icons.Filled.Domain) {
-                    actions.openIndoor()
+                DemoEntry {
+                    NavigationRow(stringResource(R.string.layers_indoor_open), stringResource(R.string.layers_indoor), Icons.Filled.Domain) {
+                        actions.openIndoor()
+                    }
                 }
             } else {
                 NavigationRow(stringResource(R.string.layers_panorama), providerHint, Icons.Filled.Streetview) { actions.openPanorama() }

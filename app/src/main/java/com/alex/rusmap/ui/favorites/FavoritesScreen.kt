@@ -332,7 +332,7 @@ fun GroupEditorDialog(initial: FavoriteGroup?, onDismiss: () -> Unit, onSave: (S
                         val label = stringResource(colorLabelRes(option))
                         Box(
                             Modifier
-                                .size(40.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(Color(option.argb))
                                 .border(if (option == color) 3.dp else 0.dp, MaterialTheme.colorScheme.onSurface, CircleShape)
@@ -347,7 +347,7 @@ fun GroupEditorDialog(initial: FavoriteGroup?, onDismiss: () -> Unit, onSave: (S
                         val label = stringResource(iconLabelRes(option))
                         Box(
                             Modifier
-                                .size(44.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(if (option == icon) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant)
                                 .selectable(selected = option == icon, role = Role.RadioButton) { icon = option }

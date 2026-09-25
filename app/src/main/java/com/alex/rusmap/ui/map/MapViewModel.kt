@@ -369,7 +369,15 @@ class MapViewModel(
         viewModelScope.launch {
             favoritesRepository.deleteFavorite(favorite.id)
             _state.update { s -> s.copy(sheet = s.sheet?.copy(favorite = null)) }
-            showMessage(MapMessage.FavoriteRemoved)
+            showMessage(MapMessage.FavoriteRemoved(favorite))
+        }
+    }
+
+    /** Undo for [removeFavorite]: stores the place again (as a new row) and refreshes the card. */
+    fun restoreFavorite(favorite: FavoritePlace) {
+        viewModelScope.launch {
+            favoritesRepository.saveFavorite(favorite.copy(id = 0))
+            _state.value.sheet?.place?.let(::refreshFavoriteState)
         }
     }
 

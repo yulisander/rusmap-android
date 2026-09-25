@@ -50,11 +50,12 @@ import com.alex.rusmap.core.domain.error.AppError
 @Composable
 fun DemoBadge(modifier: Modifier = Modifier) {
     val label = stringResource(R.string.map_demo_badge)
+    val description = stringResource(R.string.demo_badge_description)
     Surface(
         color = MaterialTheme.colorScheme.tertiaryContainer,
         contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
         shape = MaterialTheme.shapes.small,
-        modifier = modifier.semantics { contentDescription = "Демо-данные" },
+        modifier = modifier.clearAndSetSemantics { contentDescription = description },
     ) {
         Row(Modifier.padding(horizontal = 6.dp, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
             Icon(Icons.Filled.Science, contentDescription = null, modifier = Modifier.size(14.dp))

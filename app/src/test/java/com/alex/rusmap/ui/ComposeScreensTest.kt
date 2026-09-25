@@ -4,6 +4,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -77,7 +78,8 @@ class ComposeScreensTest {
             }
         }
         compose.onNodeWithText("Требуется поставщик данных").assertIsDisplayed()
-        compose.onAllNodesWithText("ДЕМО", substring = true).fetchSemanticsNodes().let { assertTrue(it.isEmpty(), "no demo data without demo mode") }
+        assertTrue(compose.onAllNodesWithText("ДЕМО", substring = true).fetchSemanticsNodes().isEmpty(), "no demo data without demo mode")
+        assertTrue(compose.onAllNodesWithContentDescription("Демо-данные, вымышленные").fetchSemanticsNodes().isEmpty())
         compose.onNodeWithText("Включить демо-режим").performClick()
         compose.onNodeWithText("Включить демо-режим?").assertIsDisplayed()
         compose.onAllNodesWithText("Включить демо-режим")[1].performClick()
@@ -98,9 +100,9 @@ class ComposeScreensTest {
                 )
             }
         }
-        compose.onNodeWithText("ДЕМО-РЕЖИМ · вымышленные данные, не для поездок").assertIsDisplayed()
+        compose.onNodeWithText("ДЕМО-РЕЖИМ: вымышленные данные, не для поездок").assertIsDisplayed()
         compose.onNodeWithText("Демо-станция «Центральная»").assertIsDisplayed()
-        assertTrue(compose.onAllNodesWithText("ДЕМО").fetchSemanticsNodes().isNotEmpty())
+        assertTrue(compose.onAllNodesWithContentDescription("Демо-данные, вымышленные").fetchSemanticsNodes().isNotEmpty())
     }
 
     @Test
@@ -246,6 +248,29 @@ class ComposeScreensTest {
         compose.onNodeWithText("Найти").assertIsNotEnabled()
         compose.onNodeWithText("Подсказки берутся только из вашей истории и избранного", substring = true).assertIsDisplayed()
         assertEquals(0, submitted)
+    }
+
+    @Test
+    fun indoorDemoPlanHasAnAccessibleRoomList() {
+        val building = com.alex.rusmap.core.data.demo.DemoFixtures.indoorBuildings.single()
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                com.alex.rusmap.ui.indoor.IndoorScreen(FeatureAvailability.DemoOnly, listOf(building), onEnableDemo = {}, onBack = {})
+            }
+        }
+        compose.onNodeWithText("ДЕМО: вымышленное здание, не привязано к реальному месту").assertIsDisplayed()
+        compose.onNodeWithText("Аптека · Услуги").performScrollTo().performClick()
+        compose.onNodeWithText("Выбрано: Аптека").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun indoorWithoutProviderSaysProviderRequired() {
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                com.alex.rusmap.ui.indoor.IndoorScreen(FeatureAvailability.ProviderRequired, emptyList(), onEnableDemo = {}, onBack = {})
+            }
+        }
+        compose.onNodeWithText("Требуется поставщик данных").assertIsDisplayed()
     }
 
     @Test

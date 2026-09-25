@@ -75,7 +75,7 @@ sealed interface MapMessage {
     data object LocationDisabled : MapMessage
     data class LocationDenied(val permanently: Boolean) : MapMessage
     data object FavoriteSaved : MapMessage
-    data object FavoriteRemoved : MapMessage
+    data class FavoriteRemoved(val favorite: FavoritePlace) : MapMessage
     data class ShortcutSaved(val kind: ShortcutKind) : MapMessage
 }
 

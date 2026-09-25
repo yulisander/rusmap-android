@@ -30,7 +30,9 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.unit.dp
 import com.alex.rusmap.R
@@ -106,6 +108,7 @@ private fun SyntheticPanorama(panorama: Panorama) {
             Text(
                 stringResource(R.string.panorama_heading, normalized, RussianInstructionBuilder.compassDirection(normalized)),
                 style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
             )
             Text(CoordinateFormatter.decimal(panorama.location), style = MaterialTheme.typography.bodySmall)
             Text(stringResource(R.string.panorama_drag_hint), style = MaterialTheme.typography.bodySmall)

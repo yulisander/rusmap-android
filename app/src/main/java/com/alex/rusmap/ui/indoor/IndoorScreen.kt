@@ -35,12 +35,19 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.res.stringResource
-import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.LiveRegionMode
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.liveRegion
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import com.alex.rusmap.R
 import com.alex.rusmap.core.domain.model.FeatureAvailability
 import com.alex.rusmap.core.domain.model.IndoorBuilding
@@ -72,7 +79,10 @@ private fun FloorPlan(building: IndoorBuilding) {
     val floor = building.floors[floorIndex]
     val measurer = rememberTextMeasurer()
     val outline = MaterialTheme.colorScheme.outline
-    val labelColor = MaterialTheme.colorScheme.onSurface
+    val labelColor = Color(0xFF1B1B1B)
+    // Plan labels are drawn at a fixed physical size so they keep fitting their rooms at any font scale;
+    // the scalable, accessible names are in the room list below the plan.
+    val labelSize = with(LocalDensity.current) { 11.dp.toSp() }
     Column(Modifier.verticalScroll(rememberScrollState())) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
             Text(building.name, style = MaterialTheme.typography.titleLarge, modifier = Modifier.weight(1f))
@@ -89,13 +99,12 @@ private fun FloorPlan(building: IndoorBuilding) {
                 }, text = { Text(f.name) })
             }
         }
-        val planDescription = floor.rooms.joinToString(", ") { it.name }
         Box(Modifier.padding(16.dp)) {
             Canvas(
                 Modifier
                     .fillMaxWidth()
                     .aspectRatio((building.widthMeters / building.depthMeters).toFloat())
-                    .semantics { contentDescription = planDescription }
+                    .clearAndSetSemantics { }
                     .pointerInput(floor) {
                         detectTapGestures { tap ->
                             val scale = size.width / building.widthMeters
@@ -112,17 +121,41 @@ private fun FloorPlan(building: IndoorBuilding) {
                     val topLeft = Offset(room.x.toFloat() * scale, room.y.toFloat() * scale)
                     val roomSize = Size(room.width.toFloat() * scale, room.height.toFloat() * scale)
                     drawRect(kindColor(room.kind).copy(alpha = if (room.id == selectedRoom) 0.9f else 0.55f), topLeft, roomSize)
-                    drawRect(outline, topLeft, roomSize, style = Stroke(width = 2f))
-                    val layout = measurer.measure(room.name, style = androidx.compose.ui.text.TextStyle(fontSize = 11.sp, color = labelColor))
+                    drawRect(outline, topLeft, roomSize, style = Stroke(width = if (room.id == selectedRoom) 6f else 2f))
+                    val layout = measurer.measure(room.name, style = TextStyle(fontSize = labelSize, color = labelColor))
                     if (layout.size.width < roomSize.width && layout.size.height < roomSize.height) {
                         drawText(layout, topLeft = topLeft + Offset((roomSize.width - layout.size.width) / 2, (roomSize.height - layout.size.height) / 2))
                     }
                 }
             }
         }
+        Text(
+            stringResource(R.string.indoor_rooms),
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(horizontal = 16.dp).semantics { heading() },
+        )
+        floor.rooms.forEach { room ->
+            val kind = stringResource(kindLabel(room.kind))
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .selectable(selected = room.id == selectedRoom, role = Role.RadioButton) { selectedRoom = room.id }
+                    .padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Canvas(Modifier.size(16.dp)) { drawRect(kindColor(room.kind)) }
+                Spacer(Modifier.width(12.dp))
+                Text(stringResource(R.string.indoor_room_item, room.name, kind), style = MaterialTheme.typography.bodyLarge)
+            }
+        }
         selectedRoom?.let { id ->
             floor.rooms.firstOrNull { it.id == id }?.let { room ->
-                Text(stringResource(R.string.indoor_room_selected, room.name), style = MaterialTheme.typography.bodyLarge, modifier = Modifier.padding(horizontal = 16.dp))
+                Text(
+                    stringResource(R.string.indoor_room_selected, room.name),
+                    style = MaterialTheme.typography.bodyLarge,
+                    modifier = Modifier.padding(16.dp).semantics { liveRegion = LiveRegionMode.Polite },
+                )
             }
         }
         Text(stringResource(R.string.indoor_legend), style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(16.dp))

@@ -50,7 +50,6 @@ object RussianInstructionBuilder {
     private fun sentence(m: Maneuver, road: String?, mode: TravelMode, isLastLeg: Boolean): String {
         val onRoad = road?.let { " на «$it»" }.orEmpty()
         val alongRoad = road?.let { " по «$it»" }.orEmpty()
-        val side = sideWord(m.modifier)
         return when (m.type) {
             ManeuverType.DEPART -> {
                 val dir = compassDirection(m.bearingAfter)
@@ -82,9 +81,13 @@ object RussianInstructionBuilder {
                 ManeuverModifier.UTURN -> "Развернитесь$onRoad"
                 else -> "Продолжайте прямо$alongRoad"
             }
-            ManeuverType.MERGE -> "Перестройтесь в поток${side?.let { " $it" }.orEmpty()}$onRoad"
-            ManeuverType.ON_RAMP -> "Въезжайте на съезд${side?.let { " $it" }.orEmpty()}$onRoad"
-            ManeuverType.OFF_RAMP -> "Сверните на съезд${side?.let { " $it" }.orEmpty()}$onRoad"
+            ManeuverType.MERGE -> when (sideOf(m.modifier)) {
+                Side.LEFT -> "Перестройтесь в левый поток$onRoad"
+                Side.RIGHT -> "Перестройтесь в правый поток$onRoad"
+                null -> "Перестройтесь в поток$onRoad"
+            }
+            ManeuverType.ON_RAMP -> "Сверните${directionWord(m.modifier)} на въезд$onRoad"
+            ManeuverType.OFF_RAMP -> "Сверните${directionWord(m.modifier)} на съезд$onRoad"
             ManeuverType.FORK -> when (m.modifier) {
                 ManeuverModifier.LEFT, ManeuverModifier.SLIGHT_LEFT, ManeuverModifier.SHARP_LEFT ->
                     "На развилке держитесь левее$onRoad"
@@ -121,10 +124,19 @@ object RussianInstructionBuilder {
         ManeuverModifier.STRAIGHT, null -> "продолжайте прямо"
     }
 
-    private fun sideWord(modifier: ManeuverModifier?): String? = when (modifier) {
-        ManeuverModifier.LEFT, ManeuverModifier.SLIGHT_LEFT, ManeuverModifier.SHARP_LEFT -> "левее"
-        ManeuverModifier.RIGHT, ManeuverModifier.SLIGHT_RIGHT, ManeuverModifier.SHARP_RIGHT -> "правее"
+    private enum class Side { LEFT, RIGHT }
+
+    private fun sideOf(modifier: ManeuverModifier?): Side? = when (modifier) {
+        ManeuverModifier.LEFT, ManeuverModifier.SLIGHT_LEFT, ManeuverModifier.SHARP_LEFT -> Side.LEFT
+        ManeuverModifier.RIGHT, ManeuverModifier.SLIGHT_RIGHT, ManeuverModifier.SHARP_RIGHT -> Side.RIGHT
         else -> null
+    }
+
+    /** « направо» / « налево» / "" for ramp manoeuvres. */
+    private fun directionWord(modifier: ManeuverModifier?): String = when (sideOf(modifier)) {
+        Side.LEFT -> " налево"
+        Side.RIGHT -> " направо"
+        null -> ""
     }
 
     private val ordinals = listOf(

@@ -39,6 +39,9 @@ class RouteLogicTest {
         assertEquals("На круговом движении выполните второй съезд", text(m(ManeuverType.ROUNDABOUT, exit = 2)))
         assertEquals("На круговом движении выполните 12-й съезд", text(m(ManeuverType.ROTARY, exit = 12)))
         assertEquals("На развилке держитесь правее", text(m(ManeuverType.FORK, ManeuverModifier.SLIGHT_RIGHT)))
+        assertEquals("Перестройтесь в левый поток на «МКАД»", text(m(ManeuverType.MERGE, ManeuverModifier.SLIGHT_LEFT), "МКАД"))
+        assertEquals("Сверните направо на съезд", text(m(ManeuverType.OFF_RAMP, ManeuverModifier.RIGHT)))
+        assertEquals("Сверните на въезд на «Олимпийский проспект»", text(m(ManeuverType.ON_RAMP), "Олимпийский проспект"))
         assertEquals("Вы прибыли в пункт назначения, он справа", text(m(ManeuverType.ARRIVE, ManeuverModifier.RIGHT)))
         assertEquals(
             "Вы прибыли в промежуточную точку",

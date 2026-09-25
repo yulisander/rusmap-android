@@ -22,7 +22,7 @@
     <string name="action_more">Ещё</string>
 
     <!-- Map -->
-    <string name="map_content_description">Интерактивная карта. Жесты: перемещение, масштаб двумя пальцами, поворот и наклон.</string>
+    <string name="map_content_description">Интерактивная карта. Жесты: перемещение, масштабирование двумя пальцами, поворот и наклон.</string>
     <string name="map_search_hint">Поиск мест и адресов</string>
     <string name="map_my_location">Моё местоположение</string>
     <string name="map_follow_on">Следование за местоположением включено</string>
@@ -51,6 +51,7 @@
     <string name="map_pick_point_confirm">Выбрать эту точку</string>
     <string name="map_crosshair">Перекрестие центра карты</string>
     <string name="map_demo_badge">ДЕМО</string>
+    <string name="demo_badge_description">Демо-данные, вымышленные</string>
 
     <!-- Categories -->
     <string name="category_food">Еда</string>
@@ -101,6 +102,7 @@
     <string name="search_pick_my_location">Моё местоположение</string>
     <string name="search_pick_on_map">Выбрать на карте</string>
     <string name="search_attribution">Поиск: Nominatim, данные © участники OpenStreetMap</string>
+    <string name="overpass_attribution">Категории: Overpass API, данные © участники OpenStreetMap</string>
 
     <!-- Place sheet -->
     <string name="place_unnamed">Точка на карте</string>
@@ -123,8 +125,8 @@
     <string name="place_save">Сохранить</string>
     <string name="place_saved">В избранном</string>
     <string name="place_remove_favorite">Удалить из избранного</string>
-    <string name="place_set_home">Сделать «Домом»</string>
-    <string name="place_set_work">Сделать «Работой»</string>
+    <string name="place_set_home">Сделать домом</string>
+    <string name="place_set_work">Сделать работой</string>
     <string name="place_open_osm">Открыть в OpenStreetMap</string>
     <string name="place_fix_map">Сообщить об ошибке на карте</string>
     <string name="place_copied">Координаты скопированы</string>
@@ -162,7 +164,7 @@
     <string name="favorites_name_required">Введите название</string>
     <string name="shortcut_home">Дом</string>
     <string name="shortcut_work">Работа</string>
-    <string name="shortcut_not_set">Не задано. Откройте место на карте и выберите «Сделать «Домом»/«Работой»».</string>
+    <string name="shortcut_not_set">Не задано. Откройте место на карте и в его карточке выберите «Сделать домом» или «Сделать работой».</string>
     <string name="shortcut_clear">Убрать ярлык</string>
     <string name="shortcut_saved">Ярлык «%1$s» сохранён</string>
     <string name="color_red">Красный</string>
@@ -254,7 +256,7 @@
     <string name="demo_enable">Включить демо-режим</string>
     <string name="demo_enable_confirm_title">Включить демо-режим?</string>
     <string name="demo_enable_confirm_text">В демо-режиме транспорт, пробки, панорамы и планы помещений показываются на вымышленных данных с пометкой «ДЕМО». Это только демонстрация интерфейса, не используйте её для поездок.</string>
-    <string name="demo_banner">ДЕМО-РЕЖИМ · вымышленные данные, не для поездок</string>
+    <string name="demo_banner">ДЕМО-РЕЖИМ: вымышленные данные, не для поездок</string>
     <string name="transit_nearby_stops">Остановки рядом с центром карты</string>
     <string name="transit_no_stops">Демо-остановок поблизости нет</string>
     <string name="transit_arrivals">Прибытие</string>
@@ -302,7 +304,7 @@
 
     <!-- Panorama / indoor -->
     <string name="panorama_title">Панорама</string>
-    <string name="panorama_demo_watermark">ДЕМО · синтетическое изображение, не фотография</string>
+    <string name="panorama_demo_watermark">ДЕМО: синтетическое изображение, не фотография</string>
     <string name="panorama_provider_required_text">Панорамы улиц требуют лицензированного источника снимков. Изображения Kakao Roadview не используются и не копируются.</string>
     <string name="panorama_heading">Направление: %1$d° (%2$s)</string>
     <string name="panorama_drag_hint">Проведите пальцем влево или вправо, чтобы осмотреться</string>
@@ -313,6 +315,8 @@
     <string name="indoor_demo_notice">ДЕМО: вымышленное здание, не привязано к реальному месту</string>
     <string name="indoor_legend">Обозначения</string>
     <string name="indoor_room_selected">Выбрано: %1$s</string>
+    <string name="indoor_rooms">Помещения этажа</string>
+    <string name="indoor_room_item">%1$s · %2$s</string>
     <string name="indoor_kind_shop">Магазин</string>
     <string name="indoor_kind_food">Еда</string>
     <string name="indoor_kind_service">Услуги</string>
@@ -445,6 +449,7 @@
     <string name="history_empty_routes">История маршрутов пуста</string>
     <string name="history_clear_all">Очистить всё</string>
     <string name="history_clear_confirm">Удалить все записи в этом разделе?</string>
+    <string name="route_history_clear_confirm">Удалить всю историю маршрутов? Это действие нельзя отменить.</string>
 
     <!-- Onboarding -->
     <string name="onboarding_welcome_title">Добро пожаловать в RusMap</string>

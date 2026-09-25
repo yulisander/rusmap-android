@@ -186,6 +186,11 @@ class MapViewModelTest {
         vm.removeFavorite()
         advanceUntilIdle()
         assertTrue(favorites.favorites.value.isEmpty())
+        val removed = assertIs<MapMessage.FavoriteRemoved>(vm.state.value.message)
+        vm.restoreFavorite(removed.favorite)
+        advanceUntilIdle()
+        assertEquals("Любимая кофейня", favorites.favorites.value.single().title)
+        assertEquals("Любимая кофейня", vm.state.value.sheet?.favorite?.title, "the card shows the restored favourite")
     }
 
     @Test

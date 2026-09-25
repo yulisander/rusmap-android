@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -25,7 +26,6 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -300,7 +300,6 @@ private fun RouteOptionCard(route: Route, all: List<Route>, selected: Boolean, u
     val badges = RouteSelection.badges(all, route)
     val selectedLabel = stringResource(R.string.state_selected)
     Card(
-        onClick = onClick,
         border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,
         colors = CardDefaults.cardColors(
             containerColor = if (selected) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceVariant,
@@ -308,6 +307,7 @@ private fun RouteOptionCard(route: Route, all: List<Route>, selected: Boolean, u
         modifier = Modifier
             .fillMaxWidth()
             .padding(horizontal = 12.dp, vertical = 4.dp)
+            .selectable(selected = selected, role = Role.RadioButton, onClick = onClick)
             .semantics { if (selected) stateDescription = selectedLabel },
     ) {
         Column(Modifier.padding(12.dp)) {
@@ -317,9 +317,13 @@ private fun RouteOptionCard(route: Route, all: List<Route>, selected: Boolean, u
                 Text(formatDistance(route.distanceMeters, units), style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.weight(1f))
                 badges.forEach { badge ->
-                    AssistChip(onClick = onClick, label = {
-                        Text(stringResource(if (badge == RouteSelection.Badge.FASTEST) R.string.route_fastest else R.string.route_shortest))
-                    })
+                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
+                        Text(
+                            stringResource(if (badge == RouteSelection.Badge.FASTEST) R.string.route_fastest else R.string.route_shortest),
+                            style = MaterialTheme.typography.labelMedium,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                        )
+                    }
                     Spacer(Modifier.width(4.dp))
                 }
             }

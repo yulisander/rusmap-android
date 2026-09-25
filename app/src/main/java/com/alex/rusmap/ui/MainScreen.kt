@@ -256,7 +256,14 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             MapMessage.ZoomInForNearby -> snackbar.showSnackbar(resources.getString(R.string.map_zoom_in_for_nearby))
             MapMessage.NearbyEmpty -> snackbar.showSnackbar(resources.getString(R.string.map_nearby_empty))
             MapMessage.FavoriteSaved -> snackbar.showSnackbar(resources.getString(R.string.favorites_saved))
-            MapMessage.FavoriteRemoved -> snackbar.showSnackbar(resources.getString(R.string.favorites_deleted))
+            is MapMessage.FavoriteRemoved -> {
+                val result = snackbar.showSnackbar(
+                    resources.getString(R.string.favorites_deleted),
+                    actionLabel = resources.getString(R.string.action_undo),
+                    duration = SnackbarDuration.Short,
+                )
+                if (result == SnackbarResult.ActionPerformed) vms.map.restoreFavorite(message.favorite)
+            }
             is MapMessage.ShortcutSaved -> snackbar.showSnackbar(
                 resources.getString(R.string.shortcut_saved, resources.getString(shortcutLabelRes(message.kind))),
             )

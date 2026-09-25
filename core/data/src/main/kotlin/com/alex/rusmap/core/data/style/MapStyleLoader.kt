@@ -5,7 +5,9 @@ import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.LabelLanguage
+import com.alex.rusmap.core.domain.util.RateLimiter
 import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+import java.util.concurrent.ConcurrentHashMap
 
 /** A style ready to hand to MapLibre. */
 sealed interface StyleLoad {
@@ -23,9 +25,13 @@ fun interface StyleSource {
  * start), localises its labels and extracts the facts the map layer needs.
  */
 class MapStyleLoader(private val http: HttpGateway) : StyleSource {
+    /** Style hosts are user-configurable, so requests are paced per host even though OpenFreeMap has no limit. */
+    private val limiters = ConcurrentHashMap<String, RateLimiter>()
+
     override suspend fun load(url: String, language: LabelLanguage): StyleLoad {
         val httpUrl = url.toHttpUrlOrNull() ?: return StyleLoad.Unavailable(url, AppError.InvalidInput("style-url"))
-        return when (val answer = http.get(httpUrl, limiter = null)) {
+        val limiter = limiters.getOrPut(httpUrl.host) { RateLimiter(MIN_INTERVAL_MS) }
+        return when (val answer = http.get(httpUrl, limiter)) {
             is Outcome.Failure -> StyleLoad.Unavailable(url, answer.error)
             is Outcome.Success -> {
                 val response = answer.value
@@ -35,5 +41,9 @@ class MapStyleLoader(private val http: HttpGateway) : StyleSource {
                 StyleLoad.Remote(url, StyleLocalizer.localize(response.body, language), facts, response.origin)
             }
         }
+    }
+
+    private companion object {
+        const val MIN_INTERVAL_MS = 1_000L
     }
 }

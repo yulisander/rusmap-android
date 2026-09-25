@@ -26,7 +26,9 @@ class CacheManager(private val context: Context, private val apiClient: OkHttpCl
     }
 
     /** Clears viewed-area map tiles; returns false if MapLibre reported an error. */
-    override suspend fun clearMapCache(): Boolean = suspendCancellableCoroutine { cont ->
+    override suspend fun clearMapCache(): Boolean = withContext(Dispatchers.Main.immediate) { clearMapCacheOnMain() }
+
+    private suspend fun clearMapCacheOnMain(): Boolean = suspendCancellableCoroutine { cont ->
         OfflineManager.getInstance(context).clearAmbientCache(object : OfflineManager.FileSourceCallback {
             override fun onSuccess() {
                 if (cont.isActive) cont.resume(true)
@@ -38,7 +40,10 @@ class CacheManager(private val context: Context, private val apiClient: OkHttpCl
         })
     }
 
-    override suspend fun setMapCacheLimitMb(megabytes: Int): Boolean = suspendCancellableCoroutine { cont ->
+    override suspend fun setMapCacheLimitMb(megabytes: Int): Boolean =
+        withContext(Dispatchers.Main.immediate) { setMapCacheLimitOnMain(megabytes) }
+
+    private suspend fun setMapCacheLimitOnMain(megabytes: Int): Boolean = suspendCancellableCoroutine { cont ->
         OfflineManager.getInstance(context).setMaximumAmbientCacheSize(
             megabytes.toLong() * 1024 * 1024,
             object : OfflineManager.FileSourceCallback {

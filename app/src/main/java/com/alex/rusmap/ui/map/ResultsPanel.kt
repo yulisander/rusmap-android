@@ -30,6 +30,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alex.rusmap.R
+import com.alex.rusmap.core.data.ProviderCatalog
 import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.GeoPoint
@@ -82,8 +83,9 @@ fun ResultsPanel(
                             HorizontalDivider()
                         }
                     }
+                    val fromOverpass = results.places.any { it.providerId == ProviderCatalog.OVERPASS.id }
                     Text(
-                        stringResource(R.string.search_attribution),
+                        stringResource(if (fromOverpass) R.string.overpass_attribution else R.string.search_attribution),
                         style = MaterialTheme.typography.labelSmall,
                         modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
                     )

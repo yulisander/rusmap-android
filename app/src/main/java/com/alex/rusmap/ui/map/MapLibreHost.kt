@@ -5,6 +5,7 @@ import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
+import android.util.Log
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
@@ -25,6 +26,7 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.alex.rusmap.BuildConfig
 import com.alex.rusmap.core.data.style.StyleFacts
 import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.BoundingBox
@@ -98,6 +100,9 @@ fun MapLibreHost(
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
+    // Increments with every setStyle(): callbacks of superseded style loads are ignored, because a replaced
+    // Style throws IllegalStateException ("newer style is loading/has loaded") on any further use.
+    val styleGeneration = remember { intArrayOf(0) }
 
     MapViewLifecycle(mapView)
 
@@ -130,20 +135,28 @@ fun MapLibreHost(
     LaunchedEffect(map, style.json) {
         val m = map ?: return@LaunchedEffect
         val json = style.json ?: return@LaunchedEffect
+        val generation = ++styleGeneration[0]
         loadedStyle = null
         m.setStyle(Style.Builder().fromJson(json)) { loaded ->
-            runCatching { MapOverlays.install(context, loaded, style.facts, colors) }
-            loadedStyle = loaded
+            if (generation != styleGeneration[0] || m.style !== loaded) return@setStyle
+            try {
+                MapOverlays.install(context, loaded, style.facts, colors)
+                loadedStyle = loaded
+            } catch (e: RuntimeException) {
+                if (BuildConfig.DEBUG) Log.w(TAG, "Overlay installation failed", e)
+                // Degrade to the offline grid (it has no provider layers the overlays depend on).
+                currentListener.onMapLoadFailed()
+            }
         }
     }
 
-    LaunchedEffect(loadedStyle, render.results) { loadedStyle?.let { MapOverlays.setResults(it, render.results) } }
-    LaunchedEffect(loadedStyle, render.selected) { loadedStyle?.let { MapOverlays.setSelected(it, render.selected) } }
-    LaunchedEffect(loadedStyle, render.favorites) { loadedStyle?.let { MapOverlays.setFavorites(it, render.favorites) } }
-    LaunchedEffect(loadedStyle, render.route) { loadedStyle?.let { MapOverlays.setRoute(it, render.route) } }
-    LaunchedEffect(loadedStyle, render.measure) { loadedStyle?.let { MapOverlays.setMeasure(it, render.measure) } }
-    LaunchedEffect(loadedStyle, render.simulated) { loadedStyle?.let { MapOverlays.setSimulated(it, render.simulated) } }
-    LaunchedEffect(loadedStyle, render.buildings3d) { loadedStyle?.let { MapOverlays.setBuildings3d(it, render.buildings3d) } }
+    LaunchedEffect(loadedStyle, render.results) { loadedStyle?.update { MapOverlays.setResults(it, render.results) } }
+    LaunchedEffect(loadedStyle, render.selected) { loadedStyle?.update { MapOverlays.setSelected(it, render.selected) } }
+    LaunchedEffect(loadedStyle, render.favorites) { loadedStyle?.update { MapOverlays.setFavorites(it, render.favorites) } }
+    LaunchedEffect(loadedStyle, render.route) { loadedStyle?.update { MapOverlays.setRoute(it, render.route) } }
+    LaunchedEffect(loadedStyle, render.measure) { loadedStyle?.update { MapOverlays.setMeasure(it, render.measure) } }
+    LaunchedEffect(loadedStyle, render.simulated) { loadedStyle?.update { MapOverlays.setSimulated(it, render.simulated) } }
+    LaunchedEffect(loadedStyle, render.buildings3d) { loadedStyle?.update { MapOverlays.setBuildings3d(it, render.buildings3d) } }
 
     // Location puck: activated per style, enabled only with a granted permission.
     LaunchedEffect(map, loadedStyle, locationPermission) {
@@ -260,6 +273,20 @@ private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArr
 }
 
 private const val ANIMATION_MS = 600
+private const val TAG = "RusMapMap"
+
+/**
+ * Applies an overlay update unless the style was replaced meanwhile (MapLibre then throws
+ * IllegalStateException); the replacement style re-installs and re-populates all overlays itself.
+ */
+private inline fun Style.update(block: (Style) -> Unit) {
+    if (!isFullyLoaded) return
+    try {
+        block(this)
+    } catch (_: IllegalStateException) {
+        // Superseded style: nothing to update.
+    }
+}
 
 @Composable
 private fun MapViewLifecycle(mapView: MapView) {

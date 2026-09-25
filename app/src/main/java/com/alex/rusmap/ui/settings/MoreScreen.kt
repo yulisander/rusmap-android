@@ -81,6 +81,8 @@ fun MorePageScaffold(title: String, onBack: () -> Unit, content: @Composable () 
 @Composable
 fun MoreRoot(state: SettingsUiState, vm: SettingsViewModel, open: (MorePage) -> Unit) {
     var confirmClearAll by remember { mutableStateOf(false) }
+    var confirmClearSearch by remember { mutableStateOf(false) }
+    var confirmClearRoutes by remember { mutableStateOf(false) }
     var confirmDemo by remember { mutableStateOf(false) }
     val s = state.settings
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
@@ -113,8 +115,12 @@ fun MoreRoot(state: SettingsUiState, vm: SettingsViewModel, open: (MorePage) -> 
             SwitchRow(stringResource(R.string.settings_save_search_history), checked = s.saveSearchHistory, onChange = vm::setSaveSearchHistory)
             SwitchRow(stringResource(R.string.settings_save_route_history), checked = s.saveRouteHistory, onChange = vm::setSaveRouteHistory)
             NavigationRow(stringResource(R.string.settings_privacy_page), null, Icons.Filled.PrivacyTip) { open(MorePage.PRIVACY) }
-            TextButton(onClick = vm::clearSearchHistory, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.settings_clear_search_history)) }
-            TextButton(onClick = vm::clearRouteHistory, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.settings_clear_route_history)) }
+            TextButton(onClick = { confirmClearSearch = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(stringResource(R.string.settings_clear_search_history))
+            }
+            TextButton(onClick = { confirmClearRoutes = true }, modifier = Modifier.padding(horizontal = 8.dp)) {
+                Text(stringResource(R.string.settings_clear_route_history))
+            }
             TextButton(onClick = { confirmClearAll = true }, modifier = Modifier.padding(horizontal = 8.dp)) { Text(stringResource(R.string.settings_clear_all_data)) }
             HorizontalDivider()
             SectionHeader(stringResource(R.string.settings_data))
@@ -153,11 +159,42 @@ fun MoreRoot(state: SettingsUiState, vm: SettingsViewModel, open: (MorePage) -> 
             onDismiss = { confirmDemo = false },
         )
     }
+    ClearHistoryDialogs(vm, confirmClearSearch, confirmClearRoutes, { confirmClearSearch = false }, { confirmClearRoutes = false })
+}
+
+@Composable
+private fun ClearHistoryDialogs(
+    vm: SettingsViewModel,
+    search: Boolean,
+    routes: Boolean,
+    dismissSearch: () -> Unit,
+    dismissRoutes: () -> Unit,
+) {
+    if (search) {
+        ConfirmDialog(
+            title = stringResource(R.string.settings_clear_search_history),
+            text = stringResource(R.string.search_clear_history_confirm),
+            confirmLabel = stringResource(R.string.action_clear),
+            onConfirm = vm::clearSearchHistory,
+            onDismiss = dismissSearch,
+        )
+    }
+    if (routes) {
+        ConfirmDialog(
+            title = stringResource(R.string.settings_clear_route_history),
+            text = stringResource(R.string.route_history_clear_confirm),
+            confirmLabel = stringResource(R.string.action_clear),
+            onConfirm = vm::clearRouteHistory,
+            onDismiss = dismissRoutes,
+        )
+    }
 }
 
 @Composable
 fun PrivacyPage(vm: SettingsViewModel, onBack: () -> Unit) {
     var confirmClearAll by remember { mutableStateOf(false) }
+    var confirmClearSearch by remember { mutableStateOf(false) }
+    var confirmClearRoutes by remember { mutableStateOf(false) }
     MorePageScaffold(stringResource(R.string.privacy_title), onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             listOf(
@@ -169,8 +206,12 @@ fun PrivacyPage(vm: SettingsViewModel, onBack: () -> Unit) {
                 Text(stringResource(text), style = MaterialTheme.typography.bodyMedium)
             }
             Text(stringResource(R.string.privacy_controls_title), style = MaterialTheme.typography.titleMedium, modifier = Modifier.semantics { heading() })
-            OutlinedButton(onClick = vm::clearSearchHistory, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.settings_clear_search_history)) }
-            OutlinedButton(onClick = vm::clearRouteHistory, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.settings_clear_route_history)) }
+            OutlinedButton(onClick = { confirmClearSearch = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.settings_clear_search_history))
+            }
+            OutlinedButton(onClick = { confirmClearRoutes = true }, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.settings_clear_route_history))
+            }
             OutlinedButton(onClick = vm::clearApiCache, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cache_clear_api)) }
             OutlinedButton(onClick = vm::clearMapCache, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.cache_clear_map)) }
             Button(onClick = { confirmClearAll = true }, modifier = Modifier.fillMaxWidth()) { Text(stringResource(R.string.settings_clear_all_data)) }
@@ -185,6 +226,7 @@ fun PrivacyPage(vm: SettingsViewModel, onBack: () -> Unit) {
             onDismiss = { confirmClearAll = false },
         )
     }
+    ClearHistoryDialogs(vm, confirmClearSearch, confirmClearRoutes, { confirmClearSearch = false }, { confirmClearRoutes = false })
 }
 
 @Composable
