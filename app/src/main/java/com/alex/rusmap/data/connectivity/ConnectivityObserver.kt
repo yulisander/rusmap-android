@@ -27,7 +27,10 @@ class ConnectivityObserver(private val context: Context) {
             }
 
             override fun onLost(network: Network) {
-                trySend(current())
+                // The default network is gone; a replacement arrives through onAvailable. Asking activeNetwork here
+                // raced: right after Wi-Fi and then mobile data went off it still reported the lost network with
+                // internet, so the app stayed «online» and never showed the offline banner.
+                trySend(false)
             }
 
             override fun onCapabilitiesChanged(network: Network, caps: NetworkCapabilities) {
