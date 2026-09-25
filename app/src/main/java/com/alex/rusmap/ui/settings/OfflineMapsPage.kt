@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import com.alex.rusmap.R
 import com.alex.rusmap.core.domain.offline.OfflineMapUse
 import com.alex.rusmap.core.domain.offline.OfflinePackage
+import com.alex.rusmap.platform.launchPicker
 import com.alex.rusmap.ui.common.ConfirmDialog
 import com.alex.rusmap.ui.common.RadioRow
 import com.alex.rusmap.ui.common.SectionHeader
@@ -60,7 +61,7 @@ fun OfflineMapsPage(state: OfflineMapsUiState, vm: OfflineMapsViewModel, onBack:
             Text(stringResource(R.string.offline_intro), style = MaterialTheme.typography.bodyMedium)
             Text(stringResource(R.string.offline_rights), style = MaterialTheme.typography.bodyMedium)
             val importing = state.import is OfflineImportState.Copying
-            Button(onClick = { launcher.launch(MBTILES_TYPES) }, enabled = !importing, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { launcher.launchPicker(context, MBTILES_TYPES) }, enabled = !importing, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.offline_import))
             }
             when (val import = state.import) {

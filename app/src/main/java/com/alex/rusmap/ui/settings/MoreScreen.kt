@@ -54,6 +54,7 @@ import com.alex.rusmap.core.domain.model.ThemeMode
 import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.core.domain.transfer.ImportMode
 import com.alex.rusmap.platform.ExternalActions
+import com.alex.rusmap.platform.launchPicker
 import com.alex.rusmap.ui.common.ConfirmDialog
 import com.alex.rusmap.ui.common.LoadingRow
 import com.alex.rusmap.ui.common.NavigationRow
@@ -328,6 +329,7 @@ fun LicensesPage(onBack: () -> Unit) {
 
 @Composable
 fun TransferPage(state: TransferState, vm: DataTransferViewModel, onBack: () -> Unit) {
+    val context = LocalContext.current
     val fileName = stringResource(R.string.transfer_file_name, LocalDate.now().toString())
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/json")) { uri ->
         if (uri != null) vm.export(uri.toString())
@@ -345,22 +347,22 @@ fun TransferPage(state: TransferState, vm: DataTransferViewModel, onBack: () -> 
     MorePageScaffold(stringResource(R.string.transfer_title), onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.transfer_intro), style = MaterialTheme.typography.bodyMedium)
-            Button(onClick = { exportLauncher.launch(fileName) }, enabled = state != TransferState.Working, modifier = Modifier.fillMaxWidth()) {
+            Button(onClick = { exportLauncher.launchPicker(context, fileName) }, enabled = state != TransferState.Working, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.transfer_export))
             }
             OutlinedButton(
-                onClick = { importLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream")) },
+                onClick = { importLauncher.launchPicker(context, arrayOf("application/json", "text/plain", "application/octet-stream")) },
                 enabled = state != TransferState.Working,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.transfer_import)) }
             HorizontalDivider()
             Text(stringResource(R.string.transfer_gpx_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
             Text(stringResource(R.string.transfer_gpx_intro), style = MaterialTheme.typography.bodyMedium)
-            OutlinedButton(onClick = { gpxExportLauncher.launch(gpxFileName) }, enabled = state != TransferState.Working, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(onClick = { gpxExportLauncher.launchPicker(context, gpxFileName) }, enabled = state != TransferState.Working, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.transfer_gpx_export))
             }
             OutlinedButton(
-                onClick = { gpxImportLauncher.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "application/octet-stream")) },
+                onClick = { gpxImportLauncher.launchPicker(context, arrayOf("application/gpx+xml", "application/xml", "text/xml", "application/octet-stream")) },
                 enabled = state != TransferState.Working,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.transfer_gpx_import)) }

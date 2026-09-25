@@ -7,6 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
+import androidx.activity.result.ActivityResultLauncher
 import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.alex.rusmap.R
@@ -53,3 +54,17 @@ object ExternalActions {
         false
     }
 }
+
+/**
+ * Opens the system file picker (Storage Access Framework). It can be missing or disabled (no «Files» app, kiosk and
+ * work profiles, some emulator images): the launch then throws instead of opening anything, which crashed the app.
+ * Explains with a toast instead; returns whether the picker was started.
+ */
+fun <I> ActivityResultLauncher<I>.launchPicker(context: Context, input: I): Boolean = try {
+    launch(input)
+    true
+} catch (_: ActivityNotFoundException) {
+    android.widget.Toast.makeText(context, R.string.error_no_file_picker, android.widget.Toast.LENGTH_LONG).show()
+    false
+}
+

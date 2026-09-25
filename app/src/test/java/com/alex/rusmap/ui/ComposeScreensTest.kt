@@ -34,6 +34,7 @@ import com.alex.rusmap.core.domain.route.RouteProgressTracker
 import com.alex.rusmap.core.domain.testing.testLRoute
 import com.alex.rusmap.core.domain.testing.testPlace
 import com.alex.rusmap.core.domain.usecase.SearchScope
+import com.alex.rusmap.platform.launchPicker
 import com.alex.rusmap.ui.common.OneShotMessageEffect
 import com.alex.rusmap.ui.map.PlaceSheet
 import com.alex.rusmap.ui.navigation.NavUiState
@@ -396,6 +397,31 @@ class ComposeScreensTest {
             assertEquals(1, layouts.single().lineCount, "$label must not wrap")
             assertFalse(layouts.single().hasVisualOverflow, "$label must fit")
         }
+    }
+
+    @Test
+    fun aMissingFilePickerIsExplainedInsteadOfCrashing() {
+        // Emulator QA: «Выбрать файл MBTiles» on an image without DocumentsUI → FATAL ActivityNotFoundException.
+        val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
+        class FakeLauncher(private val fail: Boolean) : androidx.activity.result.ActivityResultLauncher<Array<String>>() {
+            var launched: Array<String>? = null
+            override fun launch(input: Array<String>, options: androidx.core.app.ActivityOptionsCompat?) {
+                if (fail) throw android.content.ActivityNotFoundException("no OPEN_DOCUMENT handler")
+                launched = input
+            }
+            override fun unregister() = Unit
+            override val contract: androidx.activity.result.contract.ActivityResultContract<Array<String>, *>
+                get() = androidx.activity.result.contract.ActivityResultContracts.OpenDocument()
+        }
+        val missing = FakeLauncher(fail = true)
+        assertFalse(missing.launchPicker(context, arrayOf("*/*")))
+        assertEquals(
+            "Не удалось открыть выбор файлов: на устройстве нет или отключено приложение «Файлы».",
+            org.robolectric.shadows.ShadowToast.getTextOfLatestToast(),
+        )
+        val present = FakeLauncher(fail = false)
+        assertTrue(present.launchPicker(context, arrayOf("*/*")))
+        assertEquals(listOf("*/*"), present.launched?.toList())
     }
 
     @Test

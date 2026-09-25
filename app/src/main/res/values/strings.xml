@@ -549,5 +549,6 @@
     <string name="error_parse">Не удалось разобрать ответ сервиса.</string>
     <string name="error_unexpected">Непредвиденная ошибка.</string>
     <string name="error_no_app_for_action">Нет приложения для этого действия</string>
+    <string name="error_no_file_picker">Не удалось открыть выбор файлов: на устройстве нет или отключено приложение «Файлы».</string>
     <string name="error_deep_link">Ссылка не распознана: %1$s</string>
 </resources>
