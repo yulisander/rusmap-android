@@ -1,6 +1,7 @@
 package com.alex.rusmap.ui
 
 import android.content.Context
+import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -176,7 +177,7 @@ fun NavigationLayer(state: NavUiState, units: UnitSystem, vm: NavigationViewMode
 @Composable
 private fun MapBanners(state: MapUiState, onRetryStyle: () -> Unit) {
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-        if (!state.online) InfoBanner(stringResource(R.string.map_offline_banner), Icons.Filled.CloudOff)
+        if (!state.online) InfoBanner(stringResource(R.string.map_offline_banner), icon = Icons.Filled.CloudOff)
         when (val style = state.style) {
             is StyleState.Fallback -> InfoBanner(
                 text = stringResource(R.string.map_fallback_banner),
@@ -184,7 +185,7 @@ private fun MapBanners(state: MapUiState, onRetryStyle: () -> Unit) {
                 actionLabel = stringResource(R.string.action_retry),
                 onAction = onRetryStyle,
             )
-            is StyleState.Ready -> if (style.origin == DataOrigin.CACHED) InfoBanner(stringResource(R.string.map_cached_style_banner), Icons.Filled.CloudOff)
+            is StyleState.Ready -> if (style.origin == DataOrigin.CACHED) InfoBanner(stringResource(R.string.map_cached_style_banner), icon = Icons.Filled.CloudOff)
             StyleState.Loading -> Unit
         }
     }
@@ -389,6 +390,7 @@ fun LayersLayer(
 /** Place-card actions: view-model calls plus intents to other apps (share, browser, dialer, e-mail). */
 fun placeActions(
     context: Context,
+    resources: Resources,
     vms: MainViewModels,
     unnamed: String,
     onRouteTo: (Place) -> Unit,
@@ -405,10 +407,10 @@ fun placeActions(
     override fun share(place: Place) = ExternalActions.share(
         context,
         ShareTextBuilder.place(place.title(unnamed), place.address?.formatted ?: place.address?.shortLine(), place.location),
-        context.getString(R.string.place_share_title),
+        resources.getString(R.string.place_share_title),
     )
     override fun copyCoordinates(text: String) {
-        ExternalActions.copy(context, context.getString(R.string.place_coordinates), text)
+        ExternalActions.copy(context, resources.getString(R.string.place_coordinates), text)
         android.widget.Toast.makeText(context, R.string.place_copied, android.widget.Toast.LENGTH_SHORT).show()
     }
     override fun openWeb(url: String) {

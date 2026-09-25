@@ -10,8 +10,9 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.material.icons.Icons
@@ -23,7 +24,6 @@ import androidx.compose.material.icons.filled.Star
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -44,9 +44,11 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
@@ -160,6 +162,7 @@ fun rememberMainViewModels(): MainViewModels = MainViewModels(
 @Composable
 fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels()) {
     val context = LocalContext.current
+    val resources = LocalResources.current
     val container = appContainer()
     val mapState by vms.map.state.collectAsStateWithLifecycle()
     val searchState by vms.search.state.collectAsStateWithLifecycle()
@@ -249,46 +252,46 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         val message = mapState.message ?: return@LaunchedEffect
         vms.map.onMessageShown()
         when (message) {
-            is MapMessage.Error -> snackbar.showSnackbar(errorMessage(context, message.error))
-            MapMessage.ZoomInForNearby -> snackbar.showSnackbar(context.getString(R.string.map_zoom_in_for_nearby))
-            MapMessage.NearbyEmpty -> snackbar.showSnackbar(context.getString(R.string.map_nearby_empty))
-            MapMessage.FavoriteSaved -> snackbar.showSnackbar(context.getString(R.string.favorites_saved))
-            MapMessage.FavoriteRemoved -> snackbar.showSnackbar(context.getString(R.string.favorites_deleted))
+            is MapMessage.Error -> snackbar.showSnackbar(errorMessage(resources, message.error))
+            MapMessage.ZoomInForNearby -> snackbar.showSnackbar(resources.getString(R.string.map_zoom_in_for_nearby))
+            MapMessage.NearbyEmpty -> snackbar.showSnackbar(resources.getString(R.string.map_nearby_empty))
+            MapMessage.FavoriteSaved -> snackbar.showSnackbar(resources.getString(R.string.favorites_saved))
+            MapMessage.FavoriteRemoved -> snackbar.showSnackbar(resources.getString(R.string.favorites_deleted))
             is MapMessage.ShortcutSaved -> snackbar.showSnackbar(
-                context.getString(R.string.shortcut_saved, context.getString(shortcutLabelRes(message.kind))),
+                resources.getString(R.string.shortcut_saved, resources.getString(shortcutLabelRes(message.kind))),
             )
             MapMessage.LocationDisabled -> {
                 val result = snackbar.showSnackbar(
-                    context.getString(R.string.location_disabled),
-                    actionLabel = context.getString(R.string.location_enable),
+                    resources.getString(R.string.location_disabled),
+                    actionLabel = resources.getString(R.string.location_enable),
                     duration = SnackbarDuration.Long,
                 )
                 if (result == SnackbarResult.ActionPerformed) ExternalActions.openLocationSettings(context)
             }
             is MapMessage.LocationDenied -> if (message.permanently) {
                 val result = snackbar.showSnackbar(
-                    context.getString(R.string.location_denied_permanently),
-                    actionLabel = context.getString(R.string.action_settings),
+                    resources.getString(R.string.location_denied_permanently),
+                    actionLabel = resources.getString(R.string.action_settings),
                     duration = SnackbarDuration.Long,
                 )
                 if (result == SnackbarResult.ActionPerformed) ExternalActions.openAppSettings(context)
             } else {
-                snackbar.showSnackbar(context.getString(R.string.location_denied))
+                snackbar.showSnackbar(resources.getString(R.string.location_denied))
             }
         }
     }
     LaunchedEffect(routeState.message) {
         val message = routeState.message ?: return@LaunchedEffect
         vms.route.onMessageShown()
-        if (message == RouteMessage.MyLocationUnknown) snackbar.showSnackbar(context.getString(R.string.route_my_location_unknown))
+        if (message == RouteMessage.MyLocationUnknown) snackbar.showSnackbar(resources.getString(R.string.route_my_location_unknown))
     }
     LaunchedEffect(navState.message) {
         val message = navState.message ?: return@LaunchedEffect
         vms.navigation.onMessageShown()
         when (message) {
-            NavMessage.Rerouted -> snackbar.showSnackbar(context.getString(R.string.nav_preview_rerouted))
+            NavMessage.Rerouted -> snackbar.showSnackbar(resources.getString(R.string.nav_preview_rerouted))
             is NavMessage.RerouteFailed -> snackbar.showSnackbar(
-                context.getString(R.string.nav_preview_reroute_failed) + ": " + errorMessage(context, message.error),
+                resources.getString(R.string.nav_preview_reroute_failed) + ": " + errorMessage(resources, message.error),
             )
         }
     }
@@ -302,13 +305,13 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             SettingsMessage.EndpointsSaved -> R.string.providers_saved
             SettingsMessage.EndpointsInvalid -> R.string.providers_invalid
         }
-        snackbar.showSnackbar(context.getString(text))
+        snackbar.showSnackbar(resources.getString(text))
     }
     LaunchedEffect(favoritesState.lastDeleted) {
         favoritesState.lastDeleted ?: return@LaunchedEffect
         val result = snackbar.showSnackbar(
-            context.getString(R.string.favorites_deleted),
-            actionLabel = context.getString(R.string.action_undo),
+            resources.getString(R.string.favorites_deleted),
+            actionLabel = resources.getString(R.string.action_undo),
             duration = SnackbarDuration.Short,
         )
         if (result == SnackbarResult.ActionPerformed) vms.favorites.undoDelete() else vms.favorites.onUndoWindowClosed()
@@ -353,7 +356,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                 searchPurpose = SearchPurpose.Explore
                 vms.search.runQuery(link.query, mapState.visibleArea)
             }
-            is DeepLink.Invalid -> snackbar.showSnackbar(context.getString(R.string.error_deep_link, link.reason))
+            is DeepLink.Invalid -> snackbar.showSnackbar(resources.getString(R.string.error_deep_link, link.reason))
         }
     }
 
@@ -436,8 +439,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             }
         },
     ) {
-        Scaffold(snackbarHost = { SnackbarHost(snackbar) }, contentWindowInsets = WindowInsets(0)) { _ ->
-            Box(Modifier.fillMaxSize()) {
+        Box(Modifier.fillMaxSize()) {
                 MapLayer(
                     mapState = mapState,
                     routeState = routeState,
@@ -459,13 +461,14 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                         },
                         placeActions = placeActions(
                             context = context,
+                            resources = resources,
                             vms = vms,
                             unnamed = unnamed,
                             onRouteTo = ::routeTo,
                             onRouteFrom = ::routeFrom,
                             onSave = { favoriteEditorOpen = true },
                             onPanorama = { fullPage = FullPage.PanoramaAt(it.location) },
-                            shortcutLabel = { context.getString(shortcutLabelRes(it)) },
+                            shortcutLabel = { resources.getString(shortcutLabelRes(it)) },
                         ),
                     )
                     tab == MainTab.ROUTE -> RouteTabOverlay(
@@ -500,7 +503,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                                         durationSeconds = route?.durationSeconds,
                                         units = settings.unitSystem,
                                     ),
-                                    context.getString(R.string.route_share_title),
+                                    resources.getString(R.string.route_share_title),
                                 )
                             }
                         },
@@ -527,9 +530,9 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                                         override fun showOnMap(favorite: FavoritePlace) = showOnMap(favorite.toPlace())
                                         override fun routeTo(favorite: FavoritePlace) = routeTo(favorite.toPlace())
                                         override fun showShortcut(shortcut: Shortcut) =
-                                            showOnMap(shortcut.toPlace(context.getString(shortcutLabelRes(shortcut.kind))))
+                                            showOnMap(shortcut.toPlace(resources.getString(shortcutLabelRes(shortcut.kind))))
                                         override fun routeToShortcut(shortcut: Shortcut) =
-                                            routeTo(shortcut.toPlace(context.getString(shortcutLabelRes(shortcut.kind))))
+                                            routeTo(shortcut.toPlace(resources.getString(shortcutLabelRes(shortcut.kind))))
                                     },
                                 )
                                 MainTab.MORE -> when (morePage) {
@@ -594,7 +597,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                                 vms.map.startPickOnMap()
                                 tab = MainTab.ROUTE
                             },
-                            onLocationUnknown = { scope.launch { snackbar.showSnackbar(context.getString(R.string.route_my_location_unknown)) } },
+                            onLocationUnknown = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.route_my_location_unknown)) } },
                         ),
                     )
                 }
@@ -621,7 +624,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                         }
                     }
                 }
-            }
+                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
         }
     }
 

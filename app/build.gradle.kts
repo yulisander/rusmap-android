@@ -51,6 +51,13 @@ android {
         localeFilters += listOf("ru")
     }
 
+    bundle {
+        // The activity forces the Russian locale; keep all (Russian) resources in the base module.
+        language {
+            enableSplit = false
+        }
+    }
+
     packaging {
         resources {
             excludes += listOf("/META-INF/{AL2.0,LGPL2.1}", "/META-INF/LICENSE*.md")
@@ -100,7 +107,7 @@ val syncRobolectricAndroidAll = tasks.register<Sync>("syncRobolectricAndroidAll"
 
 tasks.withType<Test>().configureEach {
     dependsOn(syncRobolectricAndroidAll)
-    maxHeapSize = "1536m"
+    maxHeapSize = "1280m"
     systemProperty("robolectric.offline", "true")
     systemProperty(
         "robolectric.dependency.dir",

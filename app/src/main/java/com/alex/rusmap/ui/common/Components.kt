@@ -78,8 +78,8 @@ fun DemoBanner(modifier: Modifier = Modifier) {
 @Composable
 fun InfoBanner(
     text: String,
-    icon: ImageVector = Icons.Filled.Info,
     modifier: Modifier = Modifier,
+    icon: ImageVector = Icons.Filled.Info,
     container: androidx.compose.ui.graphics.Color = MaterialTheme.colorScheme.secondaryContainer,
     actionLabel: String? = null,
     onAction: (() -> Unit)? = null,

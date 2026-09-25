@@ -298,7 +298,7 @@ private fun RoutesContent(result: RouteResult.Routes, units: UnitSystem, actions
 @Composable
 private fun RouteOptionCard(route: Route, all: List<Route>, selected: Boolean, units: UnitSystem, onClick: () -> Unit) {
     val badges = RouteSelection.badges(all, route)
-    val selectedLabel = stringResource(R.string.selected)
+    val selectedLabel = stringResource(R.string.state_selected)
     Card(
         onClick = onClick,
         border = if (selected) BorderStroke(2.dp, MaterialTheme.colorScheme.primary) else null,

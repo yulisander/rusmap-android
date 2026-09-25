@@ -11,17 +11,13 @@
     <string name="action_back">Назад</string>
     <string name="action_close">Закрыть</string>
     <string name="action_cancel">Отмена</string>
-    <string name="action_ok">ОК</string>
     <string name="action_save">Сохранить</string>
     <string name="action_delete">Удалить</string>
     <string name="action_edit">Изменить</string>
     <string name="action_retry">Повторить</string>
     <string name="action_undo">Отменить</string>
     <string name="action_share">Поделиться</string>
-    <string name="action_copy">Копировать</string>
     <string name="action_clear">Очистить</string>
-    <string name="action_reset">Сбросить</string>
-    <string name="action_confirm">Подтвердить</string>
     <string name="action_settings">Настройки</string>
     <string name="action_more">Ещё</string>
 
@@ -78,11 +74,8 @@
     <string name="location_denied_permanently">Геолокация запрещена в настройках. Её можно включить в параметрах приложения.</string>
     <string name="location_disabled">Геолокация на устройстве выключена.</string>
     <string name="location_enable">Включить</string>
-    <string name="location_waiting">Определяем местоположение…</string>
-    <string name="location_unknown">Местоположение пока неизвестно</string>
 
     <!-- Search -->
-    <string name="search_title">Поиск</string>
     <string name="search_field_label">Место, адрес или координаты</string>
     <string name="search_submit">Найти</string>
     <string name="search_clear_text">Очистить поле</string>
@@ -99,7 +92,6 @@
     <string name="search_suggestion_coordinates">Перейти к координатам</string>
     <string name="search_suggestion_category">Категория рядом</string>
     <string name="search_suggestion_favorite">Избранное</string>
-    <string name="search_suggestion_history">Из истории</string>
     <string name="search_suggestion_shortcut">Ярлык</string>
     <string name="search_remove_history_item">Удалить из истории</string>
     <string name="search_from_cache">Результаты из кэша (нет сети)</string>
@@ -119,7 +111,6 @@
     <string name="place_distance">Расстояние: %1$s</string>
     <string name="place_distance_from_center">от центра карты</string>
     <string name="place_distance_from_me">от вас</string>
-    <string name="place_other_names">Другие названия</string>
     <string name="place_address">Адрес</string>
     <string name="place_phone">Телефон</string>
     <string name="place_website">Сайт</string>
@@ -194,10 +185,9 @@
     <string name="icon_work">Работа</string>
     <string name="icon_home">Дом</string>
     <string name="icon_pin">Метка</string>
-    <string name="selected">Выбрано</string>
+    <string name="state_selected">Выбрано</string>
 
     <!-- Route planner -->
-    <string name="route_title">Маршрут</string>
     <string name="route_origin">Откуда</string>
     <string name="route_destination">Куда</string>
     <string name="route_via">Через</string>
@@ -210,7 +200,6 @@
     <string name="route_mode_walk">Пешком</string>
     <string name="route_mode_bike">Велосипед</string>
     <string name="route_mode_transit">Транспорт</string>
-    <string name="route_options">Параметры</string>
     <string name="route_avoid_tolls">Без платных дорог</string>
     <string name="route_avoid_motorways">Без автомагистралей</string>
     <string name="route_avoid_ferries">Без паромов</string>
@@ -231,15 +220,12 @@
     <string name="route_limitations">Без учёта пробок. Время в пути — оценка поставщика OSRM.</string>
     <string name="route_provider_attribution">Маршруты: OSRM (FOSSGIS), данные © участники OpenStreetMap</string>
     <string name="route_saved_offline">Сохранённый маршрут из истории (без сети). Нажмите «Повторить», чтобы пересчитать.</string>
-    <string name="route_need_location">Чтобы строить маршрут от вас, разрешите доступ к геолокации или выберите точку вручную.</string>
     <string name="route_my_location_unknown">Местоположение ещё не определено. Попробуйте через несколько секунд или выберите точку вручную.</string>
     <string name="route_transit_provider_required">Маршруты на общественном транспорте требуют лицензированного поставщика данных (расписания GTFS/GTFS-Realtime или API перевозчика). Включите демо-режим, чтобы посмотреть интерфейс на вымышленных данных.</string>
     <string name="route_transit_demo_notice">ДЕМО: вымышленные линии и расписания. Не используйте для поездок.</string>
     <string name="route_transit_transfers">Пересадок: %1$d</string>
     <string name="route_transit_walk">Пешком: %1$s</string>
     <string name="route_transit_stops">Остановок: %1$d</string>
-    <string name="route_transit_leg_walk">Пешком до «%1$s»</string>
-    <string name="route_step_distance">%1$s</string>
 
     <!-- Navigation preview -->
     <string name="nav_preview_banner">СИМУЛЯЦИЯ МАРШРУТА — это предпросмотр, а не навигация по GPS</string>
@@ -258,8 +244,6 @@
     <string name="nav_preview_reroute_failed">Не удалось перестроить маршрут</string>
     <string name="nav_preview_arrived">Вы прибыли в пункт назначения</string>
     <string name="nav_preview_exit">Завершить</string>
-    <string name="nav_preview_start_speech">Начинаем симуляцию маршрута.</string>
-    <string name="nav_preview_in_distance">Через %1$s</string>
 
     <!-- Transit tab -->
     <string name="transit_title">Общественный транспорт</string>
@@ -327,7 +311,6 @@
     <string name="indoor_title">Планы помещений</string>
     <string name="indoor_provider_required_text">Планы помещений (торговые центры, вокзалы, аэропорты) требуют данных от владельцев зданий или лицензированного поставщика.</string>
     <string name="indoor_demo_notice">ДЕМО: вымышленное здание, не привязано к реальному месту</string>
-    <string name="indoor_floor">Этаж</string>
     <string name="indoor_legend">Обозначения</string>
     <string name="indoor_room_selected">Выбрано: %1$s</string>
     <string name="indoor_kind_shop">Магазин</string>
@@ -344,7 +327,6 @@
     <string name="more_title">Ещё</string>
     <string name="more_history">История</string>
     <string name="more_history_subtitle">Поиск и маршруты</string>
-    <string name="settings_title">Настройки</string>
     <string name="settings_appearance">Оформление</string>
     <string name="settings_theme">Тема</string>
     <string name="theme_system">Как в системе</string>
@@ -356,7 +338,6 @@
     <string name="settings_coordinates">Формат координат</string>
     <string name="coordinates_decimal">Десятичные градусы</string>
     <string name="coordinates_dms">Градусы, минуты, секунды</string>
-    <string name="settings_map">Карта</string>
     <string name="settings_language">Язык интерфейса</string>
     <string name="settings_language_value">Русский (основной язык приложения)</string>
     <string name="settings_voice">Озвучивание подсказок в предпросмотре навигации</string>
@@ -377,7 +358,6 @@
     <string name="settings_demo">Демо-режим</string>
     <string name="settings_demo_subtitle">Вымышленные данные для транспорта, пробок, панорам и планов помещений с пометкой «ДЕМО»</string>
     <string name="settings_about">О приложении и лицензии</string>
-    <string name="settings_done">Готово</string>
     <string name="settings_cleared">Удалено</string>
 
     <!-- Cache screen -->
@@ -465,7 +445,6 @@
     <string name="history_empty_routes">История маршрутов пуста</string>
     <string name="history_clear_all">Очистить всё</string>
     <string name="history_clear_confirm">Удалить все записи в этом разделе?</string>
-    <string name="history_open_route">Открыть маршрут</string>
 
     <!-- Onboarding -->
     <string name="onboarding_welcome_title">Добро пожаловать в RusMap</string>

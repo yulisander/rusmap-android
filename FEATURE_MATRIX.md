@@ -1,34 +1,93 @@
-# FEATURE_MATRIX — RusMap vs. возможности, вдохновлённые KakaoMap
+# FEATURE_MATRIX — возможности KakaoMap и их статус в RusMap
 
-> Начальная версия (план). Статусы будут заменены фактическими с доказательствами (файлы, тесты) по мере реализации.
-> RusMap **не является** KakaoMap и не заявляет паритета: закрытые данные Kakao (POI-база, живой транспорт Кореи,
-> пробки, планы помещений, Roadview) недоступны без лицензированных источников.
+RusMap **не является KakaoMap** и не заявляет паритета. Закрытые данные Kakao (POI-база с отзывами, живой транспорт
+Кореи, пробки, Roadview, планы помещений) недоступны без лицензированных источников. Таблица честно показывает,
+что реально работает на открытых данных.
 
-Легенда: **implemented** — работает на открытых данных; **partial** — работает с ограничениями;
-**provider-required** — архитектура/интерфейс есть, нужен лицензированный поставщик (в демо-режиме — вымышленные данные с меткой «ДЕМО»);
-**out-of-scope** — не реализуется.
+Статусы: **implemented** — работает на открытых данных; **partial** — работает с оговорками;
+**provider-required** — есть интерфейс и UI «Требуется поставщик данных», в демо-режиме — вымышленные данные с
+меткой «ДЕМО»; **out-of-scope** — не реализуется в этом проекте.
 
-| Возможность KakaoMap | Планируемый статус | Основание |
+Пути: `D` = `core/domain/src/main/kotlin/com/alex/rusmap/core/domain`, `DT` = `core/data/src/main/kotlin/com/alex/rusmap/core/data`,
+`A` = `app/src/main/java/com/alex/rusmap`, тесты — `*/src/test/…`.
+
+## Карта
+
+| Возможность KakaoMap | Статус | Доказательство / ограничения |
 |---|---|---|
-| Векторная карта, жесты, компас, масштаб | implemented (план) | MapLibre + OpenFreeMap |
-| 3D-вид / здания | implemented (план) | fill-extrusion по высотам OpenMapTiles |
-| Спутниковый снимок (Skyview) | provider-required | нет бесплатного снимка с подходящими условиями |
-| Поиск мест/адресов | partial (план) | Nominatim, без автодополнения (запрещено политикой) |
-| Категории рядом | partial (план) | Nominatim special phrases в пределах экрана; качество = покрытие OSM |
-| Карточка места: отзывы, фото, рейтинги | out-of-scope | нет открытого источника; показываем метаданные OSM |
-| Автомобильные маршруты | partial (план) | FOSSGIS OSRM, без учёта пробок, без SLA |
-| Пешие и велосипедные маршруты | implemented (план) | FOSSGIS OSRM foot/bike |
-| Пошаговая GPS-навигация | partial (план) | предпросмотр + симуляция; живая навигация не заявляется |
-| Общественный транспорт (маршруты) | provider-required | интерфейс + демо |
-| Прибытие автобусов/метро, уведомления | provider-required | интерфейс + демо |
-| Пробки | provider-required | интерфейс + демо |
-| Roadview / панорамы | provider-required | интерфейс + демо |
-| Планы помещений | provider-required | интерфейс + демо |
-| Избранное с папками | implemented (план) | Room |
-| Дом/Работа | implemented (план) | Room |
-| История поиска/маршрутов | implemented (план) | Room |
-| Поделиться | implemented (план) | Android Sharesheet + диплинки `rusmap://`, `geo:` |
-| Синхронизация аккаунта | out-of-scope | нет аккаунтов; экспорт/импорт JSON |
-| Офлайн-карты | partial (план) | кэш MapLibre + офлайн-подложка; загрузка регионов требует поставщика |
-| Такси, парковки онлайн, цены на топливо, CCTV | out-of-scope / provider-required | нет открытых данных |
-| Измерение расстояния | implemented (план) | локальная геометрия |
+| Векторная карта, панорамирование, масштаб, поворот, наклон | implemented | MapLibre Native 13.6.1 (`A/ui/map/MapLibreHost.kt`), стили OpenFreeMap; запускается на устройстве, в JVM-тестах не отрисовывается |
+| Кнопки масштаба, сброс на север, компас | implemented | `A/ui/map/MapControls.kt` (`MapControlColumn`), команды камеры `CameraAction` |
+| Масштабная линейка | implemented | `ScaleBar` + `ScaleBarMath` |
+| Координаты центра / точки, копирование | implemented | `CoordinateFormatter` (десятичные и Г/М/С), тест `FormatTest` |
+| 3D-вид и объёмные здания | implemented | наклон 60°, `fill-extrusion` по `render_height` (OpenMapTiles) — свой слой, если в стиле нет (`MapOverlays.install`) |
+| Спутниковый снимок (Skyview) | provider-required | нет бесплатного снимка с подходящими условиями; в UI не показывается кнопка-обманка |
+| Несколько стилей, тёмная тема | implemented | 5 стилей OpenFreeMap + «Авто», тема системы/светлая/тёмная; тест `MapViewModelTest` (смена URL стиля) |
+| Русские подписи с корейскими оригиналами | implemented | `DT/style/StyleLocalizer.kt` (`name:ru` + `name`), тест `StyleAndOverpassTest` |
+| Атрибуция и лицензии | implemented | постоянная подпись на карте, экран «О приложении и лицензии», ссылка fixthemap |
+| Моё местоположение, режимы следования | implemented | `LocationClient` (LocationManager), `FollowMode`, разрешение по нажатию с пояснением; тест `MapViewModelTest` |
+| Восстановление последнего вида карты | implemented | DataStore; тесты `MapViewModelTest`, `SettingsRepositoryTest` |
+| Работа без сети | partial | офлайн-баннер, кэш стиля/ответов, ambient-кэш тайлов MapLibre, офлайн-подложка; тест `HttpGatewayTest` (устаревший кэш офлайн) |
+| Скачивание офлайн-карт регионов | provider-required | публичный OpenFreeMap не для массовой загрузки; есть управление кэшем (лимит, очистка) |
+| Измерение расстояния/площади | implemented | инструмент «Измерить расстояние»; `GeoMath`, тест `MapViewModelTest` |
+
+## Поиск и места
+
+| Возможность KakaoMap | Статус | Доказательство / ограничения |
+|---|---|---|
+| Поиск мест и адресов | partial | Nominatim по кнопке «Найти» (`DT/nominatim/NominatimGeocoder.kt`); качество = покрытие OSM |
+| Подсказки при вводе | partial | только локальные (история, избранное, «Дом/Работа», категории, координаты): автодополнение запрещено политикой Nominatim; тест `SearchViewModelTest` |
+| Недавние запросы, очистка | implemented | Room, удаление по одному и целиком; тесты `RoomRepositoriesTest`, `SearchViewModelTest` |
+| Обратное геокодирование (долгое нажатие) | implemented | тест `MapViewModelTest` (найдено/не найдено/ошибка) |
+| Категории рядом (еда, кафе, больницы, аптеки, АЗС, парковки, станции, магазины, жильё, достопримечательности) | partial | Nominatim `[phrase]` + `bounded=1`, фразы проверены на живом API 2026-09-25; Overpass — опционально; тест `NominatimTest` |
+| Карточка места: названия, тип, адрес, контакты, часы работы | implemented | `A/ui/place/PlaceSheet.kt`; ссылки только http(s)/tel/mailto; тест `ComposeScreensTest` |
+| Отзывы, рейтинги, фото, меню | out-of-scope | нет открытого источника; вместо этого ссылка «Сообщить об ошибке на карте» |
+| Поделиться местом | implemented | Android Sharesheet: текст + ссылка OSM + `rusmap://place`; тест `SearchAndLinksTest` |
+
+## Маршруты и навигация
+
+| Возможность KakaoMap | Статус | Доказательство / ограничения |
+|---|---|---|
+| Маршрут на автомобиле | partial | FOSSGIS OSRM, **без учёта пробок**, без SLA; тест `OsrmTest` на записанном ответе |
+| Пешком и на велосипеде | implemented | FOSSGIS `routed-foot`/`routed-bike`; качество = данные OSM |
+| Промежуточные точки | implemented | до 3; альтернативы при них отключаются (ограничение OSRM); тест `UseCaseTest` |
+| Альтернативные маршруты, «быстрее/короче» | implemented | `RouteSelection`; тесты `RouteLogicTest`, `RouteViewModelTest`, `ComposeScreensTest` |
+| Пошаговые указания на русском | implemented | `RussianInstructionBuilder`; тест `RouteLogicTest` |
+| Без платных дорог / магистралей / паромов | provider-required | FOSSGIS отвечает `InvalidValue` на `exclude` (проверено) → переключатели видимо выключены с пояснением; тест `ComposeScreensTest` |
+| Пошаговая навигация по GPS | partial | **только предпросмотр-симуляция** (карточка манёвра, прогресс, голос, перестроение при отклонении); живая GPS-навигация не заявляется; тесты `NavigationViewModelTest` |
+| Голосовые подсказки | partial | интерфейс `VoiceGuide` + системный TTS (ru-RU), если голос установлен |
+| Перестроение маршрута | implemented (в симуляции) | `RerouteDecider` + запрос к поставщику; тест `NavigationViewModelTest` |
+| Поделиться маршрутом, диплинки | implemented | `rusmap://route`, `geo:`; тесты `SearchAndLinksTest`, `AppViewModelTest` |
+| Маршруты на общественном транспорте | provider-required | `TransitProvider`; без поставщика — «Требуется поставщик данных»; демо — вымышленные линии; тесты `DemoProvidersTest`, `RouteViewModelTest` |
+| Прибытие автобусов/метро | provider-required | `TransitProvider.arrivals`; демо — по интервалам вымышленных линий |
+| Уведомления о перебоях | provider-required | `TransitProvider.serviceAlerts`; демо с пометкой «ДЕМО» |
+| Схема метро | out-of-scope | требует прав на схемы; не показывается |
+| Пробки | provider-required | `TrafficProvider`; демо — условная раскраска построенного маршрута с пометкой «ДЕМО» |
+| Такси, парковки онлайн, цены на топливо, CCTV, прокат велосипедов | out-of-scope | нет открытых данных без ключей |
+
+## Roadview, помещения
+
+| Возможность KakaoMap | Статус | Доказательство / ограничения |
+|---|---|---|
+| Roadview (панорамы улиц) | provider-required | `PanoramaProvider`; демо — синтетическая сцена с водяным знаком «не фотография»; изображения Kakao не используются |
+| Планы помещений | provider-required | `IndoorProvider`; демо — вымышленный «Демо-ТЦ», не привязанный к реальному месту |
+
+## Личные данные
+
+| Возможность KakaoMap | Статус | Доказательство / ограничения |
+|---|---|---|
+| Избранное с папками | implemented | группы с цветом и значком, заметки, фильтр, отмена удаления; тесты `FavoritesViewModelTest`, `RoomRepositoriesTest` |
+| «Дом» и «Работа» | implemented | Room `shortcuts`; тесты `RoomRepositoriesTest`, `FavoritesViewModelTest` |
+| История поиска и маршрутов | implemented | удаление по одному и целиком, лимит 500, офлайн-просмотр сохранённого маршрута; тесты `RoomRepositoriesTest`, `RouteViewModelTest` |
+| Синхронизация через аккаунт | out-of-scope | аккаунтов нет; перенос — экспорт/импорт JSON |
+| Экспорт/импорт данных | implemented | формат `rusmap-user-data` v1, SAF, строгая проверка, предпросмотр; тесты `UserDataJsonTest`, `DataTransferViewModelTest`, `RoomRepositoriesTest` |
+| Настройки (тема, единицы, приватность, кэш, демо) | implemented | `A/ui/settings/MoreScreen.kt`; тест `SettingsViewModelTest` |
+| Смена поставщиков без обновления | implemented | «Поставщики данных», только https; тесты `SettingsViewModelTest`, `EndpointAndStyleLoaderTest` |
+
+## Качество
+
+| Требование | Статус | Доказательство |
+|---|---|---|
+| Русский интерфейс | implemented | все строки в `values/strings.xml` на русском; тест `ResourcesTest` |
+| Телефон и планшет | partial | `NavigationSuiteScaffold` (панель снизу / сбоку); отдельная планшетная раскладка карточек не делалась |
+| Доступность | partial | описания для кнопок-значков, роли переключателей, заголовки, живые области в навигации; ручная проверка с TalkBack на устройстве не проводилась |
+| Без телеметрии и рекламы | implemented | нет таких зависимостей; `PRIVACY.md` |

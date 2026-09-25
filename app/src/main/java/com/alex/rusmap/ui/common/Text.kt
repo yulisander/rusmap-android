@@ -1,8 +1,8 @@
 package com.alex.rusmap.ui.common
 
-import android.content.Context
+import android.content.res.Resources
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import com.alex.rusmap.R
 import com.alex.rusmap.core.domain.error.AppError
@@ -23,9 +23,9 @@ val RUSSIAN: Locale = Locale.forLanguageTag("ru-RU")
 
 /** User-facing Russian text for a structured error. */
 @Composable
-fun errorText(error: AppError): String = errorMessage(LocalContext.current, error)
+fun errorText(error: AppError): String = errorMessage(LocalResources.current, error)
 
-fun errorMessage(context: Context, error: AppError): String = when (error) {
+fun errorMessage(context: Resources, error: AppError): String = when (error) {
     AppError.Network -> context.getString(R.string.error_network)
     AppError.Timeout -> context.getString(R.string.error_timeout)
     is AppError.RateLimited -> error.retryAfterSeconds?.let { context.getString(R.string.error_rate_limited_seconds, it.toInt()) }

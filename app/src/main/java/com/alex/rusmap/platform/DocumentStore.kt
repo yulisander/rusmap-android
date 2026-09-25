@@ -1,7 +1,7 @@
 package com.alex.rusmap.platform
 
 import android.content.ContentResolver
-import android.net.Uri
+import androidx.core.net.toUri
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.IOException
@@ -18,12 +18,12 @@ class FileTooLargeException : IOException("file too large")
 
 class ContentResolverDocumentStore(private val resolver: ContentResolver) : TextDocumentStore {
     override suspend fun write(uri: String, text: String) = withContext(Dispatchers.IO) {
-        val stream = resolver.openOutputStream(Uri.parse(uri), "wt") ?: throw IOException("cannot open output")
+        val stream = resolver.openOutputStream(uri.toUri(), "wt") ?: throw IOException("cannot open output")
         stream.use { it.write(text.toByteArray(Charsets.UTF_8)) }
     }
 
     override suspend fun read(uri: String, maxBytes: Long): String = withContext(Dispatchers.IO) {
-        val stream = resolver.openInputStream(Uri.parse(uri)) ?: throw IOException("cannot open input")
+        val stream = resolver.openInputStream(uri.toUri()) ?: throw IOException("cannot open input")
         stream.use { input ->
             val buffer = java.io.ByteArrayOutputStream()
             val chunk = ByteArray(16 * 1024)

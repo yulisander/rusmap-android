@@ -8,6 +8,7 @@ import android.content.Intent
 import android.net.Uri
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import androidx.core.net.toUri
 import com.alex.rusmap.R
 
 /** Intents to other apps. Only http(s), tel: and mailto: targets are ever launched. */
@@ -22,7 +23,7 @@ object ExternalActions {
     }
 
     fun openWeb(context: Context, url: String): Boolean {
-        val uri = runCatching { Uri.parse(url) }.getOrNull() ?: return false
+        val uri = runCatching { url.toUri() }.getOrNull() ?: return false
         if (uri.scheme?.lowercase() !in setOf("http", "https")) return false
         return start(context, Intent(Intent.ACTION_VIEW, uri).addCategory(Intent.CATEGORY_BROWSABLE))
     }
