@@ -3,9 +3,10 @@
 #
 # Creates or reuses an AVD inside the toolchain directory, boots it headlessly with conservative resources and hard
 # timeouts, installs the debug APK, launches com.alex.rusmap/.MainActivity, checks through dumpsys that the activity is
-# resumed and that no fatal crash was logged, walks through first-run onboarding to the map, opens a deep link and, when
-# the public routing service answers, runs live GPS navigation fed by emulator location fixes. Screenshots, UI dumps
-# and logcat excerpts go to .autonomous/device-smoke/<run>/; the emulator and its private adb server are always stopped.
+# resumed and that no fatal crash was logged, walks through first-run onboarding to the map, opens a deep link, searches
+# «аптека» near the map when the public geocoder answers and, when the public routing service answers, runs live GPS
+# navigation fed by emulator location fixes. Screenshots, UI dumps and logcat excerpts go to
+# .autonomous/device-smoke/<run>/; the emulator and its private adb server are always stopped.
 #
 # Usage: ./scripts/device-smoke.sh [--profile phone|tablet] [--apk path/to/app-debug.apk]
 # Needs: ./scripts/bootstrap-toolchain.sh --with-emulator, a built APK (./scripts/build-debug.sh), read/write /dev/kvm.
@@ -395,6 +396,20 @@ if ${ui_available}; then
   fi
   app_healthy "диплинк"
   screenshot "03-deeplink"
+
+  # --- Search near the map (field report «поиск не работает»: generic words must find places on the map) --------------
+  # rusmap://search?q=аптека runs the same submit path as «Найти»; the map is at Seoul Station after the deep link.
+  ADB_TIMEOUT=60 adb_s shell "am start -W -a android.intent.action.VIEW -d 'rusmap://search?q=%D0%B0%D0%BF%D1%82%D0%B5%D0%BA%D0%B0' ${PACKAGE}" \
+    > "${RUN_DIR}/am-start-search.txt" 2>&1 || true
+  if wait_for_text search "Места рядом с видимой частью карты" 45; then
+    pass "поиск «аптека»: места рядом с картой найдены (публичный Nominatim ответил)"
+    screenshot "03b-search"
+  elif search_dump="$(ui_dump search-state)" && ui_text_matching "${search_dump}" 'Нет соединения|Сервис' > /dev/null; then
+    skip "поиск «аптека»: публичный Nominatim недоступен (нет сети или ошибка сервиса) — шаг не проверен"
+  else
+    fail "поиск «аптека» не показал мест рядом с картой (ui-search.xml, ui-search-state.xml)"
+  fi
+  app_healthy "поиск"
 
   # --- Live GPS navigation with emulator location fixes --------------------------------------------------------------
   adb_s shell pm grant "${PACKAGE}" android.permission.ACCESS_FINE_LOCATION > /dev/null 2>&1 || true
