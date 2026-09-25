@@ -36,11 +36,15 @@ fun testPlace(id: String, name: String, lat: Double, lon: Double, typeLabel: Str
     providerId = "fake",
 )
 
-/** Deterministic geocoder: answers from [searchResults]/[reverseResult] and records every call. */
+/**
+ * Deterministic geocoder: answers from [searchResults]/[reverseResult] and records every call. Bounded requests are
+ * answered from [boundedSearchResults] when set, like Nominatim answers `bounded=1` differently from a plain search.
+ */
 class FakeGeocoder(
     var searchResults: Outcome<List<Place>> = Outcome.Success(emptyList()),
     var reverseResult: Outcome<Place?> = Outcome.Success(null),
     override val capabilities: GeocoderCapabilities = GeocoderCapabilities(supportsAutocomplete = false, maxResults = 40),
+    var boundedSearchResults: Outcome<List<Place>>? = null,
 ) : Geocoder {
     override val info: ProviderInfo = FAKE_PROVIDER_INFO
     val searchCalls = mutableListOf<SearchRequest>()
@@ -48,7 +52,7 @@ class FakeGeocoder(
 
     override suspend fun search(request: SearchRequest): Outcome<List<Place>> {
         searchCalls += request
-        return searchResults
+        return boundedSearchResults?.takeIf { request.bounded && request.focusArea != null } ?: searchResults
     }
 
     override suspend fun reverse(point: GeoPoint, languages: List<String>): Outcome<Place?> {

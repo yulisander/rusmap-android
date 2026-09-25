@@ -12,7 +12,6 @@ import com.alex.rusmap.core.domain.model.PoiCategory
 import com.alex.rusmap.core.domain.model.Shortcut
 import com.alex.rusmap.core.domain.model.ShortcutKind
 import com.alex.rusmap.core.domain.provider.ProviderInfo
-import com.alex.rusmap.core.domain.provider.SearchRequest
 import com.alex.rusmap.core.domain.provider.SuggestRequest
 import com.alex.rusmap.core.domain.repository.FavoritesRepository
 import com.alex.rusmap.core.domain.repository.HistoryRepository
@@ -22,6 +21,8 @@ import com.alex.rusmap.core.domain.search.CoordinateParser
 import com.alex.rusmap.core.domain.search.LocalSuggestion
 import com.alex.rusmap.core.domain.search.LocalSuggestionEngine
 import com.alex.rusmap.core.domain.search.TextNormalizer
+import com.alex.rusmap.core.domain.usecase.PlaceSearchUseCase
+import com.alex.rusmap.core.domain.usecase.SearchScope
 import com.alex.rusmap.data.providers.ProviderSource
 import com.alex.rusmap.ui.common.toSnapshot
 import kotlinx.coroutines.FlowPreview
@@ -44,7 +45,15 @@ import kotlinx.coroutines.launch
 sealed interface SearchResults {
     data object Idle : SearchResults
     data object Loading : SearchResults
-    data class Success(val query: String, val places: List<Place>, val origin: DataOrigin) : SearchResults
+    data class Success(
+        val query: String,
+        val places: List<Place>,
+        val origin: DataOrigin,
+        /** [SearchScope.NEARBY]: only around the visible map, the user can widen it with «Искать везде». */
+        val scope: SearchScope,
+        /** Nothing was found around the map, so these places come from elsewhere. */
+        val nothingNearby: Boolean = false,
+    ) : SearchResults
     data class Empty(val query: String) : SearchResults
     data class Error(val error: AppError) : SearchResults
 }
@@ -76,9 +85,10 @@ data class SuggestionLabels(val categoryTitle: (PoiCategory) -> String, val shor
 
 /**
  * Search box logic. While typing, local sources are consulted (debounced, no network): history, favourites, Home/Work,
- * categories and typed coordinates. The geocoder (Nominatim) is called on submit only, as its usage policy requires.
- * If — and only if — the user configured a separate autocomplete service, typed text (≥ 3 characters, after a pause)
- * is also sent to that service; its answers are shown as a separate, attributed section.
+ * categories and typed coordinates. The geocoder (Nominatim) is called on submit only, as its usage policy requires,
+ * around the visible map first ([PlaceSearchUseCase]). If — and only if — the user configured a separate autocomplete
+ * service, typed text (≥ 3 characters, after a pause) is also sent to that service; its answers are shown as a
+ * separate, attributed section.
  */
 @OptIn(FlowPreview::class)
 class SearchViewModel(
@@ -96,6 +106,7 @@ class SearchViewModel(
     private val query = MutableStateFlow("")
     private val near = MutableStateFlow<GeoPoint?>(null)
     private val engine = LocalSuggestionEngine()
+    private val placeSearch = PlaceSearchUseCase { providerSource.current().geocoder }
     private val events = Channel<SearchEvent>(Channel.BUFFERED)
     val eventFlow: Flow<SearchEvent> = events.receiveAsFlow()
     private var searchJob: Job? = null
@@ -157,8 +168,11 @@ class SearchViewModel(
         }
     }
 
-    /** Remote search, triggered only by an explicit user action (IME "search" / «Найти»). */
-    fun submit(focusArea: BoundingBox?) {
+    /**
+     * Remote search, triggered only by an explicit user action (IME "search" / «Найти» / «Искать везде»): around
+     * [focusArea] (the visible map) first, or anywhere when [everywhere] is set.
+     */
+    fun submit(focusArea: BoundingBox?, everywhere: Boolean = false) {
         val q = TextNormalizer.sanitizeQuery(_state.value.query)
         if (q.length < MIN_QUERY_LENGTH) {
             _state.update { it.copy(results = SearchResults.Error(AppError.InvalidInput("query-too-short"))) }
@@ -171,10 +185,16 @@ class SearchViewModel(
         searchJob?.cancel()
         _state.update { it.copy(results = SearchResults.Loading) }
         searchJob = viewModelScope.launch {
-            val result = providerSource.current().geocoder.search(SearchRequest(q, focusArea = focusArea))
+            val result = placeSearch(q, focusArea, everywhere)
             val results = when (result) {
-                is Outcome.Success ->
-                    if (result.value.isEmpty()) SearchResults.Empty(q) else SearchResults.Success(q, result.value, result.origin)
+                is Outcome.Success -> {
+                    val found = result.value
+                    if (found.places.isEmpty()) {
+                        SearchResults.Empty(q)
+                    } else {
+                        SearchResults.Success(q, found.places, result.origin, found.scope, found.nothingNearby)
+                    }
+                }
                 is Outcome.Failure -> SearchResults.Error(result.error)
             }
             _state.update { it.copy(results = results) }

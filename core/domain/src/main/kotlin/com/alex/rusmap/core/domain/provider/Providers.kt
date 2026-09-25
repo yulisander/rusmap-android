@@ -42,6 +42,8 @@ data class SearchRequest(
     val focusArea: BoundingBox? = null,
     val languages: List<String> = DEFAULT_LANGUAGES,
     val limit: Int = 20,
+    /** Only return results inside [focusArea] (ignored without one). */
+    val bounded: Boolean = false,
 ) {
     companion object {
         /** Russian first, then Korean originals, then English. */

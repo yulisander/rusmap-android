@@ -564,14 +564,16 @@ fun searchActions(
 
         override fun submit() = vms.search.submit(mapState.visibleArea)
 
+        override fun searchEverywhere() = vms.search.submit(mapState.visibleArea, everywhere = true)
+
         override fun placeChosen(place: Place) {
             vms.search.onPlaceChosen(place, unnamed)
             show(place)
         }
 
-        override fun showAllOnMap(places: List<Place>, query: String) {
+        override fun showAllOnMap(places: List<Place>, query: String, origin: DataOrigin) {
             closeOverlay()
-            vms.map.showSearchResults(query, places, DataOrigin.LIVE)
+            vms.map.showSearchResults(query, places, origin)
         }
 
         override fun suggestionChosen(suggestion: LocalSuggestion) {

@@ -90,6 +90,9 @@
     <string name="search_empty">Ничего не найдено. Попробуйте уточнить запрос или написать название по-корейски или латиницей.</string>
     <string name="search_results">Результаты поиска</string>
     <string name="search_show_all_on_map">Показать все на карте</string>
+    <string name="search_scope_nearby">Места рядом с видимой частью карты</string>
+    <string name="search_everywhere">Искать везде</string>
+    <string name="search_nothing_nearby">Рядом с картой ничего не найдено — показаны результаты из других мест.</string>
     <string name="search_suggestion_coordinates">Перейти к координатам</string>
     <string name="search_suggestion_category">Категория рядом</string>
     <string name="search_suggestion_favorite">Избранное</string>

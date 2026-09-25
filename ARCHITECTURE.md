@@ -11,7 +11,7 @@
 
 | Модуль | Отвечает за | Не знает о |
 |---|---|---|
-| `:core:domain` | модели (`Place`, `Route`, `TransitItinerary`…), контракты поставщиков (`Geocoder`, `PoiProvider`, `RouteProvider`, `TransitProvider`, `TrafficProvider`, `PanoramaProvider`, `IndoorProvider`), контракты репозиториев, модель ошибок `AppError`/`Outcome`, геометрия, polyline, русское форматирование, инструкции манёвров, прогресс по маршруту, симулятор, политика перестроения, ограничитель частоты, TTL-кэш, локальные подсказки, диплинки, сценарии (`PlanRouteUseCase`, `NearbySearchUseCase`) | Android, OkHttp, конкретных поставщиков |
+| `:core:domain` | модели (`Place`, `Route`, `TransitItinerary`…), контракты поставщиков (`Geocoder`, `PoiProvider`, `RouteProvider`, `TransitProvider`, `TrafficProvider`, `PanoramaProvider`, `IndoorProvider`), контракты репозиториев, модель ошибок `AppError`/`Outcome`, геометрия, polyline, русское форматирование, инструкции манёвров, прогресс по маршруту, симулятор, политика перестроения, ограничитель частоты, TTL-кэш, локальные подсказки, диплинки, сценарии (`PlanRouteUseCase`, `NearbySearchUseCase`, `PlaceSearchUseCase`) | Android, OkHttp, конкретных поставщиков |
 | `:core:data` | HTTP-шлюз, адаптеры Nominatim / OSRM / Overpass, локализация и разбор стилей, офлайн-подложка, валидатор адресов, формат экспорта/импорта JSON, демо-поставщики и `ProviderRequired`, каталог атрибуций | Android |
 | `:app` | Room (схема v2 + миграция), DataStore, репозитории, реестр поставщиков, геолокация, сеть/кэши, TTS, SAF, MapLibre, Compose UI, ViewModel | — |
 

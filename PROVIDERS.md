@@ -14,7 +14,7 @@ RusMap не использует ключей API, аккаунтов, плат�
 | Назначение | По умолчанию | Реализация | Ограничения, соблюдаемые в коде |
 |---|---|---|---|
 | Стили и тайлы карты | OpenFreeMap: `https://tiles.openfreemap.org/styles/{liberty,bright,positron,dark,fiord}` | `core/data/.../style/MapStyleLoader.kt`, `StyleLocalizer.kt`; тайлы грузит MapLibre | без ключей и лимитов, без SLA; массовая загрузка регионов **не выполняется** |
-| Поиск и адреса | Nominatim OSMF: `https://nominatim.openstreetmap.org/` | `core/data/.../nominatim/NominatimGeocoder.kt` | ≤1 запрос/с на всё приложение, кэш, свой User-Agent, **без автодополнения** |
+| Поиск и адреса | Nominatim OSMF: `https://nominatim.openstreetmap.org/` | `core/data/.../nominatim/NominatimGeocoder.kt` | ≤1 запрос/с на всё приложение, кэш, свой User-Agent, **без автодополнения**; не более 2 запросов на одно нажатие «Найти»: сначала `viewbox` вокруг карты + `bounded=1`, и только если там пусто — без `bounded` (`PlaceSearchUseCase`) |
 | Категории на карте | Nominatim (`[pharmacy]` и т. п. + `viewbox` + `bounded=1`) | тот же класс (`PoiProvider`) | тот же лимит; диагональ области ≤ 25 км |
 | Категории (опционально) | Overpass API: `https://overpass-api.de/api/` | `core/data/.../overpass/OverpassPoiProvider.kt` | **выключено по умолчанию**; ≤1 запрос/5 с; диагональ ≤ 10 км |
 | Маршруты авто/вело/пешком | FOSSGIS OSRM: `https://routing.openstreetmap.de/routed-{car,bike,foot}/` | `core/data/.../osrm/OsrmRouteProvider.kt` | ≤1 запрос/с, свой User-Agent, атрибуция + ссылка «исправить карту»; перестроения при навигации — по политике `RerouteDecider` |

@@ -1,5 +1,8 @@
 package com.alex.rusmap.ui
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -23,6 +26,7 @@ import com.alex.rusmap.core.domain.model.Waypoint
 import com.alex.rusmap.core.domain.route.RouteProgressTracker
 import com.alex.rusmap.core.domain.testing.testLRoute
 import com.alex.rusmap.core.domain.testing.testPlace
+import com.alex.rusmap.core.domain.usecase.SearchScope
 import com.alex.rusmap.ui.map.PlaceSheet
 import com.alex.rusmap.ui.navigation.NavUiState
 import com.alex.rusmap.ui.navigation.NavigationActions
@@ -40,6 +44,7 @@ import com.alex.rusmap.ui.search.PickTarget
 import com.alex.rusmap.ui.search.SearchActions
 import com.alex.rusmap.ui.search.SearchOverlay
 import com.alex.rusmap.ui.search.SearchPurpose
+import com.alex.rusmap.ui.search.SearchResults
 import com.alex.rusmap.ui.search.SearchUiState
 import com.alex.rusmap.ui.theme.RusMapTheme
 import com.alex.rusmap.ui.transit.StopWithArrivals
@@ -239,8 +244,13 @@ class ComposeScreensTest {
                         override fun submit() {
                             submitted++
                         }
+                        override fun searchEverywhere() = Unit
                         override fun placeChosen(place: com.alex.rusmap.core.domain.model.Place) = Unit
-                        override fun showAllOnMap(places: List<com.alex.rusmap.core.domain.model.Place>, query: String) = Unit
+                        override fun showAllOnMap(
+                            places: List<com.alex.rusmap.core.domain.model.Place>,
+                            query: String,
+                            origin: com.alex.rusmap.core.domain.model.DataOrigin,
+                        ) = Unit
                         override fun suggestionChosen(suggestion: com.alex.rusmap.core.domain.search.LocalSuggestion) = Unit
                         override fun pickMyLocation() = Unit
                         override fun pickOnMap() = Unit
@@ -253,6 +263,70 @@ class ComposeScreensTest {
         compose.onNodeWithText("Найти").assertIsNotEnabled()
         compose.onNodeWithText("Подсказки берутся только из вашей истории и избранного", substring = true).assertIsDisplayed()
         assertEquals(0, submitted)
+    }
+
+    private class RecordingSearchActions : SearchActions {
+        var everywhere = 0
+        var shownOrigin: com.alex.rusmap.core.domain.model.DataOrigin? = null
+        override fun close() = Unit
+        override fun submit() = Unit
+        override fun searchEverywhere() {
+            everywhere++
+        }
+        override fun placeChosen(place: com.alex.rusmap.core.domain.model.Place) = Unit
+        override fun showAllOnMap(
+            places: List<com.alex.rusmap.core.domain.model.Place>,
+            query: String,
+            origin: com.alex.rusmap.core.domain.model.DataOrigin,
+        ) {
+            shownOrigin = origin
+        }
+        override fun suggestionChosen(suggestion: com.alex.rusmap.core.domain.search.LocalSuggestion) = Unit
+        override fun pickMyLocation() = Unit
+        override fun pickOnMap() = Unit
+    }
+
+    @Test
+    fun nearbyResultsSaySoAndOfferSearchingEverywhere() {
+        val actions = RecordingSearchActions()
+        var results by mutableStateOf<SearchResults>(
+            SearchResults.Success(
+                "кафе",
+                listOf(testPlace("osm:N1", "카페개네", 37.5641, 126.9831, "Кафе")),
+                com.alex.rusmap.core.domain.model.DataOrigin.CACHED,
+                SearchScope.NEARBY,
+            ),
+        )
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                SearchOverlay(
+                    purpose = SearchPurpose.Explore,
+                    state = SearchUiState(query = "кафе", results = results),
+                    reference = GeoPoint(37.5636, 126.9826),
+                    units = UnitSystem.METRIC,
+                    onQueryChange = {},
+                    onDeleteHistory = {},
+                    onClearHistory = {},
+                    actions = actions,
+                )
+            }
+        }
+        compose.onNodeWithText("카페개네").assertIsDisplayed()
+        compose.onNodeWithText("Места рядом с видимой частью карты").assertIsDisplayed()
+        compose.onNodeWithText("Искать везде").performClick()
+        assertEquals(1, actions.everywhere)
+        compose.onNodeWithText("Показать все на карте").performClick()
+        assertEquals(com.alex.rusmap.core.domain.model.DataOrigin.CACHED, actions.shownOrigin, "cached results stay marked on the map")
+
+        results = SearchResults.Success(
+            "Москва",
+            listOf(testPlace("osm:R1", "Москва", 55.7558, 37.6173)),
+            com.alex.rusmap.core.domain.model.DataOrigin.LIVE,
+            SearchScope.EVERYWHERE,
+            nothingNearby = true,
+        )
+        compose.onNodeWithText("Рядом с картой ничего не найдено", substring = true).assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Искать везде").fetchSemanticsNodes().size)
     }
 
     @Test

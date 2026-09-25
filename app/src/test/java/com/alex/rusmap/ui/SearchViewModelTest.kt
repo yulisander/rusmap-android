@@ -15,6 +15,8 @@ import com.alex.rusmap.core.domain.testing.FakeHistoryRepository
 import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
 import com.alex.rusmap.core.domain.testing.FakeShortcutsRepository
 import com.alex.rusmap.core.domain.testing.testPlace
+import com.alex.rusmap.core.domain.usecase.PlaceSearchUseCase
+import com.alex.rusmap.core.domain.usecase.SearchScope
 import com.alex.rusmap.testing.FakeProviderSource
 import com.alex.rusmap.testing.MainDispatcherRule
 import com.alex.rusmap.testing.testProviders
@@ -126,7 +128,7 @@ class SearchViewModelTest {
     }
 
     @Test
-    fun `submit searches once with the visible area and records history`() = runTest(main.dispatcher) {
+    fun `submit searches once around the visible area and records history`() = runTest(main.dispatcher) {
         geocoder.searchResults = Outcome.Success(listOf(testPlace("osm:N1", "서울역", 37.55, 126.97)))
         val vm = createVm()
         vm.onQueryChange(" Сеульский вокзал ")
@@ -135,14 +137,60 @@ class SearchViewModelTest {
         advanceUntilIdle()
         val success = assertIs<SearchResults.Success>(vm.state.value.results)
         assertEquals("Сеульский вокзал", success.query)
+        assertEquals(SearchScope.NEARBY, success.scope)
         val request = geocoder.searchCalls.single()
         assertEquals("Сеульский вокзал", request.query)
-        assertEquals(area, request.focusArea)
+        assertEquals(PlaceSearchUseCase.nearbyArea(area), request.focusArea)
+        assertTrue(request.bounded)
         assertEquals("Сеульский вокзал", history.searches.value.single().query)
 
         vm.onPlaceChosen(success.places.single(), "Точка на карте")
         advanceUntilIdle()
         assertEquals("osm:N1", history.searches.value.first { it.place != null }.place?.placeId)
+    }
+
+    @Test
+    fun `a category word near the user finds places on the map, not namesakes abroad`() = runTest(main.dispatcher) {
+        // Field report: at the user's real location in Seoul «кафе» listed «Кафе» in Belgrade and Vladivostok, because
+        // the visible map was only a ranking hint. Nominatim answers the same word inside a bounded box with the cafés.
+        val myeongdong = BoundingBox(37.5580, 126.9780, 37.5700, 126.9880)
+        val cafeFurther = testPlace("osm:N2", "Hollys Coffee", 37.5712, 126.9768, "Кафе")
+        val cafeNearby = testPlace("osm:N1", "카페개네", 37.5641, 126.9831, "Кафе")
+        geocoder.searchResults = Outcome.Success(listOf(testPlace("osm:W1", "Кафе", 44.8176, 20.4569), testPlace("osm:W2", "Кафе", 43.1155, 131.8855)))
+        geocoder.boundedSearchResults = Outcome.Success(listOf(cafeFurther, cafeNearby))
+        val vm = createVm()
+        vm.onQueryChange("кафе")
+        vm.submit(myeongdong)
+        advanceUntilIdle()
+        val success = assertIs<SearchResults.Success>(vm.state.value.results)
+        assertEquals(listOf("osm:N1", "osm:N2"), success.places.map { it.id }, "nearby cafés, nearest first")
+        assertEquals(SearchScope.NEARBY, success.scope)
+        assertEquals(1, geocoder.searchCalls.size, "one request when the area around the map has results")
+    }
+
+    @Test
+    fun `search everywhere drops the nearby restriction and an empty area falls back to it`() = runTest(main.dispatcher) {
+        val moscow = testPlace("osm:R1", "Москва", 55.7558, 37.6173)
+        geocoder.searchResults = Outcome.Success(listOf(moscow))
+        geocoder.boundedSearchResults = Outcome.Success(emptyList())
+        val vm = createVm()
+        vm.onQueryChange("Москва")
+        vm.submit(area)
+        advanceUntilIdle()
+        val fallback = assertIs<SearchResults.Success>(vm.state.value.results)
+        assertEquals(listOf(moscow), fallback.places)
+        assertEquals(SearchScope.EVERYWHERE, fallback.scope)
+        assertTrue(fallback.nothingNearby, "the user is told why the results are far away")
+        assertEquals(listOf(true, false), geocoder.searchCalls.map { it.bounded })
+
+        geocoder.searchCalls.clear()
+        vm.submit(area, everywhere = true)
+        advanceUntilIdle()
+        val everywhere = assertIs<SearchResults.Success>(vm.state.value.results)
+        assertEquals(SearchScope.EVERYWHERE, everywhere.scope)
+        assertEquals(false, everywhere.nothingNearby)
+        assertEquals(listOf(false), geocoder.searchCalls.map { it.bounded })
+        assertEquals(area, geocoder.searchCalls.single().focusArea, "the visible map still ranks the results")
     }
 
     @Test

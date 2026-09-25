@@ -99,6 +99,26 @@ class NominatimTest {
     }
 
     @Test
+    fun `a bounded search restricts results to the focus area`() = runTest {
+        server.enqueue(jsonResponse(Fixtures.read("nominatim_category_pharmacy.json")))
+        server.enqueue(jsonResponse("[]"))
+        val g = geocoder()
+        val focus = BoundingBox(37.55, 126.96, 37.58, 127.0)
+        val result = g.search(SearchRequest("аптека", focusArea = focus, bounded = true))
+        assertEquals(3, assertIs<Outcome.Success<List<Place>>>(result).value.size)
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("аптека", url.queryParameter("q"))
+        assertEquals("126.9600,37.5800,127.0000,37.5500", url.queryParameter("viewbox"))
+        assertEquals("1", url.queryParameter("bounded"))
+
+        // Without an area there is nothing to restrict to: no stray bounded=1 without a viewbox.
+        g.search(SearchRequest("аптека", bounded = true))
+        val unrestricted = server.takeRequest().requestUrl!!
+        assertNull(unrestricted.queryParameter("viewbox"))
+        assertNull(unrestricted.queryParameter("bounded"))
+    }
+
+    @Test
     fun `too short queries never reach the provider`() = runTest {
         assertEquals(Outcome.Failure(AppError.InvalidInput("query-too-short")), geocoder().search(SearchRequest(" a ")))
         assertEquals(0, server.requestCount)

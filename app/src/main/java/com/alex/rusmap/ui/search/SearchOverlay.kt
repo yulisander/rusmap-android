@@ -29,6 +29,7 @@ import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.Place
+import androidx.compose.material.icons.filled.Public
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Work
 import androidx.compose.material3.Button
@@ -65,6 +66,7 @@ import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.ShortcutKind
 import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.core.domain.search.LocalSuggestion
+import com.alex.rusmap.core.domain.usecase.SearchScope
 import com.alex.rusmap.ui.common.ConfirmDialog
 import com.alex.rusmap.ui.common.ErrorBlock
 import com.alex.rusmap.ui.common.LoadingRow
@@ -84,8 +86,11 @@ enum class PickTarget { ORIGIN, DESTINATION, VIA }
 interface SearchActions {
     fun close()
     fun submit()
+
+    /** Repeats the query without limiting it to the area around the map. */
+    fun searchEverywhere()
     fun placeChosen(place: Place)
-    fun showAllOnMap(places: List<Place>, query: String)
+    fun showAllOnMap(places: List<Place>, query: String, origin: DataOrigin)
     fun suggestionChosen(suggestion: LocalSuggestion)
     fun pickMyLocation()
     fun pickOnMap()
@@ -224,12 +229,32 @@ fun SearchOverlay(
                                     modifier = Modifier.weight(1f),
                                 )
                                 if (purpose == SearchPurpose.Explore) {
-                                    TextButton(onClick = { actions.showAllOnMap(results.places, results.query) }) {
+                                    TextButton(onClick = { actions.showAllOnMap(results.places, results.query, results.origin) }) {
                                         Icon(Icons.Filled.Map, contentDescription = null)
                                         Spacer(Modifier.width(4.dp))
                                         Text(stringResource(R.string.search_show_all_on_map))
                                     }
                                 }
+                            }
+                            if (results.scope == SearchScope.NEARBY) {
+                                Row(Modifier.padding(start = 16.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Text(
+                                        stringResource(R.string.search_scope_nearby),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = actions::searchEverywhere) {
+                                        Icon(Icons.Filled.Public, contentDescription = null)
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(stringResource(R.string.search_everywhere))
+                                    }
+                                }
+                            } else if (results.nothingNearby) {
+                                Text(
+                                    stringResource(R.string.search_nothing_nearby),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(horizontal = 16.dp),
+                                )
                             }
                             if (results.origin == DataOrigin.CACHED) {
                                 Text(stringResource(R.string.search_from_cache), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))

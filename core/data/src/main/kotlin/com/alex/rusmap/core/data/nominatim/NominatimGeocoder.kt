@@ -48,7 +48,13 @@ class NominatimGeocoder(
             .addQueryParameter("q", query)
             .commonParams(request.languages)
             .addQueryParameter("limit", request.limit.coerceIn(1, MAX_LIMIT).toString())
-            .apply { request.focusArea?.let { addQueryParameter("viewbox", it.toViewbox()) } }
+            .apply {
+                request.focusArea?.let { area ->
+                    addQueryParameter("viewbox", area.toViewbox())
+                    // Without it the viewbox is only a ranking hint and category words match names worldwide.
+                    if (request.bounded) addQueryParameter("bounded", "1")
+                }
+            }
             .build()
         return fetch(url) { NominatimParser.parseSearch(it) }
     }
