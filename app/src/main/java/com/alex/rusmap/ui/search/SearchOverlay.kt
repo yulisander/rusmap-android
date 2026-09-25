@@ -43,9 +43,12 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -82,6 +85,30 @@ sealed interface SearchPurpose {
 }
 
 enum class PickTarget { ORIGIN, DESTINATION, VIA }
+
+/** Saves the purpose as a short string: "explore" or "pick:<target>". */
+val SearchPurposeSaver: Saver<SearchPurpose?, String> = Saver(
+    save = { purpose ->
+        when (purpose) {
+            null -> null
+            SearchPurpose.Explore -> "explore"
+            is SearchPurpose.PickPoint -> "pick:${purpose.target.name}"
+        }
+    },
+    restore = { saved ->
+        when {
+            saved == "explore" -> SearchPurpose.Explore
+            saved.startsWith("pick:") ->
+                PickTarget.entries.firstOrNull { it.name == saved.removePrefix("pick:") }?.let { SearchPurpose.PickPoint(it) }
+            else -> null
+        }
+    },
+)
+
+/** Whether (and why) the search screen is open; kept across rotation, window resizing and process death. */
+@Composable
+fun rememberSearchPurpose(): MutableState<SearchPurpose?> =
+    rememberSaveable(stateSaver = SearchPurposeSaver) { mutableStateOf(null) }
 
 interface SearchActions {
     fun close()

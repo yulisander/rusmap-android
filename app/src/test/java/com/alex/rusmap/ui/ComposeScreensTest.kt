@@ -2,6 +2,7 @@ package com.alex.rusmap.ui
 
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -9,6 +10,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
@@ -50,6 +52,7 @@ import com.alex.rusmap.ui.search.SearchOverlay
 import com.alex.rusmap.ui.search.SearchPurpose
 import com.alex.rusmap.ui.search.SearchResults
 import com.alex.rusmap.ui.search.SearchUiState
+import com.alex.rusmap.ui.search.rememberSearchPurpose
 import com.alex.rusmap.ui.theme.RusMapTheme
 import com.alex.rusmap.ui.transit.StopWithArrivals
 import com.alex.rusmap.ui.transit.TransitScreen
@@ -293,6 +296,41 @@ class ComposeScreensTest {
         assertEquals(1, consumed, "consumed once, so it is not repeated after recreation")
         compose.mainClock.advanceTimeBy(10_000)
         assertEquals(0, compose.onAllNodesWithText("Доступ к геолокации не предоставлен").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun searchScreenAndFullPagesSurviveRecreation() {
+        // Field QA: rotating the phone with search results open closed the search screen (plain `remember`).
+        val tester = StateRestorationTester(compose)
+        var purpose: MutableState<SearchPurpose?>? = null
+        var page: MutableState<FullPage?>? = null
+        tester.setContent {
+            purpose = rememberSearchPurpose()
+            page = rememberFullPage()
+        }
+        compose.runOnIdle {
+            purpose!!.value = SearchPurpose.PickPoint(PickTarget.VIA)
+            page!!.value = FullPage.PanoramaAt(GeoPoint(37.5665, 126.978))
+        }
+        tester.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(SearchPurpose.PickPoint(PickTarget.VIA), purpose!!.value)
+            assertEquals(FullPage.PanoramaAt(GeoPoint(37.5665, 126.978)), page!!.value)
+            purpose!!.value = SearchPurpose.Explore
+            page!!.value = FullPage.Indoor
+        }
+        tester.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(SearchPurpose.Explore, purpose!!.value)
+            assertEquals(FullPage.Indoor, page!!.value)
+            purpose!!.value = null
+            page!!.value = null
+        }
+        tester.emulateSavedInstanceStateRestore()
+        compose.runOnIdle {
+            assertEquals(null, purpose!!.value)
+            assertEquals(null, page!!.value)
+        }
     }
 
     private class RecordingSearchActions : SearchActions {

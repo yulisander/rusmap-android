@@ -37,11 +37,13 @@ import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteScaffo
 import androidx.compose.material3.adaptive.navigationsuite.NavigationSuiteType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -113,6 +115,7 @@ import com.alex.rusmap.ui.search.SearchOverlay
 import com.alex.rusmap.ui.search.SearchPurpose
 import com.alex.rusmap.ui.search.SearchViewModel
 import com.alex.rusmap.ui.search.SuggestionLabels
+import com.alex.rusmap.ui.search.rememberSearchPurpose
 import com.alex.rusmap.ui.settings.CachePage
 import com.alex.rusmap.ui.settings.DataTransferViewModel
 import com.alex.rusmap.ui.settings.GpxLabels
@@ -136,6 +139,36 @@ sealed interface FullPage {
     data class PanoramaAt(val point: GeoPoint) : FullPage
     data object Indoor : FullPage
 }
+
+/** Saves the page as a short string: "indoor" or "panorama:<lat>,<lon>". */
+val FullPageSaver: Saver<FullPage?, String> = Saver(
+    save = { page ->
+        when (page) {
+            null -> null
+            FullPage.Indoor -> "indoor"
+            is FullPage.PanoramaAt -> "panorama:${page.point.latitude},${page.point.longitude}"
+        }
+    },
+    restore = { saved ->
+        when {
+            saved == "indoor" -> FullPage.Indoor
+            saved.startsWith("panorama:") -> saved.removePrefix("panorama:").split(',').takeIf { it.size == 2 }?.let { (lat, lon) ->
+                val latitude = lat.toDoubleOrNull()
+                val longitude = lon.toDoubleOrNull()
+                if (latitude != null && longitude != null && GeoPoint.isValid(latitude, longitude)) {
+                    FullPage.PanoramaAt(GeoPoint(latitude, longitude))
+                } else {
+                    null
+                }
+            }
+            else -> null
+        }
+    },
+)
+
+/** The full-screen page shown over the tabs, if any; kept across rotation, window resizing and process death. */
+@Composable
+fun rememberFullPage(): MutableState<FullPage?> = rememberSaveable(stateSaver = FullPageSaver) { mutableStateOf(null) }
 
 /** Holds every screen-level view model of the main shell (all scoped to the activity). */
 class MainViewModels(
@@ -210,17 +243,19 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
 
     var tab by rememberSaveable { mutableStateOf(MainTab.MAP) }
     var morePage by rememberSaveable { mutableStateOf(MorePage.ROOT) }
-    var searchPurpose by remember { mutableStateOf<SearchPurpose?>(null) }
-    var pickTarget by remember { mutableStateOf<PickTarget?>(null) }
-    var pickViaIndex by remember { mutableStateOf<Int?>(null) }
+    // Saveable: rotating the phone or resizing the window must not close the search screen, the route-point picker
+    // or a full-screen page.
+    var searchPurpose by rememberSearchPurpose()
+    var pickTarget by rememberSaveable { mutableStateOf<PickTarget?>(null) }
+    var pickViaIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var layersOpen by rememberSaveable { mutableStateOf(false) }
-    var fullPage by remember { mutableStateOf<FullPage?>(null) }
+    var fullPage by rememberFullPage()
     var favoriteEditorOpen by remember { mutableStateOf(false) }
     // Saveable: a rotation or window resize while the permission dialog is open must not lose the user's intent.
     var showLocationRationale by rememberSaveable { mutableStateOf(false) }
     var showNavigationRationale by rememberSaveable { mutableStateOf(false) }
     var pendingNavigationRouteId by rememberSaveable { mutableStateOf<String?>(null) }
-    var confirmDemo by remember { mutableStateOf(false) }
+    var confirmDemo by rememberSaveable { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
