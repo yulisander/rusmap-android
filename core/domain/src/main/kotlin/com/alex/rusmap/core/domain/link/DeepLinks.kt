@@ -13,7 +13,8 @@ import java.util.Locale
 sealed interface DeepLink {
     data class ShowPlace(val point: GeoPoint, val name: String?, val zoom: Double?) : DeepLink
     data class Route(val from: LabeledPoint?, val to: LabeledPoint, val via: List<LabeledPoint>, val mode: TravelMode) : DeepLink
-    data class Search(val query: String) : DeepLink
+    /** [near]: search around this point (`geo:<lat>,<lon>?q=…`); null means around the visible map. */
+    data class Search(val query: String, val near: GeoPoint? = null) : DeepLink
     data class Invalid(val reason: String) : DeepLink
 }
 
@@ -85,7 +86,9 @@ object DeepLinkParser {
                 return DeepLink.ShowPlace(p, label(m.groupValues[3].ifBlank { null }), zoom)
             }
             val query = TextNormalizer.sanitizeQuery(q)
-            if (query.isNotEmpty()) return DeepLink.Search(query)
+            // `geo:0,0?q=…` has no location; `geo:<lat>,<lon>?q=…` asks for the query around that point.
+            val near = base?.takeUnless { it.latitude == 0.0 && it.longitude == 0.0 }
+            if (query.isNotEmpty()) return DeepLink.Search(query, near)
         }
         if (base == null) return DeepLink.Invalid("неверные координаты")
         if (base.latitude == 0.0 && base.longitude == 0.0 && q.isNullOrBlank()) {

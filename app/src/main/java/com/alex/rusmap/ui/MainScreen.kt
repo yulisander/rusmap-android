@@ -75,6 +75,7 @@ import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.Shortcut
 import com.alex.rusmap.core.domain.model.ThemeMode
 import com.alex.rusmap.core.domain.model.Waypoint
+import com.alex.rusmap.core.domain.usecase.PlaceSearchUseCase
 import com.alex.rusmap.platform.ExternalActions
 import com.alex.rusmap.ui.common.ConfirmDialog
 import com.alex.rusmap.ui.common.OneShotMessageEffect
@@ -165,6 +166,9 @@ val FullPageSaver: Saver<FullPage?, String> = Saver(
         }
     },
 )
+
+/** Zoom for a search around a point handed over by another app (`geo:<lat>,<lon>?q=…`). */
+private const val SEARCH_NEAR_ZOOM = 15.0
 
 /** The full-screen page shown over the tabs, if any; kept across rotation, window resizing and process death. */
 @Composable
@@ -466,7 +470,9 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             is DeepLink.Search -> {
                 tab = MainTab.MAP
                 searchPurpose = SearchPurpose.Explore
-                vms.search.runQuery(link.query, mapState.visibleArea)
+                val near = link.near
+                if (near != null) vms.map.moveCamera(CameraAction.MoveTo(near, SEARCH_NEAR_ZOOM))
+                vms.search.runQuery(link.query, near?.let(PlaceSearchUseCase::nearbyArea) ?: mapState.visibleArea)
             }
             // onDeepLinkHandled() restarts this effect: the snackbar must outlive it.
             is DeepLink.Invalid -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.error_deep_link, link.reason)) }

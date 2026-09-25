@@ -3,6 +3,7 @@ package com.alex.rusmap.core.domain.usecase
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.provider.Geocoder
 import com.alex.rusmap.core.domain.provider.SearchRequest
@@ -67,6 +68,10 @@ class PlaceSearchUseCase(private val geocoder: () -> Geocoder) {
         const val MAX_NEARBY_SIDE_METERS = 50_000.0
 
         private const val METERS_PER_DEGREE_LATITUDE = 111_320.0
+
+        /** The smallest nearby area around [centre] (e.g. a point handed over by another app). */
+        fun nearbyArea(centre: GeoPoint): BoundingBox =
+            nearbyArea(BoundingBox(centre.latitude, centre.longitude, centre.latitude, centre.longitude))
 
         /** The visible area resized around its centre so that each side is within [MIN_NEARBY_SIDE_METERS]..[MAX_NEARBY_SIDE_METERS]. */
         fun nearbyArea(visible: BoundingBox): BoundingBox {

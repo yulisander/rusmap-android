@@ -102,6 +102,9 @@ class SearchAndLinksTest {
             DeepLinkParser.parse("geo:0,0?q=37.5,127.0(%D0%9A%D0%B0%D1%84%D0%B5)"),
         )
         assertEquals(DeepLink.Search("Myeongdong"), DeepLinkParser.parse("geo:0,0?q=Myeongdong"))
+        // Another app asking for cafés near Busan: the point must not be dropped (the search is nearby-first).
+        assertEquals(DeepLink.Search("cafe", GeoPoint(35.1796, 129.0756)), DeepLinkParser.parse("geo:35.1796,129.0756?q=cafe"))
+        assertEquals(DeepLink.Search("кафе", GeoPoint(35.1796, 129.0756)), DeepLinkParser.parse("geo:35.1796,129.0756;u=20?z=14&q=%D0%BA%D0%B0%D1%84%D0%B5"))
         assertEquals(DeepLink.ShowPlace(GeoPoint(1.0, 2.0), null, null), DeepLinkParser.parse("geo:1,2;u=35"))
         val rt = DeepLinkBuilder.geo(GeoPoint(37.5, 127.0), "Кафе")
         assertEquals(DeepLink.ShowPlace(GeoPoint(37.5, 127.0), "Кафе", null), DeepLinkParser.parse(rt))
