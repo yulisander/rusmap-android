@@ -11,6 +11,7 @@ import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -551,24 +552,32 @@ class ComposeScreensTest {
         val route = testLRoute()
         val progress = RouteProgressTracker(route).update(route.geometry[2])
         compose.setContent {
-            RusMapTheme(darkTheme = false) {
-                NavigationOverlay(
-                    NavUiState(active = true, route = route, progress = progress, playing = true),
-                    UnitSystem.METRIC,
-                    object : NavigationActions {
-                        override fun pause() = Unit
-                        override fun resume() = Unit
-                        override fun setSpeed(multiplier: Int) = Unit
-                        override fun toggleVoice() = Unit
-                        override fun deviate() = Unit
-                        override fun exit() = Unit
-                    },
-                )
+            // A phone width: next to «Сымитировать отклонение» the «Завершить» button used to get no room at all.
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(360.dp)) {
+                RusMapTheme(darkTheme = false) {
+                    NavigationOverlay(
+                        NavUiState(active = true, route = route, progress = progress, playing = true),
+                        UnitSystem.METRIC,
+                        object : NavigationActions {
+                            override fun pause() = Unit
+                            override fun resume() = Unit
+                            override fun setSpeed(multiplier: Int) = Unit
+                            override fun toggleVoice() = Unit
+                            override fun deviate() = Unit
+                            override fun exit() = Unit
+                        },
+                    )
+                }
             }
         }
         compose.onNodeWithText("СИМУЛЯЦИЯ МАРШРУТА — это предпросмотр, а не навигация по GPS").assertIsDisplayed()
         compose.onNodeWithText("Поверните налево").assertIsDisplayed()
         compose.onNodeWithText("Сымитировать отклонение").assertIsEnabled()
-        compose.onNodeWithText("Завершить").assertIsDisplayed()
+        compose.onNodeWithText("Завершить").assertIsDisplayed().assertWidthIsAtLeast(48.dp)
+        // Emulator QA: sharing one row, the deviate button took the phone's width and «Завершить» got none. It has its
+        // own row now (text metrics differ under Robolectric, so the layout itself is checked).
+        val deviate = compose.onNodeWithText("Сымитировать отклонение").fetchSemanticsNode().boundsInRoot
+        val exit = compose.onNodeWithText("Завершить").fetchSemanticsNode().boundsInRoot
+        assertTrue(deviate.bottom <= exit.top, "deviate $deviate must be above exit $exit, not in the same row")
     }
 }

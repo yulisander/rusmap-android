@@ -197,6 +197,18 @@ fun NavigationOverlay(state: NavUiState, units: UnitSystem, actions: NavigationA
                 if (state.voiceAvailability == VoiceAvailability.NO_RUSSIAN_VOICE || state.voiceAvailability == VoiceAvailability.UNAVAILABLE) {
                     Text(stringResource(R.string.nav_preview_voice_missing), style = MaterialTheme.typography.bodySmall)
                 }
+                if (!live && !state.arrived) {
+                    // Its own row: next to the other controls it took the phone's width and pushed «Завершить» off.
+                    OutlinedButton(
+                        onClick = actions::deviate,
+                        enabled = !state.rerouting && !state.simulatedOffset,
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Icon(Icons.AutoMirrored.Filled.AltRoute, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(stringResource(R.string.nav_preview_deviate))
+                    }
+                }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
                     if (!state.arrived) {
                         FilledIconButton(onClick = if (state.playing) actions::pause else actions::resume) {
@@ -211,13 +223,6 @@ fun NavigationOverlay(state: NavUiState, units: UnitSystem, actions: NavigationA
                             if (state.voiceEnabled) Icons.AutoMirrored.Filled.VolumeUp else Icons.AutoMirrored.Filled.VolumeOff,
                             contentDescription = stringResource(if (state.voiceEnabled) R.string.nav_preview_voice_on else R.string.nav_preview_voice_off),
                         )
-                    }
-                    if (!live && !state.arrived) {
-                        OutlinedButton(onClick = actions::deviate, enabled = !state.rerouting && !state.simulatedOffset) {
-                            Icon(Icons.AutoMirrored.Filled.AltRoute, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(4.dp))
-                            Text(stringResource(R.string.nav_preview_deviate))
-                        }
                     }
                     Spacer(Modifier.weight(1f))
                     Button(onClick = actions::exit) {
