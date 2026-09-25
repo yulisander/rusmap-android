@@ -141,6 +141,7 @@ class ComposeScreensTest {
             RusMapTheme(darkTheme = false) {
                 RouteResultPanel(state, UnitSystem.METRIC, object : RouteResultActions {
                     override fun select(index: Int) = Unit
+                    override fun fitRoute() = Unit
                     override fun startPreview(route: com.alex.rusmap.core.domain.model.Route) = Unit
                     override fun share() = Unit
                     override fun retry() = Unit
@@ -163,6 +164,7 @@ class ComposeScreensTest {
             RusMapTheme(darkTheme = false) {
                 RouteResultPanel(state, UnitSystem.METRIC, object : RouteResultActions {
                     override fun select(index: Int) = Unit
+                    override fun fitRoute() = Unit
                     override fun startPreview(route: com.alex.rusmap.core.domain.model.Route) = Unit
                     override fun share() = Unit
                     override fun retry() = Unit
@@ -175,6 +177,7 @@ class ComposeScreensTest {
         compose.onNodeWithText("15 мин").assertIsDisplayed()
         compose.onNodeWithText("Быстрее").assertIsDisplayed()
         compose.onNodeWithText("Предпросмотр").assertIsDisplayed()
+        compose.onNodeWithText("Показать весь маршрут").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Показать шаги").performScrollTo().performClick()
         compose.onNodeWithText("Поверните налево").performScrollTo().assertIsDisplayed()
     }

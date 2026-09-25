@@ -213,6 +213,7 @@
     <string name="route_shortest">Короче</string>
     <string name="route_steps">Пошаговые указания</string>
     <string name="route_show_steps">Показать шаги</string>
+    <string name="route_fit">Показать весь маршрут</string>
     <string name="route_hide_steps">Скрыть шаги</string>
     <string name="route_start_preview">Предпросмотр</string>
     <string name="route_share_title">Поделиться маршрутом</string>

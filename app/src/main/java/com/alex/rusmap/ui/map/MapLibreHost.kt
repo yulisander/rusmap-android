@@ -227,7 +227,7 @@ fun MapLibreHost(
                 fitPadding.calculateBottomPadding().roundToPx(),
             )
         }
-        applyCommand(m, cmd.action, padding)
+        applyCommand(m, cmd.action, fitIntoView(padding, m.width, m.height))
         onCommandConsumed(cmd.id)
     }
 
@@ -273,6 +273,16 @@ private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArr
 }
 
 private const val ANIMATION_MS = 600
+
+/** Scales [padding] (left, top, right, bottom) down so that at least 30% of the map stays usable. */
+internal fun fitIntoView(padding: IntArray, width: Float, height: Float): IntArray {
+    if (width <= 0f || height <= 0f) return padding
+    val horizontal = padding[0] + padding[2]
+    val vertical = padding[1] + padding[3]
+    val sx = if (horizontal > width * 0.7f) width * 0.7f / horizontal else 1f
+    val sy = if (vertical > height * 0.7f) height * 0.7f / vertical else 1f
+    return intArrayOf((padding[0] * sx).toInt(), (padding[1] * sy).toInt(), (padding[2] * sx).toInt(), (padding[3] * sy).toInt())
+}
 private const val TAG = "RusMapMap"
 
 /**

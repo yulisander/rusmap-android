@@ -26,6 +26,7 @@ import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Navigation
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.material.icons.filled.ZoomOutMap
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -198,6 +199,7 @@ private fun AvoidOptions(state: RouteUiState, actions: RoutePlannerActions) {
 
 interface RouteResultActions {
     fun select(index: Int)
+    fun fitRoute()
     fun startPreview(route: Route)
     fun share()
     fun retry()
@@ -263,6 +265,11 @@ private fun RoutesContent(result: RouteResult.Routes, units: UnitSystem, actions
         TextButton(onClick = { showSteps = !showSteps }) {
             Text(stringResource(if (showSteps) R.string.route_hide_steps else R.string.route_show_steps))
         }
+    }
+    TextButton(onClick = actions::fitRoute, modifier = Modifier.padding(horizontal = 4.dp)) {
+        Icon(Icons.Filled.ZoomOutMap, contentDescription = null, modifier = Modifier.size(18.dp))
+        Spacer(Modifier.width(6.dp))
+        Text(stringResource(R.string.route_fit))
     }
     if (showSteps) {
         Text(

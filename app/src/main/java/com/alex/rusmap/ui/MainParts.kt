@@ -297,6 +297,7 @@ fun RouteTabOverlay(
     routeVm: RouteViewModel,
     onPick: (PickTarget, Int?) -> Unit,
     onConfirmPick: () -> Unit,
+    onFitRoute: () -> Unit,
     onStartPreview: (Route) -> Unit,
     onShare: () -> Unit,
     onEnableDemo: () -> Unit,
@@ -349,6 +350,7 @@ fun RouteTabOverlay(
                     units = units,
                     actions = object : RouteResultActions {
                         override fun select(index: Int) = routeVm.selectRoute(index)
+                        override fun fitRoute() = onFitRoute()
                         override fun startPreview(route: Route) = onStartPreview(route)
                         override fun share() = onShare()
                         override fun retry() = routeVm.retry()

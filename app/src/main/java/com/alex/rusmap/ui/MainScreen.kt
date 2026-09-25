@@ -62,6 +62,7 @@ import com.alex.rusmap.core.domain.format.CoordinateFormatter
 import com.alex.rusmap.core.domain.link.DeepLink
 import com.alex.rusmap.core.domain.link.LabeledPoint
 import com.alex.rusmap.core.domain.link.ShareTextBuilder
+import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.FavoritePlace
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.IndoorBuilding
@@ -85,6 +86,7 @@ import com.alex.rusmap.ui.favorites.FavoritesViewModel
 import com.alex.rusmap.ui.history.HistoryScreen
 import com.alex.rusmap.ui.history.HistoryViewModel
 import com.alex.rusmap.ui.indoor.IndoorScreen
+import com.alex.rusmap.ui.map.CameraAction
 import com.alex.rusmap.ui.map.MapEvent
 import com.alex.rusmap.ui.map.MapMessage
 import com.alex.rusmap.ui.map.MapViewModel
@@ -94,6 +96,9 @@ import com.alex.rusmap.ui.navigation.NavigationViewModel
 import com.alex.rusmap.ui.panorama.PanoramaScreen
 import com.alex.rusmap.ui.place.FavoriteEditorDialog
 import com.alex.rusmap.ui.route.RouteMessage
+import com.alex.rusmap.ui.route.RouteResult
+import com.alex.rusmap.ui.route.RouteUiState
+import com.alex.rusmap.ui.route.geometry
 import com.alex.rusmap.ui.route.RouteViewModel
 import com.alex.rusmap.ui.search.PickTarget
 import com.alex.rusmap.ui.search.SearchActions
@@ -367,6 +372,13 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         }
     }
 
+    // Frame each newly computed or selected route (also routes reopened from history).
+    val routeKey = routeState.selectedRoute?.id ?: (routeState.result as? RouteResult.SavedOffline)?.entry?.id?.let { "saved-$it" }
+    LaunchedEffect(routeKey) {
+        if (routeKey == null) return@LaunchedEffect
+        routeBounds(routeState)?.let { vms.map.moveCamera(CameraAction.FitBounds(it, maxZoom = 17.0)) }
+    }
+
     LaunchedEffect(tab, transitState.availability) {
         if (tab == MainTab.TRANSIT) vms.transit.refresh(mapState.camera.target)
     }
@@ -452,7 +464,11 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                     routeState = routeState,
                     navState = navState,
                     colors = overlayColors,
-                    fitPadding = PaddingValues(start = 48.dp, top = 180.dp, end = 72.dp, bottom = 340.dp),
+                    fitPadding = if (tab == MainTab.ROUTE) {
+                        PaddingValues(start = 48.dp, top = 300.dp, end = 72.dp, bottom = 360.dp)
+                    } else {
+                        PaddingValues(start = 48.dp, top = 180.dp, end = 72.dp, bottom = 340.dp)
+                    },
                     vm = vms.map,
                 )
                 when {
@@ -490,6 +506,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                             vms.search.reset()
                             searchPurpose = SearchPurpose.PickPoint(target)
                         },
+                        onFitRoute = { routeBounds(routeState)?.let { vms.map.moveCamera(CameraAction.FitBounds(it, maxZoom = 17.0)) } },
                         onConfirmPick = {
                             val point = vms.map.finishPickOnMap()
                             applyPick(Waypoint(point, unnamed + " · " + CoordinateFormatter.decimal(point, 4)))
@@ -702,6 +719,11 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             onDismiss = { confirmDemo = false },
         )
     }
+}
+
+private fun routeBounds(state: RouteUiState): BoundingBox? {
+    val geometry = state.selectedRoute?.geometry ?: (state.result as? RouteResult.SavedOffline)?.geometry()
+    return geometry?.let { BoundingBox.around(it) }
 }
 
 private fun Context.findActivity(): Activity? {
