@@ -367,6 +367,16 @@ class ComposeScreensTest {
         }
     }
 
+    @Test
+    fun providerErrorsSayWhatToDo() {
+        // Emulator QA: with a wrong geocoder address search only said «Сервис вернул ошибку (код 404).»
+        val res = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().resources
+        val clientError = com.alex.rusmap.ui.common.errorMessage(res, AppError.Http(404))
+        assertTrue("404" in clientError && "Поставщики данных" in clientError, clientError)
+        val serverError = com.alex.rusmap.ui.common.errorMessage(res, AppError.Http(503))
+        assertTrue("503" in serverError && "временно" in serverError, serverError)
+    }
+
     private class RecordingSearchActions : SearchActions {
         var everywhere = 0
         var shownOrigin: com.alex.rusmap.core.domain.model.DataOrigin? = null

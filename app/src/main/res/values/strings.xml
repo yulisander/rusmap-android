@@ -539,7 +539,8 @@
     <string name="error_timeout">Сервер не ответил вовремя. Повторите попытку.</string>
     <string name="error_rate_limited_seconds">Бесплатный сервис ограничивает частоту запросов. Повторите через %1$d с.</string>
     <string name="error_rate_limited">Сервис временно ограничил запросы или перегружен. Повторите позже.</string>
-    <string name="error_http">Сервис вернул ошибку (код %1$d).</string>
+    <string name="error_http">Сервис вернул ошибку (код %1$d). Если вы меняли адреса сервисов, проверьте их: «Ещё» → «Поставщики данных».</string>
+    <string name="error_http_server">Сервис временно не работает (код %1$d). Попробуйте позже.</string>
     <string name="error_no_route">Маршрут между этими точками не найден.</string>
     <string name="error_point_not_routable">Точка слишком далеко от дорог. Выберите другую точку.</string>
     <string name="error_invalid_input">Некорректный запрос.</string>

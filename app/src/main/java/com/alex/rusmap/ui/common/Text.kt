@@ -30,7 +30,7 @@ fun errorMessage(context: Resources, error: AppError): String = when (error) {
     AppError.Timeout -> context.getString(R.string.error_timeout)
     is AppError.RateLimited -> error.retryAfterSeconds?.let { context.getString(R.string.error_rate_limited_seconds, it.toInt()) }
         ?: context.getString(R.string.error_rate_limited)
-    is AppError.Http -> context.getString(R.string.error_http, error.code)
+    is AppError.Http -> context.getString(if (error.code >= 500) R.string.error_http_server else R.string.error_http, error.code)
     AppError.NoRoute -> context.getString(R.string.error_no_route)
     AppError.PointNotRoutable -> context.getString(R.string.error_point_not_routable)
     is AppError.InvalidInput -> when (error.reason) {
