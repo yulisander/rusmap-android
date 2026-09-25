@@ -1,0 +1,35 @@
+# Gradle / Kotlin / Android build state
+.gradle/
+.kotlin/
+build/
+local.properties
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# IDEs
+.idea/
+*.iml
+.vscode/
+
+# Signing material must never be committed
+*.jks
+*.keystore
+keystore.properties
+
+# OS noise
+.DS_Store
+Thumbs.db
+
+# Local unattended-run harness (operator files, not part of the app)
+/.autonomous/
+/AUTONOMOUS_BUILD_PROMPT.md
+/AUTONOMOUS_SCHEDULE.json
+/run-claude-cycle.sh
+/watchdog.py
+__pycache__/
+*.pyc
