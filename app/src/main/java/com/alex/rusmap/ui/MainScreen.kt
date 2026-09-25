@@ -53,6 +53,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
 import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import com.alex.rusmap.BuildConfig
@@ -68,6 +69,7 @@ import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.IndoorBuilding
 import com.alex.rusmap.core.domain.model.Panorama
 import com.alex.rusmap.core.domain.model.Place
+import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.Shortcut
 import com.alex.rusmap.core.domain.model.ThemeMode
 import com.alex.rusmap.core.domain.model.Waypoint
@@ -77,6 +79,7 @@ import com.alex.rusmap.ui.common.appContainer
 import com.alex.rusmap.ui.common.categoryLabelRes
 import com.alex.rusmap.ui.common.errorMessage
 import com.alex.rusmap.ui.common.rusMapViewModel
+import com.alex.rusmap.ui.common.rusMapViewModelWithState
 import com.alex.rusmap.ui.common.shortcutLabelRes
 import com.alex.rusmap.ui.common.toPlace
 import com.alex.rusmap.ui.common.toWaypoint
@@ -87,6 +90,7 @@ import com.alex.rusmap.ui.history.HistoryScreen
 import com.alex.rusmap.ui.history.HistoryViewModel
 import com.alex.rusmap.ui.indoor.IndoorScreen
 import com.alex.rusmap.ui.map.CameraAction
+import com.alex.rusmap.ui.map.FloatingLabel
 import com.alex.rusmap.ui.map.MapEvent
 import com.alex.rusmap.ui.map.MapMessage
 import com.alex.rusmap.ui.map.MapViewModel
@@ -156,7 +160,11 @@ fun rememberMainViewModels(): MainViewModels = MainViewModels(
         )
     },
     route = rusMapViewModel { c -> RouteViewModel(c.providerRegistry, c.historyRepository, c.settingsRepository, c.wallClock) },
-    navigation = rusMapViewModel { c -> NavigationViewModel(c.providerRegistry, c.voiceGuide, c.settingsRepository) },
+    navigation = rusMapViewModelWithState { c, savedState ->
+        NavigationViewModel(
+            c.providerRegistry, c.voiceGuide, c.settingsRepository, c.locationClient, savedState, c.elapsedRealtimeClock, c.wallClock,
+        )
+    },
     favorites = rusMapViewModel { c -> FavoritesViewModel(c.favoritesRepository, c.shortcutsRepository) },
     transit = rusMapViewModel { c -> TransitViewModel(c.providerRegistry, c.settingsRepository) },
     settings = rusMapViewModel { c -> SettingsViewModel(c.settingsRepository, c.historyRepository, c.userDataRepository, c.cacheManager) },
@@ -190,6 +198,8 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     var fullPage by remember { mutableStateOf<FullPage?>(null) }
     var favoriteEditorOpen by remember { mutableStateOf(false) }
     var showLocationRationale by remember { mutableStateOf(false) }
+    var showNavigationRationale by remember { mutableStateOf(false) }
+    var pendingNavigation by remember { mutableStateOf<Route?>(null) }
     var confirmDemo by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -207,6 +217,35 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         vms.map.onForeground()
         onPauseOrDispose { vms.map.onBackground() }
     }
+    // Live guidance runs only while the app is visible (no background navigation): stop/start follow onStop/onStart.
+    LifecycleStartEffect(Unit) {
+        vms.navigation.onForeground()
+        onStopOrDispose { vms.navigation.onBackground() }
+    }
+
+    fun showLocationDisabled() {
+        scope.launch {
+            val result = snackbar.showSnackbar(
+                resources.getString(R.string.location_disabled),
+                actionLabel = resources.getString(R.string.location_enable),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) ExternalActions.openLocationSettings(context)
+        }
+    }
+
+    /** Live GPS navigation: the location permission is requested here, in context, with its own explanation. */
+    fun startLiveNavigation(route: Route) {
+        val destination = routeState.destination ?: return
+        when {
+            !container.locationClient.hasPermission() -> {
+                pendingNavigation = route
+                showNavigationRationale = true
+            }
+            !container.locationClient.isLocationEnabled() -> showLocationDisabled()
+            else -> vms.navigation.startLive(route, destination)
+        }
+    }
 
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val granted = result.values.any { it }
@@ -214,7 +253,16 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         val permanently = !granted && activity != null &&
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION) &&
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
-        vms.map.onLocationPermissionResult(granted, permanently)
+        val navigationRoute = pendingNavigation
+        pendingNavigation = null
+        vms.map.onLocationPermissionResult(granted, permanently, announce = navigationRoute == null)
+        if (navigationRoute != null) {
+            if (granted) {
+                startLiveNavigation(navigationRoute)
+            } else {
+                scope.launch { snackbar.showSnackbar(resources.getString(R.string.nav_permission_denied)) }
+            }
+        }
     }
     LaunchedEffect(Unit) {
         vms.map.eventFlow.collect { event -> if (event == MapEvent.RequestLocationPermission) showLocationRationale = true }
@@ -305,6 +353,10 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             is NavMessage.RerouteFailed -> snackbar.showSnackbar(
                 resources.getString(R.string.nav_preview_reroute_failed) + ": " + errorMessage(resources, message.error),
             )
+            NavMessage.LocationPermissionRequired -> snackbar.showSnackbar(resources.getString(R.string.nav_permission_denied))
+            NavMessage.LocationDisabled -> showLocationDisabled()
+            NavMessage.ResumedAfterBackground -> snackbar.showSnackbar(resources.getString(R.string.nav_live_resumed))
+            NavMessage.NoLocationFix -> snackbar.showSnackbar(resources.getString(R.string.nav_no_fix))
         }
     }
     LaunchedEffect(settingsState.message) {
@@ -379,6 +431,11 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         routeBounds(routeState)?.let { vms.map.moveCamera(CameraAction.FitBounds(it, maxZoom = 17.0)) }
     }
 
+    // Rank optional autocomplete suggestions around the visible map (only sent, rounded, to a configured service).
+    LaunchedEffect(searchPurpose) {
+        if (searchPurpose != null) vms.search.setNear(mapState.camera.target)
+    }
+
     LaunchedEffect(tab, transitState.availability) {
         if (tab == MainTab.TRANSIT) vms.transit.refresh(mapState.camera.target)
     }
@@ -400,7 +457,11 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         if (tab == MainTab.ROUTE && mapState.pickingOnMap) vms.map.cancelPickOnMap() else tab = MainTab.MAP
     }
 
-    val layoutType = if (navState.active || searchPurpose != null || fullPage != null) {
+    val paneLayout = rememberPaneLayout()
+    val paneContent = AdaptivePolicy.paneContent(paneLayout, tab, searchPurpose != null, navState.active, fullPage != null)
+    val twoPane = paneContent != null
+    // Full-screen modes hide the navigation bar/rail; on wide screens search stays in the pane next to the rail.
+    val layoutType = if (navState.active || fullPage != null || (searchPurpose != null && !twoPane)) {
         NavigationSuiteType.None
     } else {
         NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfoV2())
@@ -458,197 +519,261 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             }
         },
     ) {
-        Box(Modifier.fillMaxSize()) {
-                MapLayer(
-                    mapState = mapState,
-                    routeState = routeState,
-                    navState = navState,
-                    colors = overlayColors,
-                    fitPadding = if (tab == MainTab.ROUTE) {
-                        PaddingValues(start = 48.dp, top = 300.dp, end = 72.dp, bottom = 360.dp)
-                    } else {
-                        PaddingValues(start = 48.dp, top = 180.dp, end = 72.dp, bottom = 340.dp)
-                    },
-                    vm = vms.map,
+        val mapPlaceActions = placeActions(
+            context = context,
+            resources = resources,
+            vms = vms,
+            unnamed = unnamed,
+            onRouteTo = ::routeTo,
+            onRouteFrom = ::routeFrom,
+            onSave = { favoriteEditorOpen = true },
+            onPanorama = { fullPage = FullPage.PanoramaAt(it.location) },
+            shortcutLabel = { resources.getString(shortcutLabelRes(it)) },
+        )
+        val openLicenses = {
+            tab = MainTab.MORE
+            morePage = MorePage.LICENSES
+        }
+        val pickRoutePoint: (PickTarget, Int?) -> Unit = { target, index ->
+            pickTarget = target
+            pickViaIndex = index
+            vms.search.reset()
+            searchPurpose = SearchPurpose.PickPoint(target)
+        }
+        val confirmPick = {
+            val point = vms.map.finishPickOnMap()
+            applyPick(Waypoint(point, unnamed + " · " + CoordinateFormatter.decimal(point, 4)))
+        }
+        val fitRoute: () -> Unit = { routeBounds(routeState)?.let { vms.map.moveCamera(CameraAction.FitBounds(it, maxZoom = 17.0)) } }
+        val startPreview: (Route) -> Unit = { route -> routeState.destination?.let { vms.navigation.startSimulation(route, it) } }
+        val shareRoute = {
+            val destination = routeState.destination
+            if (destination != null) {
+                val route = routeState.selectedRoute
+                ExternalActions.share(
+                    context,
+                    ShareTextBuilder.route(
+                        from = routeState.origin?.let { LabeledPoint(it.point, it.label) },
+                        to = LabeledPoint(destination.point, destination.label),
+                        via = routeState.via.map { LabeledPoint(it.point, it.label) },
+                        mode = routeState.mode,
+                        distanceMeters = route?.distanceMeters,
+                        durationSeconds = route?.durationSeconds,
+                        units = settings.unitSystem,
+                    ),
+                    resources.getString(R.string.route_share_title),
                 )
-                when {
-                    navState.active -> NavigationLayer(navState, settings.unitSystem, vms.navigation)
-                    tab == MainTab.MAP -> MapTabOverlay(
-                        state = mapState,
-                        vm = vms.map,
-                        onSearch = { searchPurpose = SearchPurpose.Explore },
-                        onLayers = { layersOpen = true },
-                        onOpenLicenses = {
-                            tab = MainTab.MORE
-                            morePage = MorePage.LICENSES
+            }
+        }
+        val enableDemo = { confirmDemo = true }
+        val searchOverlay: @Composable () -> Unit = {
+            searchPurpose?.let { purpose ->
+                SearchOverlay(
+                    purpose = purpose,
+                    state = searchState,
+                    reference = mapState.distanceReference,
+                    units = settings.unitSystem,
+                    onQueryChange = vms.search::onQueryChange,
+                    onDeleteHistory = vms.search::deleteHistoryEntry,
+                    onClearHistory = vms.search::clearHistory,
+                    actions = searchActions(
+                        purpose = purpose,
+                        vms = vms,
+                        mapState = mapState,
+                        unnamed = unnamed,
+                        myLocationLabel = myLocationLabel,
+                        closeOverlay = {
+                            searchPurpose = null
+                            pickTarget = null
+                            pickViaIndex = null
                         },
-                        placeActions = placeActions(
-                            context = context,
-                            resources = resources,
-                            vms = vms,
-                            unnamed = unnamed,
-                            onRouteTo = ::routeTo,
-                            onRouteFrom = ::routeFrom,
-                            onSave = { favoriteEditorOpen = true },
-                            onPanorama = { fullPage = FullPage.PanoramaAt(it.location) },
-                            shortcutLabel = { resources.getString(shortcutLabelRes(it)) },
-                        ),
-                    )
-                    tab == MainTab.ROUTE -> RouteTabOverlay(
+                        applyPick = ::applyPick,
+                        requestLocation = { showLocationRationale = true },
+                        startPickOnMap = {
+                            searchPurpose = null
+                            vms.map.startPickOnMap()
+                            tab = MainTab.ROUTE
+                        },
+                        onLocationUnknown = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.route_my_location_unknown)) } },
+                    ),
+                )
+            }
+        }
+        val transitScreen: @Composable () -> Unit = {
+            TransitScreen(
+                state = transitState,
+                units = settings.unitSystem,
+                nowMillis = container.wallClock.nowMillis(),
+                onRefresh = { vms.transit.refresh(mapState.camera.target) },
+                onEnableDemo = vms.transit::enableDemoMode,
+            )
+        }
+        val favoritesScreen: @Composable () -> Unit = {
+            FavoritesScreen(
+                state = favoritesState,
+                vm = vms.favorites,
+                actions = object : FavoritesActions {
+                    override fun showOnMap(favorite: FavoritePlace) = showOnMap(favorite.toPlace())
+                    override fun routeTo(favorite: FavoritePlace) = routeTo(favorite.toPlace())
+                    override fun showShortcut(shortcut: Shortcut) =
+                        showOnMap(shortcut.toPlace(resources.getString(shortcutLabelRes(shortcut.kind))))
+                    override fun routeToShortcut(shortcut: Shortcut) =
+                        routeTo(shortcut.toPlace(resources.getString(shortcutLabelRes(shortcut.kind))))
+                },
+            )
+        }
+
+        Box(Modifier.fillMaxSize()) {
+            AdaptiveMapFrame(
+                pane = paneContent?.let { content ->
+                    {
+                        when (content) {
+                            PaneContent.MAP_PANEL -> MapPane(
+                                state = mapState,
+                                vm = vms.map,
+                                onSearch = { searchPurpose = SearchPurpose.Explore },
+                                placeActions = mapPlaceActions,
+                            )
+                            PaneContent.SEARCH -> searchOverlay()
+                            PaneContent.ROUTE_PLANNER -> RoutePane(
+                                mapState = mapState,
+                                routeState = routeState,
+                                units = settings.unitSystem,
+                                mapVm = vms.map,
+                                routeVm = vms.route,
+                                onPick = pickRoutePoint,
+                                onConfirmPick = confirmPick,
+                                onFitRoute = fitRoute,
+                                onStartNavigation = ::startLiveNavigation,
+                                onStartPreview = startPreview,
+                                onShare = shareRoute,
+                                onEnableDemo = enableDemo,
+                            )
+                            PaneContent.TRANSIT -> Box(Modifier.statusBarsPadding()) { transitScreen() }
+                            PaneContent.FAVORITES -> Box(Modifier.statusBarsPadding()) { favoritesScreen() }
+                        }
+                    }
+                },
+                paneTitle = paneTitle(paneContent),
+                map = {
+                    MapLayer(
                         mapState = mapState,
                         routeState = routeState,
-                        units = settings.unitSystem,
-                        mapVm = vms.map,
-                        routeVm = vms.route,
-                        onPick = { target, index ->
-                            pickTarget = target
-                            pickViaIndex = index
-                            vms.search.reset()
-                            searchPurpose = SearchPurpose.PickPoint(target)
+                        navState = navState,
+                        colors = overlayColors,
+                        fitPadding = when {
+                            twoPane -> PaddingValues(start = 48.dp, top = 96.dp, end = 72.dp, bottom = 96.dp)
+                            tab == MainTab.ROUTE -> PaddingValues(start = 48.dp, top = 300.dp, end = 72.dp, bottom = 360.dp)
+                            else -> PaddingValues(start = 48.dp, top = 180.dp, end = 72.dp, bottom = 340.dp)
                         },
-                        onFitRoute = { routeBounds(routeState)?.let { vms.map.moveCamera(CameraAction.FitBounds(it, maxZoom = 17.0)) } },
-                        onConfirmPick = {
-                            val point = vms.map.finishPickOnMap()
-                            applyPick(Waypoint(point, unnamed + " · " + CoordinateFormatter.decimal(point, 4)))
-                        },
-                        onStartPreview = { route -> routeState.destination?.let { vms.navigation.start(route, it) } },
-                        onShare = {
-                            val destination = routeState.destination
-                            if (destination != null) {
-                                val route = routeState.selectedRoute
-                                ExternalActions.share(
-                                    context,
-                                    ShareTextBuilder.route(
-                                        from = routeState.origin?.let { LabeledPoint(it.point, it.label) },
-                                        to = LabeledPoint(destination.point, destination.label),
-                                        via = routeState.via.map { LabeledPoint(it.point, it.label) },
-                                        mode = routeState.mode,
-                                        distanceMeters = route?.distanceMeters,
-                                        durationSeconds = route?.durationSeconds,
-                                        units = settings.unitSystem,
-                                    ),
-                                    resources.getString(R.string.route_share_title),
-                                )
-                            }
-                        },
-                        onEnableDemo = { confirmDemo = true },
-                        onOpenLicenses = {
-                            tab = MainTab.MORE
-                            morePage = MorePage.LICENSES
-                        },
+                        vm = vms.map,
                     )
-                    else -> Surface(Modifier.fillMaxSize()) {
-                        Box(Modifier.fillMaxSize().statusBarsPadding()) {
-                            when (tab) {
-                                MainTab.TRANSIT -> TransitScreen(
-                                    state = transitState,
-                                    units = settings.unitSystem,
-                                    nowMillis = container.wallClock.nowMillis(),
-                                    onRefresh = { vms.transit.refresh(mapState.camera.target) },
-                                    onEnableDemo = vms.transit::enableDemoMode,
-                                )
-                                MainTab.FAVORITES -> FavoritesScreen(
-                                    state = favoritesState,
-                                    vm = vms.favorites,
-                                    actions = object : FavoritesActions {
-                                        override fun showOnMap(favorite: FavoritePlace) = showOnMap(favorite.toPlace())
-                                        override fun routeTo(favorite: FavoritePlace) = routeTo(favorite.toPlace())
-                                        override fun showShortcut(shortcut: Shortcut) =
-                                            showOnMap(shortcut.toPlace(resources.getString(shortcutLabelRes(shortcut.kind))))
-                                        override fun routeToShortcut(shortcut: Shortcut) =
-                                            routeTo(shortcut.toPlace(resources.getString(shortcutLabelRes(shortcut.kind))))
-                                    },
-                                )
-                                MainTab.MORE -> when (morePage) {
-                                    MorePage.ROOT -> MoreRoot(settingsState, vms.settings) { morePage = it }
-                                    MorePage.HISTORY -> MorePageScaffold(stringResource(R.string.history_title), { morePage = MorePage.ROOT }) {
-                                        HistoryScreen(
-                                            state = historyState,
-                                            units = settings.unitSystem,
-                                            vm = vms.history,
-                                            onOpenSearch = { entry ->
-                                                val place = entry.place
-                                                if (place != null) {
-                                                    showOnMap(place.toPlace())
-                                                } else {
-                                                    tab = MainTab.MAP
-                                                    searchPurpose = SearchPurpose.Explore
-                                                    vms.search.runQuery(entry.query, mapState.visibleArea)
-                                                }
-                                            },
-                                            onOpenRoute = { entry ->
-                                                vms.route.openFromHistory(entry)
-                                                tab = MainTab.ROUTE
-                                            },
-                                        )
-                                    }
-                                    MorePage.PROVIDERS -> ProvidersPage(settingsState, vms.settings, container.userAgent) { morePage = MorePage.ROOT }
-                                    MorePage.PRIVACY -> PrivacyPage(vms.settings) { morePage = MorePage.ROOT }
-                                    MorePage.LICENSES -> LicensesPage { morePage = MorePage.ROOT }
-                                    MorePage.TRANSFER -> TransferPage(transferState, vms.transfer) { morePage = MorePage.ROOT }
-                                    MorePage.CACHE -> CachePage(settingsState, vms.settings) { morePage = MorePage.ROOT }
-                                }
-                                else -> Unit
-                            }
+                    when {
+                        navState.active -> NavigationLayer(navState, settings.unitSystem, vms.navigation) {
+                            ExternalActions.openLocationSettings(context)
                         }
-                    }
-                }
-
-                searchPurpose?.let { purpose ->
-                    SearchOverlay(
-                        purpose = purpose,
-                        state = searchState,
-                        reference = mapState.distanceReference,
-                        units = settings.unitSystem,
-                        onQueryChange = vms.search::onQueryChange,
-                        onDeleteHistory = vms.search::deleteHistoryEntry,
-                        onClearHistory = vms.search::clearHistory,
-                        actions = searchActions(
-                            purpose = purpose,
-                            vms = vms,
+                        tab == MainTab.ROUTE -> RouteTabOverlay(
                             mapState = mapState,
-                            unnamed = unnamed,
-                            myLocationLabel = myLocationLabel,
-                            closeOverlay = {
-                                searchPurpose = null
-                                pickTarget = null
-                                pickViaIndex = null
-                            },
-                            applyPick = ::applyPick,
-                            requestLocation = { showLocationRationale = true },
-                            startPickOnMap = {
-                                searchPurpose = null
-                                vms.map.startPickOnMap()
-                                tab = MainTab.ROUTE
-                            },
-                            onLocationUnknown = { scope.launch { snackbar.showSnackbar(resources.getString(R.string.route_my_location_unknown)) } },
-                        ),
-                    )
-                }
+                            routeState = routeState,
+                            units = settings.unitSystem,
+                            mapVm = vms.map,
+                            routeVm = vms.route,
+                            onPick = pickRoutePoint,
+                            onFitRoute = fitRoute,
+                            onConfirmPick = confirmPick,
+                            onStartNavigation = ::startLiveNavigation,
+                            onStartPreview = startPreview,
+                            onShare = shareRoute,
+                            onEnableDemo = enableDemo,
+                            onOpenLicenses = openLicenses,
+                            panelsInPane = twoPane,
+                        )
+                        tab == MainTab.MAP || twoPane -> MapTabOverlay(
+                            state = mapState,
+                            vm = vms.map,
+                            onSearch = { searchPurpose = SearchPurpose.Explore },
+                            onLayers = { layersOpen = true },
+                            onOpenLicenses = openLicenses,
+                            placeActions = mapPlaceActions,
+                            panelsInPane = twoPane,
+                        )
+                    }
+                },
+            )
 
-                fullPage?.let { page ->
-                    Surface(Modifier.fillMaxSize()) {
-                        Box(Modifier.systemBarsPadding()) {
-                            when (page) {
-                                is FullPage.PanoramaAt -> {
-                                    val providers by container.providerRegistry.providers.collectAsStateWithLifecycle()
-                                    val panorama by produceState<Panorama?>(null, providers, page) {
-                                        value = (providers.panorama.nearest(page.point, 50) as? Outcome.Success)?.value
-                                    }
-                                    PanoramaScreen(providers.panorama.availability, panorama, onEnableDemo = { confirmDemo = true }) { fullPage = null }
+            if (!twoPane && !navState.active && (tab == MainTab.TRANSIT || tab == MainTab.FAVORITES || tab == MainTab.MORE)) {
+                Surface(Modifier.fillMaxSize()) {
+                    Box(Modifier.fillMaxSize().statusBarsPadding()) {
+                        when (tab) {
+                            MainTab.TRANSIT -> transitScreen()
+                            MainTab.FAVORITES -> favoritesScreen()
+                            MainTab.MORE -> when (morePage) {
+                                MorePage.ROOT -> MoreRoot(settingsState, vms.settings) { morePage = it }
+                                MorePage.HISTORY -> MorePageScaffold(stringResource(R.string.history_title), { morePage = MorePage.ROOT }) {
+                                    HistoryScreen(
+                                        state = historyState,
+                                        units = settings.unitSystem,
+                                        vm = vms.history,
+                                        onOpenSearch = { entry ->
+                                            val place = entry.place
+                                            if (place != null) {
+                                                showOnMap(place.toPlace())
+                                            } else {
+                                                tab = MainTab.MAP
+                                                searchPurpose = SearchPurpose.Explore
+                                                vms.search.runQuery(entry.query, mapState.visibleArea)
+                                            }
+                                        },
+                                        onOpenRoute = { entry ->
+                                            vms.route.openFromHistory(entry)
+                                            tab = MainTab.ROUTE
+                                        },
+                                    )
                                 }
-                                FullPage.Indoor -> {
-                                    val providers by container.providerRegistry.providers.collectAsStateWithLifecycle()
-                                    val buildings by produceState(emptyList<IndoorBuilding>(), providers) {
-                                        value = (providers.indoor.buildings() as? Outcome.Success)?.value.orEmpty()
-                                    }
-                                    IndoorScreen(providers.indoor.availability, buildings, onEnableDemo = { confirmDemo = true }) { fullPage = null }
+                                MorePage.PROVIDERS -> ProvidersPage(settingsState, vms.settings, container.userAgent) { morePage = MorePage.ROOT }
+                                MorePage.PRIVACY -> PrivacyPage(vms.settings) { morePage = MorePage.ROOT }
+                                MorePage.LICENSES -> LicensesPage { morePage = MorePage.ROOT }
+                                MorePage.TRANSFER -> TransferPage(transferState, vms.transfer) { morePage = MorePage.ROOT }
+                                MorePage.CACHE -> CachePage(settingsState, vms.settings) { morePage = MorePage.ROOT }
+                            }
+                            else -> Unit
+                        }
+                    }
+                }
+            }
+
+            // Phones: search covers the screen; on wide screens it lives in the side pane.
+            if (!twoPane) searchOverlay()
+
+            fullPage?.let { page ->
+                Surface(Modifier.fillMaxSize()) {
+                    Box(Modifier.systemBarsPadding()) {
+                        when (page) {
+                            is FullPage.PanoramaAt -> {
+                                val providers by container.providerRegistry.providers.collectAsStateWithLifecycle()
+                                val panorama by produceState<Panorama?>(null, providers, page) {
+                                    value = (providers.panorama.nearest(page.point, 50) as? Outcome.Success)?.value
                                 }
+                                PanoramaScreen(providers.panorama.availability, panorama, onEnableDemo = { confirmDemo = true }) { fullPage = null }
+                            }
+                            FullPage.Indoor -> {
+                                val providers by container.providerRegistry.providers.collectAsStateWithLifecycle()
+                                val buildings by produceState(emptyList<IndoorBuilding>(), providers) {
+                                    value = (providers.indoor.buildings() as? Outcome.Success)?.value.orEmpty()
+                                }
+                                IndoorScreen(providers.indoor.availability, buildings, onEnableDemo = { confirmDemo = true }) { fullPage = null }
                             }
                         }
                     }
                 }
-                SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
+            }
+            if (navState.resuming) {
+                FloatingLabel(
+                    stringResource(R.string.nav_resuming),
+                    Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 72.dp),
+                )
+            }
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 72.dp))
         }
     }
 
@@ -710,6 +835,44 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         )
     }
 
+    if (showNavigationRationale) {
+        AlertDialog(
+            onDismissRequest = {
+                showNavigationRationale = false
+                pendingNavigation = null
+            },
+            title = { Text(stringResource(R.string.nav_permission_title)) },
+            text = { Text(stringResource(R.string.nav_permission_text)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showNavigationRationale = false
+                    permissionLauncher.launch(arrayOf(Manifest.permission.ACCESS_FINE_LOCATION, Manifest.permission.ACCESS_COARSE_LOCATION))
+                }) { Text(stringResource(R.string.location_rationale_allow)) }
+            },
+            dismissButton = {
+                TextButton(onClick = {
+                    showNavigationRationale = false
+                    pendingNavigation = null
+                }) { Text(stringResource(R.string.location_rationale_not_now)) }
+            },
+        )
+    }
+
+    val interrupted = navState.interrupted
+    if (interrupted != null && !navState.active && !navState.resuming) {
+        AlertDialog(
+            onDismissRequest = vms.navigation::dismissInterrupted,
+            title = { Text(stringResource(R.string.nav_interrupted_title)) },
+            text = { Text(stringResource(R.string.nav_interrupted_text, interrupted.destination.label)) },
+            confirmButton = {
+                TextButton(onClick = vms.navigation::resumeInterrupted) { Text(stringResource(R.string.nav_interrupted_resume)) }
+            },
+            dismissButton = {
+                TextButton(onClick = vms.navigation::dismissInterrupted) { Text(stringResource(R.string.nav_interrupted_dismiss)) }
+            },
+        )
+    }
+
     if (confirmDemo) {
         ConfirmDialog(
             title = stringResource(R.string.demo_enable_confirm_title),
@@ -720,6 +883,17 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         )
     }
 }
+
+@Composable
+private fun paneTitle(content: PaneContent?): String = stringResource(
+    when (content) {
+        PaneContent.MAP_PANEL, null -> R.string.pane_map_title
+        PaneContent.SEARCH -> R.string.search_field_label
+        PaneContent.ROUTE_PLANNER -> R.string.nav_route
+        PaneContent.TRANSIT -> R.string.nav_transit
+        PaneContent.FAVORITES -> R.string.nav_favorites
+    },
+)
 
 private fun routeBounds(state: RouteUiState): BoundingBox? {
     val geometry = state.selectedRoute?.geometry ?: (state.result as? RouteResult.SavedOffline)?.geometry()

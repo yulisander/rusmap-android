@@ -1,83 +1,148 @@
 package com.alex.rusmap.ui.navigation
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
-import com.alex.rusmap.core.domain.format.RussianPlural
 import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.LocationFix
 import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.RouteOptions
 import com.alex.rusmap.core.domain.model.RouteRequest
 import com.alex.rusmap.core.domain.model.TravelMode
 import com.alex.rusmap.core.domain.model.Waypoint
 import com.alex.rusmap.core.domain.repository.SettingsRepository
-import com.alex.rusmap.core.domain.route.RerouteDecider
+import com.alex.rusmap.core.domain.route.FixAssessor
+import com.alex.rusmap.core.domain.route.FixQuality
+import com.alex.rusmap.core.domain.route.FixRejection
+import com.alex.rusmap.core.domain.route.FixVerdict
+import com.alex.rusmap.core.domain.route.GuidanceAnnouncer
+import com.alex.rusmap.core.domain.route.GuidanceConfig
+import com.alex.rusmap.core.domain.route.GuidanceEngine
+import com.alex.rusmap.core.domain.route.GuidanceUpdate
 import com.alex.rusmap.core.domain.route.RouteProgress
-import com.alex.rusmap.core.domain.route.RouteProgressTracker
 import com.alex.rusmap.core.domain.route.RouteSelection
 import com.alex.rusmap.core.domain.route.RouteSimulator
 import com.alex.rusmap.core.domain.route.SimulatedFix
 import com.alex.rusmap.core.domain.route.VoiceAvailability
 import com.alex.rusmap.core.domain.route.VoiceGuide
 import com.alex.rusmap.core.domain.util.MonotonicClock
+import com.alex.rusmap.core.domain.util.WallClock
+import com.alex.rusmap.data.location.LocationSource
 import com.alex.rusmap.data.providers.ProviderSource
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import java.util.Locale
-import kotlin.math.roundToLong
+import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface NavMessage {
     data object Rerouted : NavMessage
     data class RerouteFailed(val error: AppError) : NavMessage
+    data object LocationPermissionRequired : NavMessage
+    data object LocationDisabled : NavMessage
+    /** Live guidance was suspended while the app was not visible and has now resumed. */
+    data object ResumedAfterBackground : NavMessage
+    /** No usable location fix arrived in time to resume an interrupted session. */
+    data object NoLocationFix : NavMessage
 }
+
+/** Live GPS guidance vs. the simulated preview (which is never presented as real navigation). */
+enum class NavMode { SIMULATION, LIVE }
+
+/** Location signal as shown to the user during live guidance (the simulation always reports [GOOD]). */
+enum class GpsSignal { WAITING, GOOD, WEAK, LOST, DISABLED }
+
+/** Where the user (or the simulated vehicle) is. */
+data class NavPosition(
+    /** Raw position: the accepted GPS fix or the simulated point. */
+    val point: GeoPoint,
+    /** Position projected onto the route while on it; the camera follows this to avoid GPS jitter. */
+    val snapped: GeoPoint?,
+    /** Travel direction for the camera. */
+    val bearing: Double?,
+    val accuracyMeters: Float?,
+)
+
+/** A live session that Android ended (process death) and that can be resumed from the current position. */
+data class InterruptedSession(val destination: Waypoint, val mode: TravelMode)
 
 data class NavUiState(
     val active: Boolean = false,
+    val mode: NavMode = NavMode.SIMULATION,
     val route: Route? = null,
     val destination: Waypoint? = null,
     val progress: RouteProgress? = null,
-    val position: SimulatedFix? = null,
+    val position: NavPosition? = null,
+    /** Guidance is running: the simulated vehicle moves / live location updates are consumed. */
     val playing: Boolean = false,
     val speed: Int = 1,
     val voiceEnabled: Boolean = true,
     val voiceAvailability: VoiceAvailability = VoiceAvailability.NOT_INITIALIZED,
+    /** The position is off the route (with hysteresis). */
     val deviating: Boolean = false,
+    /** Simulation only: the user asked to move the simulated vehicle off the route. */
+    val simulatedOffset: Boolean = false,
     val rerouting: Boolean = false,
     val rerouteCount: Int = 0,
     val arrived: Boolean = false,
+    val signal: GpsSignal = GpsSignal.GOOD,
+    /** Guidance stopped because the app is not visible (there is no background navigation). */
+    val suspendedInBackground: Boolean = false,
+    val interrupted: InterruptedSession? = null,
+    val resuming: Boolean = false,
     val message: NavMessage? = null,
-)
+) {
+    /** The screen is kept on only while guidance is actually running. */
+    val keepScreenOn: Boolean get() = active && playing && !arrived && !suspendedInBackground
+}
 
 /**
- * Navigation preview with a simulated vehicle (never presented as live GPS navigation): next-step card,
- * progress, Russian voice prompts through [VoiceGuide], and the reroute hook (off-route detection →
- * [RerouteDecider] → new route request) exercised by "simulate deviation".
+ * Turn-by-turn guidance in two clearly separated modes, both driven by [GuidanceEngine]:
+ * - [NavMode.LIVE]: real device location ([LocationSource]) screened by [FixAssessor]; only while the app is on screen
+ *   (no background navigation), with a signal watchdog, reroute on a confirmed departure and Russian voice prompts.
+ * - [NavMode.SIMULATION]: a simulated vehicle for previewing a route, including a "simulate deviation" hook.
+ *
+ * A running live session survives process death as a small [SavedStateHandle] record (destination and mode only) and
+ * can be resumed: the route is then requested again from the current position.
  */
 class NavigationViewModel(
     private val providerSource: ProviderSource,
     private val voiceGuide: VoiceGuide,
     private val settingsRepository: SettingsRepository,
+    private val locationSource: LocationSource,
+    private val savedState: SavedStateHandle = SavedStateHandle(),
+    /** Must share its time base with [LocationFix.elapsedRealtimeMillis] (Android: `SystemClock.elapsedRealtime`). */
     private val clock: MonotonicClock = MonotonicClock.SYSTEM,
+    private val wallClock: WallClock = WallClock.SYSTEM,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(NavUiState())
+    private val _state = MutableStateFlow(NavUiState(interrupted = restoreInterrupted()))
     val state: StateFlow<NavUiState> = _state.asStateFlow()
 
-    private var tracker: RouteProgressTracker? = null
+    private var engine: GuidanceEngine? = null
+    private val assessor = FixAssessor()
     private var simulationJob: Job? = null
+    private var locationJob: Job? = null
+    private var watchdogJob: Job? = null
     private var rerouteJob: Job? = null
-    private var rerouteDecider = RerouteDecider()
+    private var resumeJob: Job? = null
     private var distanceAlong = 0.0
-    private var announcedStep = -1
-    private var announcedFar = false
-    private var announcedNear = false
+
+    /** Incremented by every start/stop so that late results of an old session are ignored. */
+    private var session = 0L
+    private var liveStartedAt = 0L
+    private var lastAcceptedAt: Long? = null
+    private var lostAnnounced = false
+    private var lastBearing: Double? = null
+    private var foreground = true
 
     init {
         viewModelScope.launch {
@@ -85,47 +150,151 @@ class NavigationViewModel(
         }
     }
 
-    fun start(route: Route, destination: Waypoint) {
-        stopSimulation()
-        rerouteJob?.cancel()
-        tracker = RouteProgressTracker(route)
-        rerouteDecider = RerouteDecider()
-        distanceAlong = 0.0
-        resetAnnouncements()
+    // --- Simulated preview ---------------------------------------------------------------------------
+
+    /** Starts the simulated preview (kept under this name for existing callers). */
+    fun start(route: Route, destination: Waypoint) = startSimulation(route, destination)
+
+    fun startSimulation(route: Route, destination: Waypoint) {
+        beginSession()
+        engine = GuidanceEngine(route, GuidanceConfig.SIMULATION)
+        clearSavedSession()
         _state.value = NavUiState(
             active = true,
+            mode = NavMode.SIMULATION,
             route = route,
             destination = destination,
             playing = true,
             voiceEnabled = _state.value.voiceEnabled,
             voiceAvailability = voiceGuide.availability.value,
         )
-        viewModelScope.launch {
-            if (settingsRepository.settings.first().voiceGuidance && _state.value.voiceEnabled) {
-                voiceGuide.prepare()
-            } else {
-                _state.update { it.copy(voiceEnabled = false) }
-            }
-            val first = route.steps.firstOrNull()?.spokenInstruction
-            speak(listOfNotNull(START_SPEECH, first).joinToString(" "))
-        }
-        runSimulation()
+        prepareVoice(START_SPEECH, route)
+        if (foreground) runSimulation() else _state.update { it.copy(suspendedInBackground = true) }
     }
 
+    fun setSpeed(multiplier: Int) {
+        _state.update { it.copy(speed = multiplier.coerceIn(1, MAX_SPEED)) }
+    }
+
+    /** Moves the simulated vehicle off the route so the reroute hook can be observed (simulation only). */
+    fun simulateDeviation() {
+        val s = _state.value
+        if (!s.active || s.arrived || s.mode != NavMode.SIMULATION) return
+        _state.update { it.copy(simulatedOffset = true) }
+    }
+
+    // --- Live GPS guidance --------------------------------------------------------------------------
+
+    /**
+     * Starts live guidance along [route]. Requires the location permission and enabled location services (the UI asks
+     * for them in context first); returns false and posts a message otherwise.
+     */
+    fun startLive(route: Route, destination: Waypoint): Boolean {
+        if (!locationSource.hasPermission()) {
+            showMessage(NavMessage.LocationPermissionRequired)
+            return false
+        }
+        if (!locationSource.isLocationEnabled()) {
+            showMessage(NavMessage.LocationDisabled)
+            return false
+        }
+        beginSession()
+        engine = GuidanceEngine(route, GuidanceConfig.LIVE)
+        saveSession(destination, route.mode)
+        _state.value = NavUiState(
+            active = true,
+            mode = NavMode.LIVE,
+            route = route,
+            destination = destination,
+            playing = true,
+            voiceEnabled = _state.value.voiceEnabled,
+            voiceAvailability = voiceGuide.availability.value,
+            signal = GpsSignal.WAITING,
+        )
+        prepareVoice(START_LIVE_SPEECH, route)
+        if (foreground) startLocation() else _state.update { it.copy(suspendedInBackground = true) }
+        return true
+    }
+
+    /** Continues an interrupted live session: waits for a fresh fix, requests a route from there and starts guidance. */
+    fun resumeInterrupted() {
+        val interrupted = _state.value.interrupted ?: return
+        if (!locationSource.hasPermission()) {
+            showMessage(NavMessage.LocationPermissionRequired)
+            return
+        }
+        if (!locationSource.isLocationEnabled()) {
+            showMessage(NavMessage.LocationDisabled)
+            return
+        }
+        resumeJob?.cancel()
+        _state.update { it.copy(resuming = true) }
+        resumeJob = viewModelScope.launch {
+            val checker = FixAssessor()
+            val fix = withTimeoutOrNull(RESUME_FIX_TIMEOUT_MS) {
+                locationSource.updates(LIVE_INTERVAL_MS, highAccuracy = true).first { candidate ->
+                    checker.assess(candidate, ageOf(candidate)) is FixVerdict.Accepted
+                }
+            }
+            if (fix == null) {
+                _state.update { it.copy(resuming = false, message = NavMessage.NoLocationFix) }
+                return@launch
+            }
+            val request = RouteRequest(
+                origin = Waypoint(fix.point, CURRENT_POSITION_LABEL),
+                destination = interrupted.destination,
+                mode = interrupted.mode,
+                options = RouteOptions(alternatives = false),
+            )
+            val result = providerSource.current().routes.route(request)
+            val route = (result as? Outcome.Success)?.value?.let(RouteSelection::normalize)?.firstOrNull()
+            if (route == null) {
+                val error = (result as? Outcome.Failure)?.error ?: AppError.NoRoute
+                _state.update { it.copy(resuming = false, message = NavMessage.RerouteFailed(error)) }
+                return@launch
+            }
+            _state.update { it.copy(resuming = false, interrupted = null) }
+            startLive(route, interrupted.destination)
+        }
+    }
+
+    fun dismissInterrupted() {
+        resumeJob?.cancel()
+        clearSavedSession()
+        _state.update { it.copy(interrupted = null, resuming = false) }
+    }
+
+    // --- Common controls ----------------------------------------------------------------------------
+
     fun pause() {
-        stopSimulation()
+        val s = _state.value
+        if (!s.active || !s.playing) return
+        when (s.mode) {
+            NavMode.SIMULATION -> stopSimulation()
+            NavMode.LIVE -> {
+                stopLocation()
+                voiceGuide.stop()
+            }
+        }
         _state.update { it.copy(playing = false) }
     }
 
     fun resume() {
         val s = _state.value
         if (!s.active || s.arrived || s.playing) return
+        if (s.mode == NavMode.LIVE && !locationSource.hasPermission()) {
+            showMessage(NavMessage.LocationPermissionRequired)
+            return
+        }
         _state.update { it.copy(playing = true) }
-        runSimulation()
-    }
-
-    fun setSpeed(multiplier: Int) {
-        _state.update { it.copy(speed = multiplier.coerceIn(1, MAX_SPEED)) }
+        if (!foreground) {
+            _state.update { it.copy(suspendedInBackground = true) }
+            return
+        }
+        when (s.mode) {
+            NavMode.SIMULATION -> runSimulation()
+            NavMode.LIVE -> restartLive()
+        }
     }
 
     fun toggleVoice() {
@@ -134,24 +303,81 @@ class NavigationViewModel(
         if (enabled) voiceGuide.prepare() else voiceGuide.stop()
     }
 
-    /** Moves the simulated vehicle off the route so the reroute hook can be observed. */
-    fun simulateDeviation() {
-        if (!_state.value.active || _state.value.arrived) return
-        _state.update { it.copy(deviating = true) }
-    }
-
     fun stop() {
-        stopSimulation()
-        rerouteJob?.cancel()
+        stopJobs()
+        resumeJob?.cancel()
+        session++
         voiceGuide.stop()
-        tracker = null
+        engine = null
+        clearSavedSession()
         _state.value = NavUiState(voiceEnabled = _state.value.voiceEnabled, voiceAvailability = _state.value.voiceAvailability)
     }
 
     fun onMessageShown() = _state.update { it.copy(message = null) }
 
+    // --- Lifecycle ------------------------------------------------------------------------------------
+
+    /** The app became visible again: resume guidance that was suspended in the background. */
+    fun onForeground() {
+        foreground = true
+        val s = _state.value
+        if (!s.active || !s.suspendedInBackground) return
+        _state.update { it.copy(suspendedInBackground = false) }
+        if (!s.playing || s.arrived) return
+        when (s.mode) {
+            NavMode.SIMULATION -> runSimulation()
+            NavMode.LIVE -> {
+                restartLive()
+                showMessage(NavMessage.ResumedAfterBackground)
+            }
+        }
+    }
+
+    /** The app is no longer visible: RusMap has no background navigation, so guidance is suspended honestly. */
+    fun onBackground() {
+        foreground = false
+        val s = _state.value
+        if (!s.active || s.arrived || !s.playing) return
+        stopSimulation()
+        stopLocation()
+        voiceGuide.stop()
+        _state.update { it.copy(suspendedInBackground = true) }
+    }
+
     override fun onCleared() {
         voiceGuide.stop()
+    }
+
+    // --- Internals ------------------------------------------------------------------------------------
+
+    private fun beginSession() {
+        stopJobs()
+        resumeJob = null
+        session++
+        distanceAlong = 0.0
+        assessor.reset()
+        lastAcceptedAt = null
+        lostAnnounced = false
+        lastBearing = null
+    }
+
+    private fun stopJobs() {
+        stopSimulation()
+        stopLocation()
+        rerouteJob?.cancel()
+        rerouteJob = null
+    }
+
+    private fun prepareVoice(startPhrase: String, route: Route) {
+        viewModelScope.launch {
+            if (settingsRepository.settings.first().voiceGuidance && _state.value.voiceEnabled) {
+                voiceGuide.prepare()
+            } else {
+                _state.update { it.copy(voiceEnabled = false) }
+            }
+            val first = route.steps.firstOrNull()?.spokenInstruction
+            speak(listOfNotNull(startPhrase, first).joinToString(" "))
+        }
     }
 
     private fun stopSimulation() {
@@ -163,39 +389,149 @@ class NavigationViewModel(
         val route = _state.value.route ?: return
         val simulator = RouteSimulator(route.geometry, route.mode.simulationSpeedMps)
         stopSimulation()
+        val token = session
         simulationJob = viewModelScope.launch {
-            simulator.run(distanceAlong) { _state.value.speed.toDouble() }.collect { fix -> onFix(fix) }
+            simulator.run(distanceAlong) { _state.value.speed.toDouble() }.collect { fix -> if (token == session) onSimulatedFix(fix) }
         }
     }
 
-    private fun onFix(rawFix: SimulatedFix) {
-        val activeTracker = tracker ?: return
+    private fun onSimulatedFix(raw: SimulatedFix) {
+        val activeEngine = engine ?: return
         if (_state.value.rerouting) return
-        distanceAlong = rawFix.distanceAlongMeters
-        val fix = if (_state.value.deviating) {
-            rawFix.copy(position = GeoMath.destination(rawFix.position, rawFix.bearing + 90.0, DEVIATION_METERS))
+        distanceAlong = raw.distanceAlongMeters
+        val point = if (_state.value.simulatedOffset) {
+            GeoMath.destination(raw.position, raw.bearing + 90.0, DEVIATION_METERS)
         } else {
-            rawFix
+            raw.position
         }
-        val progress = activeTracker.update(fix.position)
-        _state.update { it.copy(position = fix, progress = progress) }
-        announce(progress)
-        if (rerouteDecider.onProgress(progress.offRoute, clock.nowMillis())) {
-            // Runs outside the simulation coroutine, which reroute() cancels before requesting a new route.
-            _state.update { it.copy(rerouting = true) }
-            rerouteJob = viewModelScope.launch { reroute(fix.position) }
+        val update = activeEngine.update(point, clock.nowMillis(), headingDegrees = raw.bearing)
+        applyUpdate(update, NavPosition(point, update.progress.snapped.takeUnless { update.deviating }, raw.bearing, null), GpsSignal.GOOD)
+    }
+
+    private fun restartLive() {
+        // The user may have moved anywhere while guidance was suspended: start the fix history afresh.
+        assessor.reset()
+        lastAcceptedAt = null
+        lostAnnounced = false
+        _state.update { it.copy(signal = GpsSignal.WAITING) }
+        startLocation()
+    }
+
+    private fun startLocation() {
+        stopLocation()
+        val token = session
+        liveStartedAt = clock.nowMillis()
+        locationJob = viewModelScope.launch {
+            locationSource.updates(LIVE_INTERVAL_MS, highAccuracy = true).collect { fix -> if (token == session) onLiveFix(fix) }
+        }
+        watchdogJob = viewModelScope.launch {
+            while (isActive) {
+                delay(WATCHDOG_TICK_MS)
+                if (token == session) checkSignal()
+            }
+        }
+    }
+
+    private fun stopLocation() {
+        locationJob?.cancel()
+        locationJob = null
+        watchdogJob?.cancel()
+        watchdogJob = null
+    }
+
+    private fun ageOf(fix: LocationFix): Long = fix.ageMillis(clock.nowMillis(), wallClock.nowMillis())
+
+    private fun onLiveFix(fix: LocationFix) {
+        val activeEngine = engine ?: return
+        val s = _state.value
+        if (!s.active || s.mode != NavMode.LIVE || !s.playing || s.arrived) return
+        val now = clock.nowMillis()
+        when (val verdict = assessor.assess(fix, ageOf(fix))) {
+            is FixVerdict.Rejected -> {
+                // Inaccurate fixes are reported; stale/duplicate/jumping ones are ignored and the watchdog reports a
+                // lost signal if nothing usable follows.
+                if (verdict.reason == FixRejection.INACCURATE && s.signal != GpsSignal.DISABLED) {
+                    _state.update { it.copy(signal = GpsSignal.WEAK, position = it.position?.copy(accuracyMeters = fix.accuracyMeters)) }
+                }
+            }
+            is FixVerdict.Accepted -> {
+                lastAcceptedAt = now
+                lostAnnounced = false
+                val signal = if (verdict.quality == FixQuality.GOOD) GpsSignal.GOOD else GpsSignal.WEAK
+                val heading = fix.bearingDegrees
+                    ?.takeIf { (fix.speedMetersPerSecond ?: 0f) >= HEADING_MIN_SPEED_MPS }
+                    ?.toDouble()
+                if (s.rerouting) {
+                    _state.update { it.copy(position = NavPosition(fix.point, null, heading ?: lastBearing, fix.accuracyMeters), signal = signal) }
+                    return
+                }
+                val update = activeEngine.update(
+                    position = fix.point,
+                    nowMillis = now,
+                    accuracyMeters = fix.accuracyMeters?.toDouble(),
+                    headingDegrees = heading,
+                    trusted = verdict.quality == FixQuality.GOOD,
+                )
+                val bearing = heading
+                    ?: activeEngine.routeBearingAt(update.progress.distanceTravelledMeters).takeUnless { update.deviating }
+                    ?: lastBearing
+                lastBearing = bearing
+                applyUpdate(
+                    update,
+                    NavPosition(fix.point, update.progress.snapped.takeUnless { update.deviating }, bearing, fix.accuracyMeters),
+                    signal,
+                )
+            }
+        }
+    }
+
+    /** Runs every [WATCHDOG_TICK_MS] while live guidance consumes location: detects a lost or disabled signal. */
+    private fun checkSignal() {
+        val s = _state.value
+        if (!s.active || s.mode != NavMode.LIVE || !s.playing || s.arrived) return
+        val now = clock.nowMillis()
+        val last = lastAcceptedAt
+        // The watchdog only escalates (lost/disabled) or clears "disabled"; fixes themselves report GOOD/WEAK.
+        val signal = when {
+            !locationSource.isLocationEnabled() -> GpsSignal.DISABLED
+            last != null && now - last > SIGNAL_LOST_MS -> GpsSignal.LOST
+            last == null && now - liveStartedAt > FIRST_FIX_TIMEOUT_MS -> GpsSignal.LOST
+            s.signal == GpsSignal.DISABLED -> GpsSignal.WAITING
+            else -> return
+        }
+        if (signal == s.signal) return
+        _state.update { it.copy(signal = signal) }
+        if ((signal == GpsSignal.LOST || signal == GpsSignal.DISABLED) && last != null && !lostAnnounced) {
+            lostAnnounced = true
+            speak(SIGNAL_LOST_SPEECH)
+        }
+    }
+
+    private fun applyUpdate(update: GuidanceUpdate, position: NavPosition, signal: GpsSignal) {
+        _state.update { it.copy(position = position, progress = update.progress, deviating = update.deviating, signal = signal) }
+        update.speech.forEach(::speak)
+        if (update.requestReroute) {
+            requestReroute(position.point)
             return
         }
-        if (progress.arrived) {
-            speak(ARRIVED_SPEECH)
+        if (update.arrivedNow) {
             _state.update { it.copy(arrived = true, playing = false) }
             stopSimulation()
+            stopLocation()
+            clearSavedSession()
         }
     }
 
-    private suspend fun reroute(from: GeoPoint) {
+    private fun requestReroute(from: GeoPoint) {
+        _state.update { it.copy(rerouting = true) }
+        val token = session
+        // Runs outside the simulation/location coroutines, which a reroute must not cancel from within itself.
+        rerouteJob = viewModelScope.launch { reroute(from, token) }
+    }
+
+    private suspend fun reroute(from: GeoPoint, token: Long) {
         val s = _state.value
-        stopSimulation()
+        if (s.mode == NavMode.SIMULATION) stopSimulation()
         val destination = s.destination
         val route = s.route
         if (destination == null || route == null) {
@@ -209,83 +545,90 @@ class NavigationViewModel(
             options = RouteOptions(alternatives = false),
         )
         val result = providerSource.current().routes.route(request)
+        if (token != session) return // stopped or restarted while the request was running
         val newRoute = (result as? Outcome.Success)?.value?.let(RouteSelection::normalize)?.firstOrNull()
         if (newRoute != null) {
-            tracker = RouteProgressTracker(newRoute)
+            engine?.replaceRoute(newRoute)
             distanceAlong = 0.0
-            resetAnnouncements()
             _state.update {
-                it.copy(route = newRoute, rerouting = false, deviating = false, rerouteCount = it.rerouteCount + 1, message = NavMessage.Rerouted)
+                it.copy(
+                    route = newRoute,
+                    rerouting = false,
+                    deviating = false,
+                    simulatedOffset = false,
+                    rerouteCount = it.rerouteCount + 1,
+                    message = NavMessage.Rerouted,
+                )
             }
             speak(REROUTED_SPEECH)
         } else {
             val error = (result as? Outcome.Failure)?.error ?: AppError.NoRoute
-            // The simulated vehicle "returns" to the original route so the preview can continue.
-            _state.update { it.copy(rerouting = false, deviating = false, message = NavMessage.RerouteFailed(error)) }
-        }
-        if (_state.value.playing) runSimulation()
-    }
-
-    private fun resetAnnouncements() {
-        announcedStep = -1
-        announcedFar = false
-        announcedNear = false
-    }
-
-    private fun announce(progress: RouteProgress) {
-        val next = progress.nextStep ?: return
-        val stepIndex = progress.currentStepIndex + 1
-        if (stepIndex != announcedStep) {
-            announcedStep = stepIndex
-            announcedFar = false
-            announcedNear = false
-        }
-        val mode = _state.value.route?.mode ?: TravelMode.CAR
-        val far = if (mode == TravelMode.CAR) FAR_CAR_METERS else FAR_SLOW_METERS
-        val near = if (mode == TravelMode.CAR) NEAR_CAR_METERS else NEAR_SLOW_METERS
-        val distance = progress.distanceToNextManeuverMeters
-        when {
-            distance <= near && !announcedNear -> {
-                announcedNear = true
-                announcedFar = true
-                speak(next.spokenInstruction)
-            }
-            distance <= far && distance > near && !announcedFar -> {
-                announcedFar = true
-                speak("Через ${spokenDistance(distance)} ${next.spokenInstruction.replaceFirstChar { it.lowercaseChar() }}")
+            engine?.onRerouteFailed()
+            // The simulated vehicle "returns" to the original route; a live user stays off route until the GPS says
+            // otherwise, and the next attempt waits for the (backed-off) cooldown.
+            _state.update {
+                it.copy(
+                    rerouting = false,
+                    deviating = if (it.mode == NavMode.SIMULATION) false else it.deviating,
+                    simulatedOffset = false,
+                    message = NavMessage.RerouteFailed(error),
+                )
             }
         }
+        val now = _state.value
+        if (now.mode == NavMode.SIMULATION && now.playing && foreground) runSimulation()
     }
 
     private fun speak(text: String) {
         val s = _state.value
-        if (s.voiceEnabled && s.voiceAvailability == VoiceAvailability.READY) voiceGuide.speak(text)
+        if (foreground && s.voiceEnabled && s.voiceAvailability == VoiceAvailability.READY) voiceGuide.speak(text)
+    }
+
+    private fun showMessage(message: NavMessage) = _state.update { it.copy(message = message) }
+
+    private fun restoreInterrupted(): InterruptedSession? {
+        val lat = savedState.get<Double>(KEY_LAT) ?: return null
+        val lon = savedState.get<Double>(KEY_LON) ?: return null
+        val label = savedState.get<String>(KEY_LABEL) ?: return null
+        val mode = savedState.get<String>(KEY_MODE)?.let { name -> TravelMode.entries.firstOrNull { it.name == name } } ?: return null
+        if (!GeoPoint.isValid(lat, lon) || mode == TravelMode.TRANSIT) return null
+        return InterruptedSession(Waypoint(GeoPoint(lat, lon), label.take(MAX_LABEL_LENGTH)), mode)
+    }
+
+    private fun saveSession(destination: Waypoint, mode: TravelMode) {
+        savedState[KEY_LAT] = destination.point.latitude
+        savedState[KEY_LON] = destination.point.longitude
+        savedState[KEY_LABEL] = destination.label.take(MAX_LABEL_LENGTH)
+        savedState[KEY_MODE] = mode.name
+    }
+
+    private fun clearSavedSession() {
+        listOf(KEY_LAT, KEY_LON, KEY_LABEL, KEY_MODE).forEach { savedState.remove<Any>(it) }
     }
 
     companion object {
         const val MAX_SPEED = 8
         const val DEVIATION_METERS = 120.0
-        const val FAR_CAR_METERS = 300.0
-        const val NEAR_CAR_METERS = 40.0
-        const val FAR_SLOW_METERS = 100.0
-        const val NEAR_SLOW_METERS = 15.0
+        const val LIVE_INTERVAL_MS = 1_000L
+        const val WATCHDOG_TICK_MS = 1_000L
+        const val SIGNAL_LOST_MS = 10_000L
+        const val FIRST_FIX_TIMEOUT_MS = 30_000L
+        const val RESUME_FIX_TIMEOUT_MS = 60_000L
+        const val HEADING_MIN_SPEED_MPS = 1.5f
+        const val MAX_LABEL_LENGTH = 200
         const val START_SPEECH = "Начинаем симуляцию маршрута."
-        const val ARRIVED_SPEECH = "Вы прибыли в пункт назначения."
+        const val START_LIVE_SPEECH = "Начинаем навигацию."
+        const val ARRIVED_SPEECH = GuidanceEngine.ARRIVED_SPEECH
         const val REROUTED_SPEECH = "Маршрут перестроен."
+        const val SIGNAL_LOST_SPEECH = "Сигнал GPS потерян."
         const val CURRENT_POSITION_LABEL = "Текущее положение"
 
+        private const val KEY_LAT = "nav.live.destination.lat"
+        private const val KEY_LON = "nav.live.destination.lon"
+        private const val KEY_LABEL = "nav.live.destination.label"
+        private const val KEY_MODE = "nav.live.mode"
+
         /** «300 метров», «1 километр», «1,5 километра». */
-        fun spokenDistance(meters: Double): String {
-            if (meters < 1000) {
-                val rounded = maxOf(10L, ((meters / 50).roundToLong() * 50))
-                return RussianPlural.format(rounded, "метр", "метра", "метров")
-            }
-            val tenths = (meters / 100).roundToLong()
-            return if (tenths % 10 == 0L) {
-                RussianPlural.format(tenths / 10, "километр", "километра", "километров")
-            } else {
-                String.format(Locale.forLanguageTag("ru-RU"), "%.1f километра", tenths / 10.0)
-            }
-        }
+        fun spokenDistance(meters: Double): String = GuidanceAnnouncer.spokenDistance(meters)
     }
 }

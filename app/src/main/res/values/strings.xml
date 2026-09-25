@@ -247,6 +247,27 @@
     <string name="nav_preview_reroute_failed">Не удалось перестроить маршрут</string>
     <string name="nav_preview_arrived">Вы прибыли в пункт назначения</string>
     <string name="nav_preview_exit">Завершить</string>
+    <string name="pane_map_title">Карта: поиск и места</string>
+    <string name="pane_map_hint">Найдите место или адрес, выберите категорию рядом или нажмите на карту и удерживайте, чтобы поставить метку.</string>
+    <string name="route_start_navigation">Начать навигацию</string>
+    <string name="nav_live_banner">НАВИГАЦИЯ ПО GPS — работает, только пока RusMap открыт на экране</string>
+    <string name="nav_signal_waiting">Ищем сигнал GPS…</string>
+    <string name="nav_signal_weak">Слабый сигнал GPS: точность ±%1$d м</string>
+    <string name="nav_signal_weak_unknown">Слабый сигнал GPS: точность неизвестна</string>
+    <string name="nav_signal_lost">Сигнал GPS потерян — положение не обновляется</string>
+    <string name="nav_signal_disabled">Геолокация на устройстве выключена</string>
+    <string name="nav_live_paused">Навигация на паузе: местоположение не отслеживается</string>
+    <string name="nav_off_route">Вы отклонились от маршрута</string>
+    <string name="nav_live_resumed">Навигация продолжена. Пока RusMap был свёрнут, подсказки не звучали.</string>
+    <string name="nav_permission_title">Геолокация для навигации</string>
+    <string name="nav_permission_text">Для навигации RusMap получает координаты примерно раз в секунду и только пока приложение открыто на экране. Координаты не сохраняются и отправляются только в запросах на перестроение маршрута. Без разрешения можно запустить предпросмотр (симуляцию).</string>
+    <string name="nav_permission_denied">Без доступа к геолокации навигация невозможна. Доступен предпросмотр маршрута (симуляция).</string>
+    <string name="nav_no_fix">Не удалось определить местоположение. Выйдите на открытое место и попробуйте снова.</string>
+    <string name="nav_interrupted_title">Навигация была прервана</string>
+    <string name="nav_interrupted_text">Android закрыл RusMap во время навигации до «%1$s». Продолжить? Маршрут будет построен заново от вашего текущего местоположения.</string>
+    <string name="nav_interrupted_resume">Продолжить</string>
+    <string name="nav_interrupted_dismiss">Не нужно</string>
+    <string name="nav_resuming">Определяем местоположение и строим маршрут…</string>
 
     <!-- Transit tab -->
     <string name="transit_title">Общественный транспорт</string>
@@ -387,6 +408,11 @@
     <string name="providers_endpoint_osrm_bike">OSRM — велосипед</string>
     <string name="providers_endpoint_osrm_foot">OSRM — пешком</string>
     <string name="providers_endpoint_overpass">Сервер Overpass API</string>
+    <string name="providers_endpoint_autocomplete">Подсказки при вводе: Photon-совместимый сервис (необязательно)</string>
+    <string name="providers_autocomplete_hint">Пусто — подсказки только из истории и избранного. Если указать сервис, текст запроса отправляется ему во время набора, поэтому подключайте только сервис, условия которого это разрешают (например, собственный Photon). Nominatim для этого использовать нельзя.</string>
+    <string name="search_remote_header">Подсказки: %1$s</string>
+    <string name="search_remote_loading">Ищем подсказки…</string>
+    <string name="search_remote_failed">Подсказки недоступны: %1$s</string>
     <string name="providers_save">Сохранить адреса</string>
     <string name="providers_reset">Вернуть адреса по умолчанию</string>
     <string name="providers_saved">Адреса сохранены</string>

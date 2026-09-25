@@ -1,0 +1,7 @@
+{"type":"FeatureCollection","features":[
+{"type":"Feature","geometry":{"type":"Point","coordinates":[126.9725862,37.5554175]},"properties":{"osm_type":"N","osm_id":8574527311,"osm_key":"railway","osm_value":"station","name":"서울역","street":"한강대로","housenumber":"405","postcode":"04320","city":"서울특별시","district":"용산구","country":"대한민국","countrycode":"KR","type":"house"}},
+{"type":"Feature","geometry":{"type":"Point","coordinates":[126.9779,37.5663]},"properties":{"osm_type":"W","osm_id":123456789,"osm_key":"amenity","osm_value":"townhall","name":"서울특별시청","street":"세종대로","housenumber":"110","city":"서울특별시","district":"중구","country":"대한민국","countrycode":"KR","type":"house"}},
+{"type":"Feature","geometry":{"type":"Point","coordinates":[200.0,37.0]},"properties":{"osm_type":"N","osm_id":1,"name":"Неверные координаты"}},
+{"type":"Feature","geometry":{"type":"Point","coordinates":[126.98,37.57]},"properties":{"osm_type":"N","osm_id":2,"osm_key":"place","osm_value":"yes"}},
+{"type":"Feature","geometry":{"type":"LineString"},"properties":{"osm_type":"N","osm_id":3,"name":"Без координат"}}
+]}

@@ -28,6 +28,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.alex.rusmap.R
 import com.alex.rusmap.core.data.ProviderCatalog
@@ -52,6 +53,7 @@ fun ResultsPanel(
     onRetry: () -> Unit,
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
+    listMaxHeight: Dp = 260.dp,
 ) {
     val unnamed = stringResource(R.string.place_unnamed)
     Surface(shape = MaterialTheme.shapes.extraLarge, shadowElevation = 8.dp, modifier = modifier.fillMaxWidth()) {
@@ -77,7 +79,7 @@ fun ResultsPanel(
                     if (results.origin == DataOrigin.CACHED) {
                         Text(stringResource(R.string.search_from_cache), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
                     }
-                    LazyColumn(Modifier.heightIn(max = 260.dp)) {
+                    LazyColumn(Modifier.heightIn(max = listMaxHeight)) {
                         itemsIndexed(results.places, key = { index, place -> "$index-${place.id}" }) { _, place ->
                             ResultRow(place, GeoMath.distanceMeters(reference, place.location), units, unnamed) { onSelect(place) }
                             HorizontalDivider()

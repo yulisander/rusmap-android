@@ -23,7 +23,12 @@ import kotlinx.coroutines.flow.conflate
 interface LocationSource {
     fun hasPermission(): Boolean
     fun isLocationEnabled(): Boolean
-    fun updates(intervalMillis: Long = 2_000L): Flow<LocationFix>
+
+    /**
+     * Location fixes while collected. [highAccuracy] asks for GPS-quality fixes (live navigation); the default balanced
+     * mode is enough for showing the user on the map.
+     */
+    fun updates(intervalMillis: Long = 2_000L, highAccuracy: Boolean = false): Flow<LocationFix>
 }
 
 /**
@@ -43,9 +48,12 @@ class LocationClient(private val context: Context) : LocationSource {
 
     override fun isLocationEnabled(): Boolean = manager?.let { LocationManagerCompat.isLocationEnabled(it) } ?: false
 
-    /** Emits the best recent fix first, then updates. Completes immediately without permission. */
+    /**
+     * Emits the most recent known fix first (it may be old: consumers that need fresh fixes check its age), then
+     * updates from every enabled provider, keeping the better of interleaved fixes. Completes without permission.
+     */
     @SuppressLint("MissingPermission") // Checked by hasPermission() before any request.
-    override fun updates(intervalMillis: Long): Flow<LocationFix> = callbackFlow {
+    override fun updates(intervalMillis: Long, highAccuracy: Boolean): Flow<LocationFix> = callbackFlow {
         val lm = manager
         if (lm == null || !hasPermission()) {
             close()
@@ -53,21 +61,19 @@ class LocationClient(private val context: Context) : LocationSource {
         }
         var best: Location? = null
         fun offer(location: Location) {
-            val current = best
-            val better = current == null ||
-                location.time - current.time > 10_000 ||
-                (location.hasAccuracy() && (!current.hasAccuracy() || location.accuracy <= current.accuracy))
-            if (better) {
+            if (isBetter(location, best)) {
                 best = location
                 trySend(location.toFix())
             }
         }
         providers(lm).mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-            .maxByOrNull { it.time }
+            .maxByOrNull { it.elapsedRealtimeNanos }
             ?.let(::offer)
         val listener = LocationListenerCompat { offer(it) }
         val request = LocationRequestCompat.Builder(intervalMillis)
-            .setQuality(LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY)
+            .setQuality(
+                if (highAccuracy) LocationRequestCompat.QUALITY_HIGH_ACCURACY else LocationRequestCompat.QUALITY_BALANCED_POWER_ACCURACY,
+            )
             .setMinUpdateIntervalMillis(intervalMillis / 2)
             .build()
         val active = providers(lm)
@@ -93,5 +99,27 @@ class LocationClient(private val context: Context) : LocationSource {
         bearingDegrees = if (hasBearing()) bearing else null,
         speedMetersPerSecond = if (hasSpeed()) speed else null,
         timeMillis = time,
+        elapsedRealtimeMillis = elapsedRealtimeNanos / 1_000_000L,
     )
+
+    companion object {
+        private const val SIGNIFICANTLY_NEWER_MS = 10_000L
+        private const val SAME_PROVIDER_ACCURACY_SLACK_M = 50f
+
+        /**
+         * Chooses between interleaved fixes of several providers: a clearly newer fix always wins; otherwise a newer fix
+         * wins if it is at least as accurate, or only slightly less accurate but from the same provider (consecutive GPS
+         * fixes must not be dropped because their accuracy varies by a few metres).
+         */
+        internal fun isBetter(candidate: Location, current: Location?): Boolean {
+            if (current == null) return true
+            val deltaMs = (candidate.elapsedRealtimeNanos - current.elapsedRealtimeNanos) / 1_000_000L
+            if (deltaMs > SIGNIFICANTLY_NEWER_MS) return true
+            if (deltaMs <= 0L) return false
+            val candidateAccuracy = if (candidate.hasAccuracy()) candidate.accuracy else Float.MAX_VALUE
+            val currentAccuracy = if (current.hasAccuracy()) current.accuracy else Float.MAX_VALUE
+            if (candidateAccuracy <= currentAccuracy) return true
+            return candidate.provider == current.provider && candidateAccuracy - currentAccuracy <= SAME_PROVIDER_ACCURACY_SLACK_M
+        }
+    }
 }

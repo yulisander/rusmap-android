@@ -275,6 +275,7 @@ fun ProvidersPage(state: SettingsUiState, vm: SettingsViewModel, userAgent: Stri
                 EndpointField.OSRM_BIKE to R.string.providers_endpoint_osrm_bike,
                 EndpointField.OSRM_FOOT to R.string.providers_endpoint_osrm_foot,
                 EndpointField.OVERPASS to R.string.providers_endpoint_overpass,
+                EndpointField.AUTOCOMPLETE to R.string.providers_endpoint_autocomplete,
             ).forEach { (field, label) ->
                 val error = state.endpointErrors[field]
                 OutlinedTextField(
@@ -282,7 +283,12 @@ fun ProvidersPage(state: SettingsUiState, vm: SettingsViewModel, userAgent: Stri
                     onValueChange = { vm.editEndpoint(field, it) },
                     label = { Text(stringResource(label)) },
                     isError = error != null,
-                    supportingText = { if (error != null) Text(error) },
+                    supportingText = {
+                        when {
+                            error != null -> Text(error)
+                            field == EndpointField.AUTOCOMPLETE -> Text(stringResource(R.string.providers_autocomplete_hint))
+                        }
+                    },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth(),
                 )

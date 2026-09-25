@@ -10,10 +10,12 @@ import com.alex.rusmap.core.data.http.HttpGateway
 import com.alex.rusmap.core.data.nominatim.NominatimGeocoder
 import com.alex.rusmap.core.data.osrm.OsrmRouteProvider
 import com.alex.rusmap.core.data.overpass.OverpassPoiProvider
+import com.alex.rusmap.core.data.photon.PhotonAutocompleteProvider
 import com.alex.rusmap.core.domain.model.AppSettings
 import com.alex.rusmap.core.domain.model.PoiSource
 import com.alex.rusmap.core.domain.model.ProviderEndpoints
 import com.alex.rusmap.core.domain.model.TravelMode
+import com.alex.rusmap.core.domain.provider.AutocompleteProvider
 import com.alex.rusmap.core.domain.provider.Geocoder
 import com.alex.rusmap.core.domain.provider.IndoorProvider
 import com.alex.rusmap.core.domain.provider.PanoramaProvider
@@ -45,6 +47,8 @@ data class Providers(
     val indoor: IndoorProvider,
     val styleBaseUrl: String,
     val demoMode: Boolean,
+    /** Optional search-as-you-type service; null unless the user configured one (never Nominatim). */
+    val autocomplete: AutocompleteProvider? = null,
 )
 
 /** Current providers; implemented by [ProviderRegistry] and by fakes in tests. */
@@ -73,8 +77,8 @@ class ProviderRegistry(
         .map(::build)
         .stateIn(scope, SharingStarted.Eagerly, build(Key(ProviderEndpoints.DEFAULT, demoMode = false, PoiSource.NOMINATIM)))
 
-    private fun limiter(url: HttpUrl, minIntervalMillis: Long): RateLimiter =
-        limiters.getOrPut("${url.host}#$minIntervalMillis") { RateLimiter(minIntervalMillis) }
+    private fun limiter(url: HttpUrl, minIntervalMillis: Long, maxWaitMillis: Long = DEFAULT_MAX_WAIT_MS): RateLimiter =
+        limiters.getOrPut("${url.host}#$minIntervalMillis#$maxWaitMillis") { RateLimiter(minIntervalMillis, maxWaitMillis) }
 
     private fun build(key: Key): Providers {
         val e = key.endpoints
@@ -96,6 +100,17 @@ class ProviderRegistry(
                 OverpassPoiProvider(overpassUrl, http, limiter(overpassUrl, OverpassPoiProvider.MIN_INTERVAL_MS))
             }
         }
+        val autocomplete = (EndpointValidator.validateAutocomplete(e.autocompleteUrl, nominatimUrl.toString()) as? EndpointValidator.Result.Valid)
+            ?.normalized
+            ?.takeIf { it.isNotEmpty() }
+            ?.toHttpUrl()
+            ?.let { url ->
+                PhotonAutocompleteProvider(
+                    url,
+                    http,
+                    limiter(url, PhotonAutocompleteProvider.MIN_INTERVAL_MS, PhotonAutocompleteProvider.MAX_WAIT_MS),
+                )
+            }
         return Providers(
             geocoder = nominatim,
             poi = poi,
@@ -107,7 +122,12 @@ class ProviderRegistry(
             styleBaseUrl = (EndpointValidator.validate(e.styleBaseUrl) as? EndpointValidator.Result.Valid)?.normalized
                 ?: defaults.styleBaseUrl,
             demoMode = key.demoMode,
+            autocomplete = autocomplete,
         )
+    }
+
+    private companion object {
+        const val DEFAULT_MAX_WAIT_MS = 5_000L
     }
 
     private fun safeUrl(value: String, fallback: String): HttpUrl =

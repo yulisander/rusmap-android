@@ -11,7 +11,9 @@ import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.PoiCategory
 import com.alex.rusmap.core.domain.model.Shortcut
 import com.alex.rusmap.core.domain.model.ShortcutKind
+import com.alex.rusmap.core.domain.provider.ProviderInfo
 import com.alex.rusmap.core.domain.provider.SearchRequest
+import com.alex.rusmap.core.domain.provider.SuggestRequest
 import com.alex.rusmap.core.domain.repository.FavoritesRepository
 import com.alex.rusmap.core.domain.repository.HistoryRepository
 import com.alex.rusmap.core.domain.repository.SettingsRepository
@@ -29,9 +31,12 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -44,9 +49,20 @@ sealed interface SearchResults {
     data class Error(val error: AppError) : SearchResults
 }
 
+/** Suggestions from the optional, user-configured autocomplete service (never Nominatim). */
+sealed interface RemoteSuggestions {
+    /** No autocomplete service configured: typing stays fully local. */
+    data object Off : RemoteSuggestions
+    data object Idle : RemoteSuggestions
+    data object Loading : RemoteSuggestions
+    data class Loaded(val places: List<Place>, val provider: ProviderInfo) : RemoteSuggestions
+    data class Failed(val error: AppError) : RemoteSuggestions
+}
+
 data class SearchUiState(
     val query: String = "",
     val suggestions: List<LocalSuggestion> = emptyList(),
+    val remote: RemoteSuggestions = RemoteSuggestions.Off,
     val results: SearchResults = SearchResults.Idle,
     val saveHistory: Boolean = true,
 )
@@ -59,9 +75,10 @@ sealed interface SearchEvent {
 data class SuggestionLabels(val categoryTitle: (PoiCategory) -> String, val shortcutTitle: (ShortcutKind) -> String)
 
 /**
- * Search box logic. While typing only local sources are consulted (debounced, no network): history,
- * favourites, Home/Work, categories and typed coordinates. The remote geocoder is called on submit only,
- * as required by the Nominatim usage policy.
+ * Search box logic. While typing, local sources are consulted (debounced, no network): history, favourites, Home/Work,
+ * categories and typed coordinates. The geocoder (Nominatim) is called on submit only, as its usage policy requires.
+ * If — and only if — the user configured a separate autocomplete service, typed text (≥ 3 characters, after a pause)
+ * is also sent to that service; its answers are shown as a separate, attributed section.
  */
 @OptIn(FlowPreview::class)
 class SearchViewModel(
@@ -77,6 +94,7 @@ class SearchViewModel(
     val state: StateFlow<SearchUiState> = _state.asStateFlow()
 
     private val query = MutableStateFlow("")
+    private val near = MutableStateFlow<GeoPoint?>(null)
     private val engine = LocalSuggestionEngine()
     private val events = Channel<SearchEvent>(Channel.BUFFERED)
     val eventFlow: Flow<SearchEvent> = events.receiveAsFlow()
@@ -98,6 +116,37 @@ class SearchViewModel(
         viewModelScope.launch {
             settingsRepository.settings.collect { s -> _state.update { it.copy(saveHistory = s.saveSearchHistory) } }
         }
+        viewModelScope.launch {
+            combine(
+                query.debounce(AUTOCOMPLETE_DEBOUNCE_MS),
+                providerSource.providers.map { it.autocomplete }.distinctUntilChanged(),
+            ) { q, provider -> q to provider }
+                .distinctUntilChanged()
+                .collectLatest { (q, provider) -> refreshRemote(q, provider) }
+        }
+    }
+
+    private suspend fun refreshRemote(q: String, provider: com.alex.rusmap.core.domain.provider.AutocompleteProvider?) {
+        if (provider == null) {
+            _state.update { it.copy(remote = RemoteSuggestions.Off) }
+            return
+        }
+        val text = TextNormalizer.sanitizeQuery(q)
+        if (text.length < AUTOCOMPLETE_MIN_LENGTH || CoordinateParser.parse(text) != null) {
+            _state.update { it.copy(remote = RemoteSuggestions.Idle) }
+            return
+        }
+        _state.update { it.copy(remote = RemoteSuggestions.Loading) }
+        val remote = when (val result = provider.suggest(SuggestRequest(text, near.value))) {
+            is Outcome.Success -> RemoteSuggestions.Loaded(result.value, provider.info)
+            is Outcome.Failure -> RemoteSuggestions.Failed(result.error)
+        }
+        _state.update { it.copy(remote = remote) }
+    }
+
+    /** Where suggestions should be ranked (the map centre); only sent (rounded) to a configured autocomplete service. */
+    fun setNear(point: GeoPoint?) {
+        near.value = point
     }
 
     fun onQueryChange(text: String) {
@@ -166,6 +215,8 @@ class SearchViewModel(
 
     companion object {
         const val SUGGESTION_DEBOUNCE_MS = 250L
+        const val AUTOCOMPLETE_DEBOUNCE_MS = 450L
+        const val AUTOCOMPLETE_MIN_LENGTH = 3
         const val MIN_QUERY_LENGTH = 2
         private const val HISTORY_FOR_SUGGESTIONS = 50
     }

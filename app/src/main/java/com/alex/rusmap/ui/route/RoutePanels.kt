@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.DeleteSweep
 import androidx.compose.material.icons.filled.Navigation
+import androidx.compose.material.icons.filled.PlayCircleOutline
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.SwapVert
 import androidx.compose.material.icons.filled.ZoomOutMap
@@ -58,6 +59,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.alex.rusmap.R
 import com.alex.rusmap.core.domain.geo.PolylineCodec
@@ -200,6 +202,9 @@ private fun AvoidOptions(state: RouteUiState, actions: RoutePlannerActions) {
 interface RouteResultActions {
     fun select(index: Int)
     fun fitRoute()
+    /** Live GPS guidance (the caller asks for the location permission in context first). */
+    fun startNavigation(route: Route)
+    /** Simulated preview; never presented as navigation. */
     fun startPreview(route: Route)
     fun share()
     fun retry()
@@ -208,11 +213,17 @@ interface RouteResultActions {
 
 /** Bottom panel: alternatives, steps, transit itineraries or errors. */
 @Composable
-fun RouteResultPanel(state: RouteUiState, units: UnitSystem, actions: RouteResultActions, modifier: Modifier = Modifier) {
+fun RouteResultPanel(
+    state: RouteUiState,
+    units: UnitSystem,
+    actions: RouteResultActions,
+    modifier: Modifier = Modifier,
+    maxHeight: Dp = 380.dp,
+) {
     Surface(shape = MaterialTheme.shapes.extraLarge, shadowElevation = 8.dp, modifier = modifier.fillMaxWidth()) {
         Column(
             Modifier
-                .heightIn(max = 380.dp)
+                .heightIn(max = maxHeight)
                 .verticalScroll(rememberScrollState())
                 .padding(vertical = 8.dp),
         ) {
@@ -236,6 +247,7 @@ fun RouteResultPanel(state: RouteUiState, units: UnitSystem, actions: RouteResul
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RoutesContent(result: RouteResult.Routes, units: UnitSystem, actions: RouteResultActions) {
     var showSteps by rememberSaveable { mutableStateOf(false) }
@@ -251,9 +263,18 @@ private fun RoutesContent(result: RouteResult.Routes, units: UnitSystem, actions
     if (result.origin == DataOrigin.CACHED) {
         Text(stringResource(R.string.search_from_cache), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
     }
-    Row(Modifier.padding(horizontal = 12.dp, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-        Button(onClick = { actions.startPreview(selected) }) {
+    FlowRow(
+        Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Button(onClick = { actions.startNavigation(selected) }) {
             Icon(Icons.Filled.Navigation, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(stringResource(R.string.route_start_navigation))
+        }
+        OutlinedButton(onClick = { actions.startPreview(selected) }) {
+            Icon(Icons.Filled.PlayCircleOutline, contentDescription = null, modifier = Modifier.size(18.dp))
             Spacer(Modifier.width(6.dp))
             Text(stringResource(R.string.route_start_preview))
         }

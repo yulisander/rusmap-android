@@ -11,12 +11,14 @@ import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.RouteCapabilities
 import com.alex.rusmap.core.domain.model.RouteRequest
 import com.alex.rusmap.core.domain.model.TravelMode
+import com.alex.rusmap.core.domain.provider.AutocompleteProvider
 import com.alex.rusmap.core.domain.provider.Geocoder
 import com.alex.rusmap.core.domain.provider.GeocoderCapabilities
 import com.alex.rusmap.core.domain.provider.PoiProvider
 import com.alex.rusmap.core.domain.provider.ProviderInfo
 import com.alex.rusmap.core.domain.provider.RouteProvider
 import com.alex.rusmap.core.domain.provider.SearchRequest
+import com.alex.rusmap.core.domain.provider.SuggestRequest
 
 val FAKE_PROVIDER_INFO = ProviderInfo(
     id = "fake",
@@ -52,6 +54,21 @@ class FakeGeocoder(
     override suspend fun reverse(point: GeoPoint, languages: List<String>): Outcome<Place?> {
         reverseCalls += point
         return reverseResult
+    }
+}
+
+/** Records suggestion requests; stands in for an optional, user-configured autocomplete service. */
+class FakeAutocompleteProvider(var result: Outcome<List<Place>> = Outcome.Success(emptyList())) : AutocompleteProvider {
+    override val info: ProviderInfo = FAKE_PROVIDER_INFO.copy(
+        id = "fake-autocomplete",
+        displayName = "Тестовые подсказки",
+        attribution = "Тестовая атрибуция подсказок",
+    )
+    val requests = mutableListOf<SuggestRequest>()
+
+    override suspend fun suggest(request: SuggestRequest): Outcome<List<Place>> {
+        requests += request
+        return result
     }
 }
 

@@ -231,14 +231,15 @@ class MapViewModel(
         if (next == FollowMode.NONE) moveCamera(CameraAction.ResetNorth)
     }
 
-    fun onLocationPermissionResult(granted: Boolean, permanentlyDenied: Boolean) {
+    /** @param announce false when another flow (live navigation) reports the outcome itself. */
+    fun onLocationPermissionResult(granted: Boolean, permanentlyDenied: Boolean, announce: Boolean = true) {
         _state.update { it.copy(hasLocationPermission = granted) }
         if (!granted) {
-            showMessage(MapMessage.LocationDenied(permanentlyDenied))
+            if (announce) showMessage(MapMessage.LocationDenied(permanentlyDenied))
             return
         }
         if (!locationSource.isLocationEnabled()) {
-            showMessage(MapMessage.LocationDisabled)
+            if (announce) showMessage(MapMessage.LocationDisabled)
             return
         }
         startLocationUpdates()

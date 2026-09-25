@@ -22,4 +22,23 @@ object EndpointValidator {
         val normalized = url.toString().let { if (it.endsWith("/")) it else "$it/" }
         return Result.Valid(normalized)
     }
+
+    /**
+     * The optional autocomplete endpoint: empty means "off"; otherwise a regular endpoint that must not point at
+     * Nominatim, whose usage policy forbids sending keystrokes (it stays submit-only).
+     */
+    fun validateAutocomplete(raw: String, nominatimUrl: String): Result {
+        if (raw.isBlank()) return Result.Valid("")
+        val result = validate(raw)
+        if (result !is Result.Valid) return result
+        val host = result.normalized.toHttpUrlOrNull()?.host ?: return Result.Invalid("Некорректный адрес")
+        val configuredNominatim = nominatimUrl.trim().toHttpUrlOrNull()?.host
+        // The configured geocoder and every OSMF-run host (nominatim.openstreetmap.org and friends) are off limits.
+        if (host == configuredNominatim || host == OSMF_DOMAIN || host.endsWith(".$OSMF_DOMAIN")) {
+            return Result.Invalid("Nominatim запрещает автодополнение — укажите другой сервис")
+        }
+        return result
+    }
+
+    private const val OSMF_DOMAIN = "openstreetmap.org"
 }

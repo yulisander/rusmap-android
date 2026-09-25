@@ -44,6 +44,7 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>) : S
         val osrmBikeUrl = stringPreferencesKey("endpoint_osrm_bike")
         val osrmFootUrl = stringPreferencesKey("endpoint_osrm_foot")
         val overpassUrl = stringPreferencesKey("endpoint_overpass")
+        val autocompleteUrl = stringPreferencesKey("endpoint_autocomplete")
         val mapCacheSizeMb = intPreferencesKey("map_cache_mb")
         val onboardingCompleted = booleanPreferencesKey("onboarding_completed")
         val cameraLat = doublePreferencesKey("camera_lat")
@@ -80,6 +81,7 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>) : S
             prefs[Keys.osrmBikeUrl] = updated.endpoints.osrmBikeUrl
             prefs[Keys.osrmFootUrl] = updated.endpoints.osrmFootUrl
             prefs[Keys.overpassUrl] = updated.endpoints.overpassUrl
+            prefs[Keys.autocompleteUrl] = updated.endpoints.autocompleteUrl
             prefs[Keys.mapCacheSizeMb] = updated.mapCacheSizeMb
             prefs[Keys.onboardingCompleted] = updated.onboardingCompleted
         }
@@ -132,6 +134,7 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>) : S
                 osrmBikeUrl = this[Keys.osrmBikeUrl] ?: e.osrmBikeUrl,
                 osrmFootUrl = this[Keys.osrmFootUrl] ?: e.osrmFootUrl,
                 overpassUrl = this[Keys.overpassUrl] ?: e.overpassUrl,
+                autocompleteUrl = this[Keys.autocompleteUrl] ?: e.autocompleteUrl,
             ),
             mapCacheSizeMb = (this[Keys.mapCacheSizeMb] ?: d.mapCacheSizeMb)
                 .takeIf { it in AppSettings.MAP_CACHE_CHOICES_MB } ?: AppSettings.DEFAULT_MAP_CACHE_MB,

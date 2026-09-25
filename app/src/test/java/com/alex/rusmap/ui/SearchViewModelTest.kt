@@ -8,6 +8,7 @@ import com.alex.rusmap.core.domain.model.FavoritePlace
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.PoiCategory
 import com.alex.rusmap.core.domain.search.LocalSuggestion
+import com.alex.rusmap.core.domain.testing.FakeAutocompleteProvider
 import com.alex.rusmap.core.domain.testing.FakeFavoritesRepository
 import com.alex.rusmap.core.domain.testing.FakeGeocoder
 import com.alex.rusmap.core.domain.testing.FakeHistoryRepository
@@ -17,6 +18,7 @@ import com.alex.rusmap.core.domain.testing.testPlace
 import com.alex.rusmap.testing.FakeProviderSource
 import com.alex.rusmap.testing.MainDispatcherRule
 import com.alex.rusmap.testing.testProviders
+import com.alex.rusmap.ui.search.RemoteSuggestions
 import com.alex.rusmap.ui.search.SearchEvent
 import com.alex.rusmap.ui.search.SearchResults
 import com.alex.rusmap.ui.search.SearchViewModel
@@ -47,6 +49,67 @@ class SearchViewModelTest {
     private fun TestScope.createVm() = SearchViewModel(
         history, favorites, FakeShortcutsRepository(), settings, FakeProviderSource(testProviders(geocoder = geocoder)), labels,
     ).also { advanceUntilIdle() }
+
+    @Test
+    fun `without an autocomplete service typing stays local`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.onQueryChange("Сеульский")
+        advanceTimeBy(SearchViewModel.AUTOCOMPLETE_DEBOUNCE_MS + 100)
+        advanceUntilIdle()
+        assertEquals(RemoteSuggestions.Off, vm.state.value.remote)
+        assertTrue(geocoder.searchCalls.isEmpty())
+    }
+
+    @Test
+    fun `a configured autocomplete service gets debounced text but Nominatim never does`() = runTest(main.dispatcher) {
+        val station = testPlace("osm:N1", "서울역", 37.55, 126.97)
+        val autocomplete = FakeAutocompleteProvider(Outcome.Success(listOf(station)))
+        val vm = SearchViewModel(
+            history, favorites, FakeShortcutsRepository(), settings,
+            FakeProviderSource(testProviders(geocoder = geocoder, autocomplete = autocomplete)), labels,
+        ).also { advanceUntilIdle() }
+        val centre = GeoPoint(37.5663, 126.9779)
+        vm.setNear(centre)
+
+        vm.onQueryChange("Се")
+        advanceTimeBy(SearchViewModel.AUTOCOMPLETE_DEBOUNCE_MS + 100)
+        assertEquals(RemoteSuggestions.Idle, vm.state.value.remote, "fewer than 3 characters are never sent")
+        vm.onQueryChange("Сеу")
+        advanceTimeBy(100)
+        vm.onQueryChange("Сеул")
+        advanceTimeBy(SearchViewModel.AUTOCOMPLETE_DEBOUNCE_MS + 100)
+        advanceUntilIdle()
+
+        val request = autocomplete.requests.single()
+        assertEquals("Сеул", request.query)
+        assertEquals(centre, request.near)
+        val loaded = assertIs<RemoteSuggestions.Loaded>(vm.state.value.remote)
+        assertEquals(listOf(station), loaded.places)
+        assertEquals("Тестовая атрибуция подсказок", loaded.provider.attribution)
+        assertTrue(geocoder.searchCalls.isEmpty(), "keystrokes never reach the geocoder (Nominatim)")
+
+        vm.onQueryChange("37.5663, 126.9779")
+        advanceTimeBy(SearchViewModel.AUTOCOMPLETE_DEBOUNCE_MS + 100)
+        assertEquals(RemoteSuggestions.Idle, vm.state.value.remote, "typed coordinates are not sent anywhere")
+        assertEquals(1, autocomplete.requests.size)
+    }
+
+    @Test
+    fun `autocomplete failures are shown and switching the service off hides it`() = runTest(main.dispatcher) {
+        val autocomplete = FakeAutocompleteProvider(Outcome.Failure(AppError.RateLimited(2)))
+        val source = FakeProviderSource(testProviders(geocoder = geocoder, autocomplete = autocomplete))
+        val vm = SearchViewModel(history, favorites, FakeShortcutsRepository(), settings, source, labels).also { advanceUntilIdle() }
+        vm.onQueryChange("Пусан")
+        advanceTimeBy(SearchViewModel.AUTOCOMPLETE_DEBOUNCE_MS + 100)
+        advanceUntilIdle()
+        assertEquals(RemoteSuggestions.Failed(AppError.RateLimited(2)), vm.state.value.remote)
+
+        source.providers.value = testProviders(geocoder = geocoder)
+        advanceTimeBy(SearchViewModel.AUTOCOMPLETE_DEBOUNCE_MS + 100)
+        advanceUntilIdle()
+        assertEquals(RemoteSuggestions.Off, vm.state.value.remote)
+        assertTrue(geocoder.searchCalls.isEmpty())
+    }
 
     @Test
     fun `typing only produces local suggestions and never calls the geocoder`() = runTest(main.dispatcher) {

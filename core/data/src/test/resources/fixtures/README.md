@@ -11,5 +11,6 @@ Recorded once on 2026-09-25 with an identifying User-Agent, respecting provider 
 | `osrm_car_route.json` | routing.openstreetmap.de `routed-car` | unmodified |
 | `osrm_car_alternatives_synthetic.json` | derived from `osrm_car_route.json` | **synthetic**: second route is a copy with edited distance/duration |
 | `osrm_noroute.json`, `osrm_exclude_unsupported.json` | FOSSGIS OSRM error bodies (HTTP 400) | unmodified |
+| `photon_seoul_synthetic.json` | written by hand in the documented Photon GeoJSON format | **synthetic**: no public Photon instance was queried; the last three features are deliberately malformed |
 
 Data © OpenStreetMap contributors, ODbL 1.0 (https://www.openstreetmap.org/copyright).

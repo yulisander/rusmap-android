@@ -16,6 +16,9 @@ export ANDROID_SDK_ROOT="${ANDROID_HOME}"
 # ANDROID_USER_HOME == $ANDROID_PREFS_ROOT/.android.
 export ANDROID_PREFS_ROOT="${RUSMAP_TOOLCHAIN_DIR}/android-prefs"
 export ANDROID_USER_HOME="${ANDROID_PREFS_ROOT}/.android"
+# Emulator/AVD state for scripts/device-smoke.sh (the emulator honours these instead of ~/.android).
+export ANDROID_EMULATOR_HOME="${ANDROID_USER_HOME}"
+export ANDROID_AVD_HOME="${ANDROID_USER_HOME}/avd"
 export GRADLE_USER_HOME="${RUSMAP_TOOLCHAIN_DIR}/gradle-home"
 # Java tools (sdkmanager, Gradle, tests) would otherwise create ~/.java/.userPrefs (incl. a Google tools
 # machine id). Keep Java preferences inside the toolchain dir as well.

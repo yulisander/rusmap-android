@@ -71,6 +71,7 @@ import com.alex.rusmap.ui.map.SearchBarButton
 import com.alex.rusmap.ui.map.StyleSpec
 import com.alex.rusmap.ui.map.StyleState
 import com.alex.rusmap.ui.map.WaypointKind
+import com.alex.rusmap.ui.navigation.NavMode
 import com.alex.rusmap.ui.navigation.NavUiState
 import com.alex.rusmap.ui.navigation.NavigationActions
 import com.alex.rusmap.ui.navigation.NavigationOverlay
@@ -91,6 +92,9 @@ import com.alex.rusmap.ui.search.SearchPurpose
 
 /** Floating cards stay readable on tablets instead of stretching across the whole map. */
 private val PANEL_MAX_WIDTH = 640.dp
+
+/** Lists in the tablet side pane may use (almost) the whole pane height. */
+private val PANE_LIST_MAX_HEIGHT = 2_000.dp
 
 /** The always-present native map with every overlay derived from the view-model states. */
 @Composable
@@ -130,7 +134,7 @@ fun MapLayer(
         favorites = mapState.favoriteMarkers,
         route = routeOverlay,
         measure = mapState.measure?.points.orEmpty(),
-        simulated = navState.position?.position,
+        simulated = navState.position?.point?.takeIf { navState.active && navState.mode == NavMode.SIMULATION },
         buildings3d = mapState.settings.buildings3d,
     )
     MapLibreHost(
@@ -143,7 +147,7 @@ fun MapLayer(
         myLocation = mapState.myLocation,
         locationPermission = mapState.hasLocationPermission,
         followMode = if (navState.active) FollowMode.NONE else mapState.followMode,
-        navigationCamera = if (navState.active) navState.position?.position else null,
+        navigationCamera = if (navState.active) navState.position?.let { it.snapped ?: it.point } else null,
         navigationBearing = if (navState.active) navState.position?.bearing else null,
         fitPadding = fitPadding,
         contentDescription = stringResource(R.string.map_content_description),
@@ -161,7 +165,7 @@ fun MapLayer(
 }
 
 @Composable
-fun NavigationLayer(state: NavUiState, units: UnitSystem, vm: NavigationViewModel) {
+fun NavigationLayer(state: NavUiState, units: UnitSystem, vm: NavigationViewModel, onOpenLocationSettings: () -> Unit) {
     NavigationOverlay(
         state = state,
         units = units,
@@ -172,6 +176,7 @@ fun NavigationLayer(state: NavUiState, units: UnitSystem, vm: NavigationViewMode
             override fun toggleVoice() = vm.toggleVoice()
             override fun deviate() = vm.simulateDeviation()
             override fun exit() = vm.stop()
+            override fun openLocationSettings() = onOpenLocationSettings()
         },
     )
 }
@@ -210,6 +215,10 @@ private fun BottomCorner(
     }
 }
 
+/**
+ * Controls and cards over the map. With [panelsInPane] (tablet two-pane layout) the search bar, chips and cards live in
+ * the side pane ([MapPane]) and only map controls, banners and the crosshair stay over the map.
+ */
 @Composable
 fun MapTabOverlay(
     state: MapUiState,
@@ -218,6 +227,7 @@ fun MapTabOverlay(
     onLayers: () -> Unit,
     onOpenLicenses: () -> Unit,
     placeActions: PlaceActions,
+    panelsInPane: Boolean = false,
 ) {
     Box(Modifier.fillMaxSize()) {
         Column(
@@ -225,7 +235,7 @@ fun MapTabOverlay(
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
-            if (state.measure == null && !state.pickingOnMap) {
+            if (!panelsInPane && state.measure == null && !state.pickingOnMap) {
                 SearchBarButton(onClick = onSearch, modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = PANEL_MAX_WIDTH))
                 CategoryChips(selected = state.results?.category, onSelect = vm::onCategorySelected)
             }
@@ -260,31 +270,59 @@ fun MapTabOverlay(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            val panelModifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).widthIn(max = PANEL_MAX_WIDTH)
-            val sheet = state.sheet
-            val results = state.results
-            val measure = state.measure
-            when {
-                measure != null -> MeasurePanel(measure, state.settings.unitSystem, vm::undoMeasurePoint, vm::stopMeasure, panelModifier)
-                sheet != null -> PlaceCard(
-                    sheet = sheet,
-                    settings = state.settings,
-                    distanceMeters = GeoMath.distanceMeters(state.distanceReference, sheet.place.location),
-                    distanceFromMe = state.distanceFromMe,
-                    actions = placeActions,
-                    modifier = panelModifier,
-                )
-                results != null -> ResultsPanel(
-                    results = results,
-                    reference = state.distanceReference,
-                    units = state.settings.unitSystem,
-                    onSelect = { vm.selectPlace(it, moveCamera = true) },
-                    onRetry = vm::retryResults,
-                    onClose = vm::clearResults,
-                    modifier = panelModifier,
-                )
-            }
+            if (!panelsInPane) MapPanels(state, vm, placeActions, Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).widthIn(max = PANEL_MAX_WIDTH))
         }
+    }
+}
+
+/** The measuring panel, place card or results list — floating over the map, or stacked in the tablet pane. */
+@Composable
+private fun MapPanels(state: MapUiState, vm: MapViewModel, placeActions: PlaceActions, panelModifier: Modifier, inPane: Boolean = false) {
+    val sheet = state.sheet
+    val results = state.results
+    val measure = state.measure
+    when {
+        measure != null -> MeasurePanel(measure, state.settings.unitSystem, vm::undoMeasurePoint, vm::stopMeasure, panelModifier)
+        sheet != null -> PlaceCard(
+            sheet = sheet,
+            settings = state.settings,
+            distanceMeters = GeoMath.distanceMeters(state.distanceReference, sheet.place.location),
+            distanceFromMe = state.distanceFromMe,
+            actions = placeActions,
+            modifier = panelModifier,
+            tall = inPane,
+        )
+        results != null -> ResultsPanel(
+            results = results,
+            reference = state.distanceReference,
+            units = state.settings.unitSystem,
+            onSelect = { vm.selectPlace(it, moveCamera = true) },
+            onRetry = vm::retryResults,
+            onClose = vm::clearResults,
+            modifier = panelModifier,
+            listMaxHeight = if (inPane) PANE_LIST_MAX_HEIGHT else 260.dp,
+        )
+        inPane -> Text(
+            stringResource(R.string.pane_map_hint),
+            style = MaterialTheme.typography.bodyMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+    }
+}
+
+/** Tablet side pane of the map tab: search, categories and the active card, next to the map. */
+@Composable
+fun MapPane(state: MapUiState, vm: MapViewModel, onSearch: () -> Unit, placeActions: PlaceActions) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().padding(12.dp),
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        if (state.measure == null && !state.pickingOnMap) {
+            SearchBarButton(onClick = onSearch, modifier = Modifier.fillMaxWidth())
+            CategoryChips(selected = state.results?.category, onSelect = vm::onCategorySelected)
+        }
+        MapPanels(state, vm, placeActions, Modifier.fillMaxWidth(), inPane = true)
     }
 }
 
@@ -298,28 +336,23 @@ fun RouteTabOverlay(
     onPick: (PickTarget, Int?) -> Unit,
     onConfirmPick: () -> Unit,
     onFitRoute: () -> Unit,
+    onStartNavigation: (Route) -> Unit,
     onStartPreview: (Route) -> Unit,
     onShare: () -> Unit,
     onEnableDemo: () -> Unit,
     onOpenLicenses: () -> Unit,
+    panelsInPane: Boolean = false,
 ) {
     Box(Modifier.fillMaxSize()) {
-        if (!mapState.pickingOnMap) {
+        if (panelsInPane) {
+            Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(8.dp)) { MapBanners(mapState, mapVm::retryStyle) }
+            if (mapState.pickingOnMap) Box(Modifier.align(Alignment.Center)) { CenterCrosshair() }
+        } else if (!mapState.pickingOnMap) {
             Column(
                 Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(8.dp).widthIn(max = PANEL_MAX_WIDTH),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                RoutePlannerCard(
-                    state = routeState,
-                    actions = object : RoutePlannerActions {
-                        override fun pick(target: PickTarget, viaIndex: Int?) = onPick(target, viaIndex)
-                        override fun removeVia(index: Int) = routeVm.removeVia(index)
-                        override fun swap() = routeVm.swap()
-                        override fun clear() = routeVm.clear()
-                        override fun setMode(mode: TravelMode) = routeVm.setMode(mode)
-                        override fun toggleAvoid(avoidance: Avoidance) = routeVm.toggleAvoid(avoidance)
-                    },
-                )
+                RoutePlannerCard(state = routeState, actions = routePlannerActions(routeVm, onPick))
                 MapBanners(mapState, mapVm::retryStyle)
             }
         } else {
@@ -341,24 +374,80 @@ fun RouteTabOverlay(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            val panelModifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).widthIn(max = PANEL_MAX_WIDTH)
-            if (mapState.pickingOnMap) {
-                PickOnMapPanel(onConfirm = onConfirmPick, onCancel = mapVm::cancelPickOnMap, modifier = panelModifier)
-            } else {
-                RouteResultPanel(
-                    state = routeState,
-                    units = units,
-                    actions = object : RouteResultActions {
-                        override fun select(index: Int) = routeVm.selectRoute(index)
-                        override fun fitRoute() = onFitRoute()
-                        override fun startPreview(route: Route) = onStartPreview(route)
-                        override fun share() = onShare()
-                        override fun retry() = routeVm.retry()
-                        override fun enableDemo() = onEnableDemo()
-                    },
-                    modifier = panelModifier,
-                )
+            if (!panelsInPane) {
+                val panelModifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).widthIn(max = PANEL_MAX_WIDTH)
+                if (mapState.pickingOnMap) {
+                    PickOnMapPanel(onConfirm = onConfirmPick, onCancel = mapVm::cancelPickOnMap, modifier = panelModifier)
+                } else {
+                    RouteResultPanel(
+                        state = routeState,
+                        units = units,
+                        actions = routeResultActions(routeVm, onFitRoute, onStartNavigation, onStartPreview, onShare, onEnableDemo),
+                        modifier = panelModifier,
+                    )
+                }
             }
+        }
+    }
+}
+
+private fun routeResultActions(
+    routeVm: RouteViewModel,
+    onFitRoute: () -> Unit,
+    onStartNavigation: (Route) -> Unit,
+    onStartPreview: (Route) -> Unit,
+    onShare: () -> Unit,
+    onEnableDemo: () -> Unit,
+) = object : RouteResultActions {
+    override fun select(index: Int) = routeVm.selectRoute(index)
+    override fun fitRoute() = onFitRoute()
+    override fun startNavigation(route: Route) = onStartNavigation(route)
+    override fun startPreview(route: Route) = onStartPreview(route)
+    override fun share() = onShare()
+    override fun retry() = routeVm.retry()
+    override fun enableDemo() = onEnableDemo()
+}
+
+private fun routePlannerActions(routeVm: RouteViewModel, onPick: (PickTarget, Int?) -> Unit) = object : RoutePlannerActions {
+    override fun pick(target: PickTarget, viaIndex: Int?) = onPick(target, viaIndex)
+    override fun removeVia(index: Int) = routeVm.removeVia(index)
+    override fun swap() = routeVm.swap()
+    override fun clear() = routeVm.clear()
+    override fun setMode(mode: TravelMode) = routeVm.setMode(mode)
+    override fun toggleAvoid(avoidance: Avoidance) = routeVm.toggleAvoid(avoidance)
+}
+
+/** Tablet side pane of the route tab: the planner above the results, which take the remaining height. */
+@Composable
+fun RoutePane(
+    mapState: MapUiState,
+    routeState: RouteUiState,
+    units: UnitSystem,
+    mapVm: MapViewModel,
+    routeVm: RouteViewModel,
+    onPick: (PickTarget, Int?) -> Unit,
+    onConfirmPick: () -> Unit,
+    onFitRoute: () -> Unit,
+    onStartNavigation: (Route) -> Unit,
+    onStartPreview: (Route) -> Unit,
+    onShare: () -> Unit,
+    onEnableDemo: () -> Unit,
+) {
+    Column(
+        Modifier.fillMaxSize().statusBarsPadding().padding(8.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (mapState.pickingOnMap) {
+            PickOnMapPanel(onConfirm = onConfirmPick, onCancel = mapVm::cancelPickOnMap, modifier = Modifier.fillMaxWidth())
+        } else {
+            RoutePlannerCard(state = routeState, actions = routePlannerActions(routeVm, onPick))
+            RouteResultPanel(
+                state = routeState,
+                units = units,
+                actions = routeResultActions(routeVm, onFitRoute, onStartNavigation, onStartPreview, onShare, onEnableDemo),
+                modifier = Modifier.weight(1f, fill = false),
+                maxHeight = PANE_LIST_MAX_HEIGHT,
+            )
         }
     }
 }

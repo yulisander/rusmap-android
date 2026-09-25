@@ -66,6 +66,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.alex.rusmap.R
 import com.alex.rusmap.core.data.ProviderCatalog
@@ -107,6 +108,8 @@ fun PlaceCard(
     distanceFromMe: Boolean,
     actions: PlaceActions,
     modifier: Modifier = Modifier,
+    /** In a tablet side pane the card may use the full pane height instead of a compact floating height. */
+    tall: Boolean = false,
 ) {
     val place = sheet.place
     var expanded by rememberSaveable(place.id) { mutableStateOf(false) }
@@ -120,7 +123,7 @@ fun PlaceCard(
     ) {
         Column(
             Modifier
-                .heightIn(max = if (expanded) 520.dp else 320.dp)
+                .heightIn(max = if (tall) Dp.Infinity else if (expanded) 520.dp else 320.dp)
                 .verticalScroll(rememberScrollState())
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),

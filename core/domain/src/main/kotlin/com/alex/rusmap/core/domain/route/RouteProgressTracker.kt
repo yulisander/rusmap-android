@@ -26,7 +26,8 @@ data class RouteProgress(
 
 /**
  * Matches positions (GPS or simulated) against a route polyline. Matching is monotonic within a
- * look-back window so overlapping out-and-back segments do not make progress jump backwards.
+ * look-back window so overlapping out-and-back segments do not make progress jump backwards; among
+ * equally close passes the one matching the travel heading (when known) and the distance moved wins.
  */
 class RouteProgressTracker(
     private val route: Route,
@@ -41,8 +42,13 @@ class RouteProgressTracker(
     /** Distance along the polyline at which each step's manoeuvre happens. */
     val stepOffsets: DoubleArray = computeStepOffsets()
 
+    private val stepDurations: DoubleArray = route.steps.map { it.durationSeconds.coerceAtLeast(0.0) }.toDoubleArray()
+    private val totalStepDuration: Double = stepDurations.sum()
+
     private var lastDistanceAlong = 0.0
     private var lastPosition: GeoPoint? = null
+
+    private class Candidate(val projection: GeoMath.SegmentProjection, val along: Double, val segment: Int)
 
     init {
         require(points.size >= 2) { "route geometry needs at least two points" }
@@ -53,24 +59,32 @@ class RouteProgressTracker(
         lastPosition = null
     }
 
-    fun update(position: GeoPoint, accuracyMeters: Double = 0.0): RouteProgress {
+    /**
+     * @param accuracyMeters widens the off-route tolerance for poor fixes (capped at 100 m).
+     * @param headingDegrees direction of travel if known (GPS bearing while moving); disambiguates passes of an
+     *   out-and-back street that are equally close.
+     */
+    fun update(position: GeoPoint, accuracyMeters: Double = 0.0, headingDegrees: Double? = null): RouteProgress {
         val minAlong = (lastDistanceAlong - lookBackMeters).coerceAtLeast(0.0)
-        val candidates = ArrayList<Pair<GeoMath.SegmentProjection, Double>>()
+        val candidates = ArrayList<Candidate>()
         for (i in 0 until points.size - 1) {
             if (cumulative[i + 1] < minAlong) continue
             val projection = GeoMath.projectOntoSegment(position, points[i], points[i + 1])
             val along = cumulative[i] + projection.fraction * (cumulative[i + 1] - cumulative[i])
-            candidates += projection to along
+            candidates += Candidate(projection, along, i)
         }
-        val closest = candidates.minOf { it.first.distanceMeters }
-        // Among (almost) equally close segments — e.g. an out-and-back street — prefer the pass that
-        // continues from the previous match by the distance actually moved since the last update.
+        val closest = candidates.minOf { it.projection.distanceMeters }
+        // Among (almost) equally close segments — e.g. an out-and-back street — prefer the pass whose direction
+        // matches the travel heading, then the one continuing from the previous match by the distance moved.
+        val ties = candidates.filter { it.projection.distanceMeters <= closest + TIE_TOLERANCE_METERS }
+        val oriented = headingDegrees?.let { heading ->
+            ties.filter { angleBetween(GeoMath.bearingDegrees(points[it.segment], points[it.segment + 1]), heading) <= 90.0 }
+        }?.takeIf { it.isNotEmpty() } ?: ties
         val moved = lastPosition?.let { GeoMath.distanceMeters(it, position) } ?: 0.0
         val expectedAlong = lastDistanceAlong + moved
-        val (match, bestAlong) = candidates
-            .filter { it.first.distanceMeters <= closest + TIE_TOLERANCE_METERS }
-            .minBy { kotlin.math.abs(it.second - expectedAlong) }
-        val along = bestAlong.coerceIn(0.0, totalLength)
+        val best = oriented.minBy { kotlin.math.abs(it.along - expectedAlong) }
+        val match = best.projection
+        val along = best.along.coerceIn(0.0, totalLength)
         lastDistanceAlong = maxOf(lastDistanceAlong, along)
         lastPosition = position
 
@@ -85,7 +99,7 @@ class RouteProgressTracker(
             distanceFromRouteMeters = match.distanceMeters,
             distanceTravelledMeters = along,
             distanceRemainingMeters = remaining,
-            durationRemainingSeconds = route.durationSeconds * (1.0 - fraction),
+            durationRemainingSeconds = remainingDuration(along, stepIndex, fraction),
             currentStepIndex = stepIndex,
             nextStep = next,
             distanceToNextManeuverMeters = toNext,
@@ -95,8 +109,36 @@ class RouteProgressTracker(
         )
     }
 
+    /** Direction of the route (degrees) at [distanceAlong] metres from its start. */
+    fun bearingAt(distanceAlong: Double): Double {
+        val d = distanceAlong.coerceIn(0.0, totalLength)
+        var i = 0
+        while (i < points.size - 2 && (cumulative[i + 1] < d || cumulative[i + 1] - cumulative[i] < 0.5)) i++
+        return GeoMath.bearingDegrees(points[i], points[i + 1])
+    }
+
     private companion object {
         const val TIE_TOLERANCE_METERS = 5.0
+
+        fun angleBetween(a: Double, b: Double): Double {
+            val d = kotlin.math.abs(a - b) % 360.0
+            return if (d > 180.0) 360.0 - d else d
+        }
+    }
+
+    /**
+     * Remaining time from the provider's per-step durations (slow and fast stretches weigh differently), scaled to the
+     * route total; falls back to the distance fraction when steps carry no durations.
+     */
+    private fun remainingDuration(along: Double, stepIndex: Int, fraction: Double): Double {
+        if (stepDurations.isEmpty() || totalStepDuration <= 0.0) return route.durationSeconds * (1.0 - fraction)
+        val start = stepOffsets[stepIndex]
+        val end = if (stepIndex + 1 < stepOffsets.size) stepOffsets[stepIndex + 1] else totalLength
+        val stepLength = end - start
+        val leftInStep = if (stepLength > 0.0) ((end - along) / stepLength).coerceIn(0.0, 1.0) else 0.0
+        var remaining = stepDurations[stepIndex] * leftInStep
+        for (i in stepIndex + 1 until stepDurations.size) remaining += stepDurations[i]
+        return route.durationSeconds * (remaining / totalStepDuration)
     }
 
     private fun currentStepIndex(along: Double): Int {

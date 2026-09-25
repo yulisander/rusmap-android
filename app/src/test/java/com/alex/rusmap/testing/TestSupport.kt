@@ -13,6 +13,7 @@ import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.LabelLanguage
 import com.alex.rusmap.core.domain.model.LocationFix
 import com.alex.rusmap.core.domain.model.ProviderEndpoints
+import com.alex.rusmap.core.domain.provider.AutocompleteProvider
 import com.alex.rusmap.core.domain.provider.Geocoder
 import com.alex.rusmap.core.domain.provider.PoiProvider
 import com.alex.rusmap.core.domain.provider.RouteProvider
@@ -55,6 +56,7 @@ fun testProviders(
     routes: RouteProvider = FakeRouteProvider(),
     demo: Boolean = false,
     clockMillis: Long = 1_758_790_800_000L,
+    autocomplete: AutocompleteProvider? = null,
 ) = Providers(
     geocoder = geocoder,
     poi = poi,
@@ -65,6 +67,7 @@ fun testProviders(
     indoor = if (demo) DemoIndoorProvider() else ProviderRequired.indoor,
     styleBaseUrl = ProviderEndpoints.DEFAULT.styleBaseUrl,
     demoMode = demo,
+    autocomplete = autocomplete,
 )
 
 class FakeProviderSource(initial: Providers = testProviders()) : ProviderSource {
@@ -75,10 +78,16 @@ class FakeLocationSource(
     var permission: Boolean = false,
     var enabled: Boolean = true,
 ) : LocationSource {
+    /** Replays the latest fix to new collectors, like the platform's "last known location". */
     val fixes = MutableSharedFlow<LocationFix>(replay = 1)
+    /** (interval, highAccuracy) of every subscription request. */
+    val requests = mutableListOf<Pair<Long, Boolean>>()
     override fun hasPermission() = permission
     override fun isLocationEnabled() = enabled
-    override fun updates(intervalMillis: Long): Flow<LocationFix> = fixes
+    override fun updates(intervalMillis: Long, highAccuracy: Boolean): Flow<LocationFix> {
+        requests += intervalMillis to highAccuracy
+        return fixes
+    }
 }
 
 val TEST_STYLE_FACTS = StyleFacts(hasExtrusionLayer = false, openMapTilesSourceId = "openmaptiles", firstSymbolLayerId = "labels")

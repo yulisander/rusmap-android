@@ -12,10 +12,14 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.AltRoute
 import androidx.compose.material.icons.automirrored.filled.VolumeOff
 import androidx.compose.material.icons.automirrored.filled.VolumeUp
-import androidx.compose.material.icons.automirrored.filled.AltRoute
+import androidx.compose.material.icons.filled.GpsNotFixed
+import androidx.compose.material.icons.filled.GpsOff
+import androidx.compose.material.icons.filled.LocationDisabled
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SportsScore
@@ -31,9 +35,13 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.LiveRegionMode
 import androidx.compose.ui.semantics.contentDescription
@@ -49,6 +57,7 @@ import com.alex.rusmap.ui.common.formatDistance
 import com.alex.rusmap.ui.common.formatDuration
 import com.alex.rusmap.ui.common.maneuverIcon
 import java.time.Instant
+import kotlin.math.roundToInt
 
 interface NavigationActions {
     fun pause()
@@ -57,22 +66,45 @@ interface NavigationActions {
     fun toggleVoice()
     fun deviate()
     fun exit()
+    fun openLocationSettings() = Unit
 }
 
-/** Navigation preview UI. The banner makes clear this is a simulation, not live GPS guidance. */
+/** Keeps the display on while [enabled]; released when navigation ends or leaves the composition. */
+@Composable
+fun KeepScreenOn(enabled: Boolean) {
+    val view = LocalView.current
+    DisposableEffect(view, enabled) {
+        view.keepScreenOn = enabled
+        onDispose { view.keepScreenOn = false }
+    }
+}
+
+/**
+ * Navigation UI for both modes. The top banner always states which mode runs: live GPS guidance (only while the app is
+ * on screen) or the simulated preview, which must never be mistaken for real navigation.
+ */
 @Composable
 fun NavigationOverlay(state: NavUiState, units: UnitSystem, actions: NavigationActions) {
     BackHandler(onBack = actions::exit)
+    KeepScreenOn(state.keepScreenOn)
     val progress = state.progress
+    val live = state.mode == NavMode.LIVE
     Box(Modifier.fillMaxSize().safeDrawingPadding()) {
-        Column(Modifier.align(Alignment.TopCenter).padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            Surface(color = MaterialTheme.colorScheme.tertiaryContainer, shape = MaterialTheme.shapes.medium) {
+        Column(
+            Modifier.align(Alignment.TopCenter).padding(12.dp).widthIn(max = 640.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Surface(
+                color = if (live) MaterialTheme.colorScheme.secondaryContainer else MaterialTheme.colorScheme.tertiaryContainer,
+                shape = MaterialTheme.shapes.medium,
+            ) {
                 Text(
-                    stringResource(R.string.nav_preview_banner),
+                    stringResource(if (live) R.string.nav_live_banner else R.string.nav_preview_banner),
                     style = MaterialTheme.typography.labelLarge,
                     modifier = Modifier.fillMaxWidth().padding(8.dp),
                 )
             }
+            if (live) LiveStatus(state, actions)
             Surface(
                 color = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
@@ -108,6 +140,9 @@ fun NavigationOverlay(state: NavUiState, units: UnitSystem, actions: NavigationA
                                     fontWeight = FontWeight.Bold,
                                 )
                                 Text(next.instruction, style = MaterialTheme.typography.titleMedium)
+                                if (state.deviating) {
+                                    Text(stringResource(R.string.nav_off_route), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                         else -> CircularProgressIndicator(color = MaterialTheme.colorScheme.onPrimary)
@@ -115,7 +150,7 @@ fun NavigationOverlay(state: NavUiState, units: UnitSystem, actions: NavigationA
                 }
             }
             val after = progress?.let { p -> state.route?.steps?.getOrNull(p.currentStepIndex + 2) }
-            if (after != null && !state.arrived) {
+            if (after != null && !state.arrived && !state.deviating) {
                 Surface(shape = MaterialTheme.shapes.medium, shadowElevation = 2.dp) {
                     Text(
                         stringResource(R.string.nav_preview_then, after.instruction),
@@ -128,7 +163,7 @@ fun NavigationOverlay(state: NavUiState, units: UnitSystem, actions: NavigationA
         Surface(
             shape = MaterialTheme.shapes.extraLarge,
             shadowElevation = 8.dp,
-            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp),
+            modifier = Modifier.align(Alignment.BottomCenter).padding(12.dp).widthIn(max = 640.dp),
         ) {
             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (progress != null) {
@@ -146,15 +181,17 @@ fun NavigationOverlay(state: NavUiState, units: UnitSystem, actions: NavigationA
                     )
                     LinearProgressIndicator(progress = { progress.fraction.toFloat() }, modifier = Modifier.fillMaxWidth())
                 }
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                    listOf(1, 2, 4, 8).forEach { multiplier ->
-                        val label = stringResource(R.string.nav_preview_speed, multiplier)
-                        FilterChip(
-                            selected = state.speed == multiplier,
-                            onClick = { actions.setSpeed(multiplier) },
-                            label = { Text("×$multiplier") },
-                            modifier = Modifier.semantics { contentDescription = label },
-                        )
+                if (!live) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        listOf(1, 2, 4, 8).forEach { multiplier ->
+                            val label = stringResource(R.string.nav_preview_speed, multiplier)
+                            FilterChip(
+                                selected = state.speed == multiplier,
+                                onClick = { actions.setSpeed(multiplier) },
+                                label = { Text("×$multiplier") },
+                                modifier = Modifier.semantics { contentDescription = label },
+                            )
+                        }
                     }
                 }
                 if (state.voiceAvailability == VoiceAvailability.NO_RUSSIAN_VOICE || state.voiceAvailability == VoiceAvailability.UNAVAILABLE) {
@@ -175,8 +212,8 @@ fun NavigationOverlay(state: NavUiState, units: UnitSystem, actions: NavigationA
                             contentDescription = stringResource(if (state.voiceEnabled) R.string.nav_preview_voice_on else R.string.nav_preview_voice_off),
                         )
                     }
-                    if (!state.arrived) {
-                        OutlinedButton(onClick = actions::deviate, enabled = !state.rerouting && !state.deviating) {
+                    if (!live && !state.arrived) {
+                        OutlinedButton(onClick = actions::deviate, enabled = !state.rerouting && !state.simulatedOffset) {
                             Icon(Icons.AutoMirrored.Filled.AltRoute, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(stringResource(R.string.nav_preview_deviate))
@@ -190,6 +227,45 @@ fun NavigationOverlay(state: NavUiState, units: UnitSystem, actions: NavigationA
                     }
                 }
             }
+        }
+    }
+}
+
+/** Live-mode status line: GPS signal, pause and background suspension, announced politely to screen readers. */
+@Composable
+private fun LiveStatus(state: NavUiState, actions: NavigationActions) {
+    val (icon, text) = when {
+        state.arrived -> return
+        !state.playing -> Icons.Filled.Pause to stringResource(R.string.nav_live_paused)
+        state.signal == GpsSignal.DISABLED -> Icons.Filled.LocationDisabled to stringResource(R.string.nav_signal_disabled)
+        state.signal == GpsSignal.LOST -> Icons.Filled.GpsOff to stringResource(R.string.nav_signal_lost)
+        state.signal == GpsSignal.WAITING -> Icons.Filled.GpsNotFixed to stringResource(R.string.nav_signal_waiting)
+        state.signal == GpsSignal.WEAK -> Icons.Filled.GpsNotFixed to (
+            state.position?.accuracyMeters?.let { stringResource(R.string.nav_signal_weak, it.roundToInt()) }
+                ?: stringResource(R.string.nav_signal_weak_unknown)
+            )
+        else -> return
+    }
+    StatusLine(icon, text, actionLabel = stringResource(R.string.location_enable).takeIf { state.signal == GpsSignal.DISABLED && state.playing }) {
+        actions.openLocationSettings()
+    }
+}
+
+@Composable
+private fun StatusLine(icon: ImageVector, text: String, actionLabel: String?, onAction: () -> Unit) {
+    Surface(color = MaterialTheme.colorScheme.surface, shape = MaterialTheme.shapes.medium, shadowElevation = 2.dp) {
+        Row(
+            Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(icon, contentDescription = null, modifier = Modifier.size(20.dp))
+            Spacer(Modifier.width(8.dp))
+            Text(
+                text,
+                style = MaterialTheme.typography.bodyMedium,
+                modifier = Modifier.weight(1f).semantics { liveRegion = LiveRegionMode.Polite },
+            )
+            if (actionLabel != null) TextButton(onClick = onAction) { Text(actionLabel) }
         }
     }
 }

@@ -16,6 +16,7 @@ import com.alex.rusmap.core.domain.repository.SettingsRepository
 import com.alex.rusmap.core.domain.repository.ShortcutsRepository
 import com.alex.rusmap.core.domain.repository.UserDataRepository
 import com.alex.rusmap.core.domain.route.VoiceGuide
+import com.alex.rusmap.core.domain.util.MonotonicClock
 import com.alex.rusmap.core.domain.util.WallClock
 import com.alex.rusmap.data.cache.CacheManager
 import com.alex.rusmap.data.connectivity.ConnectivityObserver
@@ -43,6 +44,9 @@ import java.io.File
 class AppContainer(private val app: Application) {
     val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     val wallClock: WallClock = WallClock.SYSTEM
+
+    /** Same time base as `Location.elapsedRealtimeNanos` (fix ages for live navigation). */
+    val elapsedRealtimeClock: MonotonicClock = MonotonicClock { android.os.SystemClock.elapsedRealtime() }
 
     val userAgent: String = UserAgent.build(BuildConfig.VERSION_NAME, BuildConfig.PROVIDER_CONTACT)
 

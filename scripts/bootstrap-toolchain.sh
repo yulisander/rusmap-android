@@ -2,7 +2,20 @@
 # Idempotent bootstrap of the dedicated RusMap toolchain (JDK 17 + Android SDK command-line tools).
 # No sudo, no global package managers, nothing outside RUSMAP_TOOLCHAIN_DIR (default
 # /mnt/storage500/hermes/android-toolchain). Safe to re-run: verified components are skipped.
+#
+# Usage: ./scripts/bootstrap-toolchain.sh [--with-emulator]
+#   --with-emulator  also install the Android Emulator and one x86_64 system image for scripts/device-smoke.sh
+#                    (about 1.5 GB more; needs /dev/kvm for acceptable speed)
 set -euo pipefail
+
+WITH_EMULATOR="${RUSMAP_WITH_EMULATOR:-0}"
+for arg in "$@"; do
+  case "${arg}" in
+    --with-emulator) WITH_EMULATOR=1 ;;
+    -h|--help) sed -n '2,9p' "$0"; exit 0 ;;
+    *) echo "Неизвестный параметр: ${arg}" >&2; exit 2 ;;
+  esac
+done
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 # shellcheck source=scripts/env.sh
@@ -82,6 +95,24 @@ for pkg in "${RUSMAP_SDK_PACKAGES[@]}"; do
     exit 1
   fi
 done
+
+# 3a. Optional emulator + system image for the device smoke test
+if [[ "${WITH_EMULATOR}" == "1" ]]; then
+  if [[ -r /dev/kvm && -w /dev/kvm ]]; then
+    log "KVM доступен: /dev/kvm"
+  else
+    log "ПРЕДУПРЕЖДЕНИЕ: /dev/kvm недоступен — эмулятор x86_64 будет крайне медленным или не запустится"
+  fi
+  log "Установка пакетов эмулятора: ${RUSMAP_EMULATOR_PACKAGES[*]}"
+  "${SDKMANAGER}" --sdk_root="${ANDROID_HOME}" --install "${RUSMAP_EMULATOR_PACKAGES[@]}" 2>&1 | grep -vE '^\[=*\s*\]|^$' || true
+  for pkg in "${RUSMAP_EMULATOR_PACKAGES[@]}"; do
+    dir="${ANDROID_HOME}/${pkg//;//}"
+    if [[ ! -d "${dir}" ]]; then
+      echo "ОШИБКА: пакет ${pkg} не установлен (${dir})" >&2
+      exit 1
+    fi
+  done
+fi
 
 # 4. Record what is installed
 manifest="${RUSMAP_TOOLCHAIN_DIR}/TOOLCHAIN_MANIFEST.txt"

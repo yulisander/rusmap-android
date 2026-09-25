@@ -14,6 +14,7 @@ import com.alex.rusmap.core.domain.testing.FakeHistoryRepository
 import com.alex.rusmap.core.domain.testing.FakeRouteProvider
 import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
 import com.alex.rusmap.core.domain.testing.testLRoute
+import com.alex.rusmap.testing.FakeLocationSource
 import com.alex.rusmap.testing.FakeProviderSource
 import com.alex.rusmap.testing.FakeVoiceGuide
 import com.alex.rusmap.testing.MainDispatcherRule
@@ -140,7 +141,8 @@ class NavigationViewModelTest {
     private val destination = Waypoint(GeoPoint(37.57, 126.98), "Цель")
 
     private fun TestScope.createVm() = NavigationViewModel(
-        FakeProviderSource(testProviders(routes = reroutes)), voice, FakeSettingsRepository(), clock = { testScheduler.currentTime },
+        FakeProviderSource(testProviders(routes = reroutes)), voice, FakeSettingsRepository(), FakeLocationSource(),
+        clock = { testScheduler.currentTime },
     ).also { advanceUntilIdle() }
 
     @Test

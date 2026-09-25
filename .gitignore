@@ -31,5 +31,7 @@ Thumbs.db
 /AUTONOMOUS_SCHEDULE.json
 /run-claude-cycle.sh
 /watchdog.py
+/PHASE2_REQUEST.md
+/hourly_report.py
 __pycache__/
 *.pyc

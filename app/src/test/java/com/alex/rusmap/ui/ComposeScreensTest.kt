@@ -142,6 +142,7 @@ class ComposeScreensTest {
                 RouteResultPanel(state, UnitSystem.METRIC, object : RouteResultActions {
                     override fun select(index: Int) = Unit
                     override fun fitRoute() = Unit
+                    override fun startNavigation(route: com.alex.rusmap.core.domain.model.Route) = Unit
                     override fun startPreview(route: com.alex.rusmap.core.domain.model.Route) = Unit
                     override fun share() = Unit
                     override fun retry() = Unit
@@ -165,6 +166,7 @@ class ComposeScreensTest {
                 RouteResultPanel(state, UnitSystem.METRIC, object : RouteResultActions {
                     override fun select(index: Int) = Unit
                     override fun fitRoute() = Unit
+                    override fun startNavigation(route: com.alex.rusmap.core.domain.model.Route) = Unit
                     override fun startPreview(route: com.alex.rusmap.core.domain.model.Route) = Unit
                     override fun share() = Unit
                     override fun retry() = Unit

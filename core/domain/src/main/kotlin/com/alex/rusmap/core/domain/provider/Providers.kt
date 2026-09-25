@@ -60,6 +60,22 @@ interface Geocoder {
     suspend fun reverse(point: GeoPoint, languages: List<String> = SearchRequest.DEFAULT_LANGUAGES): Outcome<Place?>
 }
 
+data class SuggestRequest(
+    val query: String,
+    /** Prefer results near this point (usually the map centre). */
+    val near: GeoPoint? = null,
+    val limit: Int = 6,
+)
+
+/**
+ * Optional search-as-you-type service configured by the user. Only services whose terms allow keystroke queries may
+ * back it — never Nominatim, whose usage policy forbids autocomplete (Nominatim stays submit-only).
+ */
+interface AutocompleteProvider {
+    val info: ProviderInfo
+    suspend fun suggest(request: SuggestRequest): Outcome<List<Place>>
+}
+
 /** Category search around the visible map area. */
 interface PoiProvider {
     val info: ProviderInfo

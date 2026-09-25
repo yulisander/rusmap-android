@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
@@ -23,13 +24,13 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
+import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Map
 import androidx.compose.material.icons.filled.MyLocation
 import androidx.compose.material.icons.filled.PinDrop
 import androidx.compose.material.icons.filled.Place
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Work
-import androidx.compose.material.icons.filled.Home
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -50,6 +51,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
@@ -67,6 +69,7 @@ import com.alex.rusmap.ui.common.ConfirmDialog
 import com.alex.rusmap.ui.common.ErrorBlock
 import com.alex.rusmap.ui.common.LoadingRow
 import com.alex.rusmap.ui.common.SectionHeader
+import com.alex.rusmap.ui.common.errorMessage
 import com.alex.rusmap.ui.common.icon
 import com.alex.rusmap.ui.map.ResultRow
 
@@ -165,6 +168,33 @@ fun SearchOverlay(
                         }
                         items(suggestions, key = { suggestionKey(it) }) { suggestion ->
                             SuggestionItem(suggestion, onDeleteHistory) { actions.suggestionChosen(suggestion) }
+                        }
+                        when (val remote = state.remote) {
+                            RemoteSuggestions.Loading -> item { LoadingRow(stringResource(R.string.search_remote_loading)) }
+                            is RemoteSuggestions.Loaded -> if (remote.places.isNotEmpty()) {
+                                item { SectionHeader(stringResource(R.string.search_remote_header, remote.provider.displayName)) }
+                                itemsIndexed(remote.places, key = { index, place -> "remote-$index-${place.id}" }) { _, place ->
+                                    ResultRow(place, GeoMath.distanceMeters(reference, place.location), units, unnamed) {
+                                        actions.placeChosen(place)
+                                    }
+                                    HorizontalDivider()
+                                }
+                                item {
+                                    Text(
+                                        remote.provider.attribution,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                    )
+                                }
+                            }
+                            is RemoteSuggestions.Failed -> item {
+                                Text(
+                                    stringResource(R.string.search_remote_failed, errorMessage(LocalResources.current, remote.error)),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                                )
+                            }
+                            RemoteSuggestions.Off, RemoteSuggestions.Idle -> Unit
                         }
                         item {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {

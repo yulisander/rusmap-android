@@ -19,7 +19,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
-enum class EndpointField { STYLE, NOMINATIM, OSRM_CAR, OSRM_BIKE, OSRM_FOOT, OVERPASS }
+enum class EndpointField { STYLE, NOMINATIM, OSRM_CAR, OSRM_BIKE, OSRM_FOOT, OVERPASS, AUTOCOMPLETE }
 
 sealed interface SettingsMessage {
     data object Cleared : SettingsMessage
@@ -115,7 +115,13 @@ class SettingsViewModel(
         val normalized = mutableMapOf<EndpointField, String>()
         val errors = mutableMapOf<EndpointField, String>()
         EndpointField.entries.forEach { field ->
-            when (val result = EndpointValidator.validate(draft[field].orEmpty())) {
+            val value = draft[field].orEmpty()
+            val check = if (field == EndpointField.AUTOCOMPLETE) {
+                EndpointValidator.validateAutocomplete(value, draft[EndpointField.NOMINATIM].orEmpty())
+            } else {
+                EndpointValidator.validate(value)
+            }
+            when (val result = check) {
                 is EndpointValidator.Result.Valid -> normalized[field] = result.normalized
                 is EndpointValidator.Result.Invalid -> errors[field] = result.reason
             }
@@ -131,6 +137,7 @@ class SettingsViewModel(
             osrmBikeUrl = normalized.getValue(EndpointField.OSRM_BIKE),
             osrmFootUrl = normalized.getValue(EndpointField.OSRM_FOOT),
             overpassUrl = normalized.getValue(EndpointField.OVERPASS),
+            autocompleteUrl = normalized.getValue(EndpointField.AUTOCOMPLETE),
         )
         _state.update { it.copy(endpointDraft = endpoints.toDraft(), endpointErrors = emptyMap(), message = SettingsMessage.EndpointsSaved) }
         update { it.copy(endpoints = endpoints) }
@@ -158,6 +165,7 @@ class SettingsViewModel(
             EndpointField.OSRM_BIKE to osrmBikeUrl,
             EndpointField.OSRM_FOOT to osrmFootUrl,
             EndpointField.OVERPASS to overpassUrl,
+            EndpointField.AUTOCOMPLETE to autocompleteUrl,
         )
     }
 }

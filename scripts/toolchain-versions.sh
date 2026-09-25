@@ -21,3 +21,14 @@ RUSMAP_SDK_PACKAGES=(
   "platforms;android-37.0"
   "build-tools;36.0.0"
 )
+
+# Optional device-smoke components (installed only by `bootstrap-toolchain.sh --with-emulator`).
+# The ATD ("Automated Test Device") AOSP image is the smallest headless-friendly x86_64 image and the app does not
+# need Google Play services. API 36 is the newest level with an AOSP ATD image in the official repository
+# (the app targets 37, for which only Google-API images exist).
+RUSMAP_EMULATOR_PACKAGES=(
+  "emulator"
+  "system-images;android-36;aosp_atd;x86_64"
+)
+RUSMAP_AVD_NAME="rusmap_smoke_api36"
+RUSMAP_AVD_SYSTEM_IMAGE="system-images;android-36;aosp_atd;x86_64"

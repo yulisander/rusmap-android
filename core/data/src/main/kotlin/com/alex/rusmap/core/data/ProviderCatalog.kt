@@ -44,6 +44,16 @@ object ProviderCatalog {
             "Выключено по умолчанию; не чаще 1 запроса в 5 секунд.",
     )
 
+    val PHOTON = ProviderInfo(
+        id = "photon",
+        displayName = "Photon — подсказки при вводе (адрес задаёте вы)",
+        attribution = "Подсказки: Photon, данные © участники OpenStreetMap (ODbL)",
+        termsUrl = "https://github.com/komoot/photon",
+        limitations = "Необязательный сервис, по умолчанию выключен. Подключайте только экземпляр, условия которого " +
+            "разрешают запросы при каждом вводе (например, собственный сервер). Не чаще 2 запросов в секунду, запросы " +
+            "от 3 символов, позиция для приоритета результатов округляется примерно до 1 км.",
+    )
+
     val DEMO = ProviderInfo(
         id = "demo",
         displayName = "Демо-данные RusMap",
@@ -52,5 +62,5 @@ object ProviderCatalog {
         limitations = "Не являются реальными данными. Не используйте для поездок.",
     )
 
-    val all: List<ProviderInfo> = listOf(OPENFREEMAP, NOMINATIM, OSRM_FOSSGIS, OVERPASS)
+    val all: List<ProviderInfo> = listOf(OPENFREEMAP, NOMINATIM, OSRM_FOSSGIS, OVERPASS, PHOTON)
 }

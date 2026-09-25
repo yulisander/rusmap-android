@@ -41,6 +41,8 @@ data class ProviderEndpoints(
     val osrmBikeUrl: String,
     val osrmFootUrl: String,
     val overpassUrl: String,
+    /** Optional Photon-compatible search-as-you-type service; empty = off (the default). Never Nominatim. */
+    val autocompleteUrl: String = "",
 ) {
     companion object {
         val DEFAULT = ProviderEndpoints(
