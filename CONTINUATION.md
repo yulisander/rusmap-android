@@ -5,15 +5,16 @@
 `/mnt/storage500/hermes/android-toolchain` (повторный запуск bootstrap идемпотентен).
 
 ## Состояние (обновлять после каждого этапа)
-- [x] PLAN.md, начальный FEATURE_MATRIX.md, скрипты, Git.
+- [x] PLAN.md, FEATURE_MATRIX.md, скрипты, Git.
 - [x] Инструментарий: JDK 17.0.20.1, cmdline-tools 23.0, platform android-37.0, build-tools 36.0.0, Gradle 9.7.1.
-- [x] :core:domain (+42 теста), :core:data (+38 тестов, MockWebServer на записанных фикстурах).
-- [x] :app — Room v2 (+миграция 1→2), DataStore, реестр поставщиков, MapLibre, все экраны; `assembleDebug` проходит.
-- [ ] Тесты :app (ViewModel на фейках, Room/миграция на Robolectric, Compose UI на Robolectric).
-- [ ] `lintDebug` без ошибок, блокировка зависимостей (`--write-locks`).
-- [ ] Независимые ревью (архитектура, приватность/безопасность, политика поставщиков, доступность, UX) и исправления.
-- [ ] Документы: README (рус.), ARCHITECTURE, FEATURE_MATRIX (с доказательствами), PRIVACY (рус.), PROVIDERS, FINAL_REPORT.
-- [ ] Проверка чистого клона, отсутствие демонов, BUILD_COMPLETE.md, финальный коммит.
+- [x] :core:domain, :core:data, :app реализованы; `assembleDebug` проходит.
+- [x] Тесты: 42 + 38 + 60 = 140 (JVM, MockWebServer, Robolectric API 35), все проходят.
+- [x] `lintDebug`: 0 ошибок, 0 предупреждений (1 подсказка: доступен Gradle 9.8.0, осознанно закреплён 9.7.1).
+- [x] Lock-файлы зависимостей.
+- [x] Независимые ревью (архитектура, приватность, политика поставщиков, доступность, UX) и исправления.
+- [x] Документы: README, ARCHITECTURE, FEATURE_MATRIX, PRIVACY, PROVIDERS.
+- [ ] Финальный прогон приёмки после правок ревью, проверка идемпотентности bootstrap, проверка чистого клона.
+- [ ] FINAL_REPORT.md, BUILD_COMPLETE.md, финальный коммит, пустой `git status`.
 
 ## Команды
 ```bash
@@ -26,5 +27,6 @@ source scripts/env.sh
 
 ## Заметки
 - ФС NTFS/fuseblk: `core.fileMode=false`; исполняемость скриптов задана через `git update-index --chmod=+x`.
-- ОЗУ мало (~3 ГиБ свободно): Kotlin компилируется in-process, `org.gradle.workers.max=3`.
+- ОЗУ мало (~3 ГиБ свободно): задачи Gradle последовательные, `-Xmx2g`, тесты 1280 МБ, Kotlin in-process.
 - `env.sh` задаёт `ANDROID_PREFS_ROOT`/`ANDROID_USER_HOME` и `-Djava.util.prefs.userRoot`, чтобы ничего не писалось в `$HOME`.
+- Robolectric 4.17 требует Java 21 для API 36/37 → тесты Robolectric на API 35 (`robolectric.properties`).

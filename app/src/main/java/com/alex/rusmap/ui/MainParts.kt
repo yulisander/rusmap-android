@@ -89,6 +89,9 @@ import com.alex.rusmap.ui.search.PickTarget
 import com.alex.rusmap.ui.search.SearchActions
 import com.alex.rusmap.ui.search.SearchPurpose
 
+/** Floating cards stay readable on tablets instead of stretching across the whole map. */
+private val PANEL_MAX_WIDTH = 640.dp
+
 /** The always-present native map with every overlay derived from the view-model states. */
 @Composable
 fun MapLayer(
@@ -217,9 +220,13 @@ fun MapTabOverlay(
     placeActions: PlaceActions,
 ) {
     Box(Modifier.fillMaxSize()) {
-        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Column(
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
             if (state.measure == null && !state.pickingOnMap) {
-                SearchBarButton(onClick = onSearch, modifier = Modifier.padding(horizontal = 12.dp))
+                SearchBarButton(onClick = onSearch, modifier = Modifier.padding(horizontal = 12.dp).widthIn(max = PANEL_MAX_WIDTH))
                 CategoryChips(selected = state.results?.category, onSelect = vm::onCategorySelected)
             }
             MapBanners(state, vm::retryStyle)
@@ -238,7 +245,7 @@ fun MapTabOverlay(
                 }
             }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             BottomCorner(state, onOpenLicenses) {
                 MapControlColumn(
                     bearing = state.camera.bearing,
@@ -253,7 +260,7 @@ fun MapTabOverlay(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            val panelModifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)
+            val panelModifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).widthIn(max = PANEL_MAX_WIDTH)
             val sheet = state.sheet
             val results = state.results
             val measure = state.measure
@@ -297,7 +304,10 @@ fun RouteTabOverlay(
 ) {
     Box(Modifier.fillMaxSize()) {
         if (!mapState.pickingOnMap) {
-            Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(
+                Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(8.dp).widthIn(max = PANEL_MAX_WIDTH),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
                 RoutePlannerCard(
                     state = routeState,
                     actions = object : RoutePlannerActions {
@@ -314,7 +324,7 @@ fun RouteTabOverlay(
         } else {
             Box(Modifier.align(Alignment.Center)) { CenterCrosshair() }
         }
-        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
             BottomCorner(mapState, onOpenLicenses) {
                 MapControlColumn(
                     bearing = mapState.camera.bearing,
@@ -330,7 +340,7 @@ fun RouteTabOverlay(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            val panelModifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)
+            val panelModifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).widthIn(max = PANEL_MAX_WIDTH)
             if (mapState.pickingOnMap) {
                 PickOnMapPanel(onConfirm = onConfirmPick, onCancel = mapVm::cancelPickOnMap, modifier = panelModifier)
             } else {

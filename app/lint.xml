@@ -6,4 +6,6 @@
     <issue id="AndroidGradlePluginVersion" severity="informational" />
     <!-- Russian is the only (default) UI language. -->
     <issue id="MissingTranslation" severity="ignore" />
+    <!-- Contributed by Timber, a transitive dependency of MapLibre; the app itself logs only in debug via android.util.Log. -->
+    <issue id="LogNotTimber" severity="ignore" />
 </lint>
