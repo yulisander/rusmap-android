@@ -9,7 +9,7 @@
 #
 # Usage: ./scripts/device-smoke.sh [--profile phone|tablet] [--apk path/to/app-debug.apk]
 # Needs: ./scripts/bootstrap-toolchain.sh --with-emulator, a built APK (./scripts/build-debug.sh), read/write /dev/kvm.
-# Exit codes: 0 pass, 1 a check failed, 2 no APK, 3 emulator not installed, 4 KVM unavailable (static checks only).
+# Exit codes: 0 pass, 1 a check failed, 2 no APK or invalid parameters, 3 emulator not installed, 4 KVM unavailable.
 set -euo pipefail
 
 PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"

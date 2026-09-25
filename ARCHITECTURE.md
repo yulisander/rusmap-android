@@ -140,7 +140,7 @@ Compose-экран ──события──▶ ViewModel ──▶ UseCase / P
 | ViewModel | `app/src/test/.../ui` | фейки из testFixtures, `MainDispatcherRule` |
 | Room, миграция, Compose UI, офлайн-пакеты (реальный SQLite), размеры окна | `app/src/test` | Robolectric (среда API 35) |
 | Живая навигация | `LiveNavigationViewModelTest`, `GuidanceTest` | фейковый поток координат на виртуальном времени |
-| Устройство | `scripts/device-smoke.sh` | эмулятор Android 16 (образ ATD API 36, KVM): установка, запуск, онбординг, диплинк, маршрут, навигация по `geo fix`, офлайн-пакет, профиль планшета; `scripts/apk-verify.sh` — статическая проверка APK |
+| Устройство | `scripts/device-smoke.sh` | эмулятор Android 16 (образ ATD API 36, KVM): установка, запуск, онбординг, раскладка (одна панель на телефоне, две на планшете — по положению поля поиска относительно карты), диплинк, маршрут, навигация по `geo fix`, офлайн-пакет; `scripts/apk-verify.sh` — статическая проверка APK |
 
 Robolectric 4.17 требует Java 21 для сред API 36/37, а инструментарий проекта — JDK 17 (требование), поэтому
 JVM-тесты интерфейса используют среду API 35 (`robolectric.properties`); compile/target SDK остаются 37.

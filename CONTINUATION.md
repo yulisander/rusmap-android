@@ -20,27 +20,33 @@
 - [x] FINAL_REPORT.md, BUILD_COMPLETE.md, финальный коммит.
 
 ## Фаза 2 (PHASE2_REQUEST.md) — состояние
-Фаза 1 закрыта (`BUILD_COMPLETE.md`), но работа продолжается до `PHASE2_COMPLETE.md` (сторож теперь ждёт его).
+Фаза 2 завершена: `PHASE2_COMPLETE.md`, подробности и фактические результаты — `FINAL_REPORT.md`, часть II.
 - [x] Навигация по GPS (`GuidanceEngine`, `FixAssessor`, живой режим `NavigationViewModel`) + тесты — коммит 02994b1.
 - [x] Эмулятор: `bootstrap-toolchain.sh --with-emulator`, `scripts/device-smoke.sh`, `scripts/apk-verify.sh`.
   Образ ATD выключает отрисовку приложений (`debug.hwui.drawing_enabled=0`) — скрипт её включает; `-gpu guest`
-  перегружал AVD, по умолчанию `swiftshader_indirect`. MapLibre на программной графике не рисует символьные слои.
-- [x] Планшет: `AdaptiveLayout.kt` (две панели от 840 dp) + `AdaptiveLayoutTest`.
+  перегружал AVD, по умолчанию `swiftshader_indirect`; планшет — окно 1280×800 dp при 160 dpi (на 2560×1600
+  программная графика не справлялась). MapLibre на программной графике рисует символьные слои неверно.
+- [x] Планшет: `AdaptiveLayout.kt` (две панели от 840 dp) + `AdaptiveLayoutTest`; на эмуляторе две панели подтверждены.
 - [x] Подсказки Photon (опционально), GPX (кодек + UI), офлайн-пакеты MBTiles (хранилище, проверка, стиль, UI).
 - [x] USER_GUIDE.md, обновлены README/PRIVACY/PROVIDERS/ARCHITECTURE/FEATURE_MATRIX.
-- [ ] Три независимых ревью (навигация; жизненный цикл/безопасность; UX/доступность/честность) и исправления.
-- [ ] Lint, приёмка Фазы 2 с нуля (`clean`, `--no-build-cache`), смоук на эмуляторе (телефон и планшет),
-      раздел Фазы 2 в FINAL_REPORT.md, PHASE2_COMPLETE.md, коммит, пустой `git status`.
+- [x] Три независимых ревью (навигация; жизненный цикл/безопасность; UX/доступность/честность), исправления — f425393;
+  после ревью: предупреждение компилятора (58d5bf2), обрезанные подписи вкладок режимов в боковой панели (4bcc507).
+- [x] Приёмка Фазы 2 с нуля (`clean`, `--no-build-cache`) на 4bcc507: 211 тестов без ошибок, lint — 0 ошибок /
+  0 предупреждений / 1 подсказка, APK 52 142 317 байт; смоук на эмуляторе с финальным APK — телефон и планшет PASS;
+  команда сторожа — код 0.
+- [x] Раздел Фазы 2 в FINAL_REPORT.md, PHASE2_COMPLETE.md, коммит, пустой `git status`.
 
-Память хоста мала (~3 ГБ свободно при 7,7 ГБ): эмулятор (≈3 ГБ) и Gradle не запускать одновременно;
-при нехватке — `RUSMAP_AVD_RAM_MB=1536 ./scripts/device-smoke.sh`.
+Приёмку запускать отвязанной от сессии (`setsid`, см. `/mnt/storage500/hermes/android-toolchain/logs/run-phase2-gate.sh`):
+в режиме `claude --print` фоновые задачи погибают вместе с сессией. Память хоста мала (~3 ГБ свободно при 7,7 ГБ):
+эмулятор (≈3 ГБ) и Gradle не запускать одновременно; при нехватке — `RUSMAP_AVD_RAM_MB=1536 ./scripts/device-smoke.sh`.
 
 ## Миссия Фазы 1 завершена
 Приёмка пройдена (подробности и фактические результаты — `FINAL_REPORT.md`). При возобновлении достаточно
 проверить: `git status --short` пуст, команда из раздела «Команды» проходит, APK существует. Если проверка
 сторожа не прошла — открыть `.autonomous/watchdog-verification.log`, исправить причину, повторить приёмку и
 обновить `FINAL_REPORT.md`. Возможные дальнейшие шаги (вне объёма задания): лицензированные поставщики
-транспорта/пробок/панорам, живая GPS-навигация с тестами на устройстве, инструментальные тесты и проверка TalkBack.
+транспорта/пробок/панорам, проверка навигации по GPS на реальном устройстве, фоновая навигация (foreground service),
+инструментальные тесты и проверка TalkBack.
 
 ## Команды
 ```bash
@@ -49,6 +55,8 @@ cd /mnt/storage500/hermes/claude-workspaces/rusmap-android
 source scripts/env.sh
 ./scripts/test.sh                     # testDebugUnitTest всех модулей
 ./gradlew --no-daemon lintDebug assembleDebug
+./scripts/device-smoke.sh --profile phone    # после bootstrap-toolchain.sh --with-emulator; не вместе с Gradle
+RUSMAP_BOOT_TIMEOUT_S=900 ./scripts/device-smoke.sh --profile tablet
 ```
 
 ## Заметки
