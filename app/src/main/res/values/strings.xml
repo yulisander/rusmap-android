@@ -210,6 +210,7 @@
     <string name="route_avoid_motorways">Без автомагистралей</string>
     <string name="route_avoid_ferries">Без паромов</string>
     <string name="route_option_unsupported">Недоступно у текущего поставщика маршрутов</string>
+    <string name="route_avoid_all_unsupported">Исключить платные дороги, автомагистрали и паромы нельзя: текущий поставщик маршрутов этого не умеет.</string>
     <string name="route_hint">Выберите начало и конец маршрута: своё местоположение, найденное место, точку на карте или место из избранного.</string>
     <string name="route_loading">Строим маршрут…</string>
     <string name="route_alternatives">Варианты маршрута</string>

@@ -186,6 +186,17 @@ private fun AvoidOptions(state: RouteUiState, actions: RoutePlannerActions) {
         Avoidance.FERRIES to R.string.route_avoid_ferries,
     ).filter { (avoidance, _) -> state.mode == TravelMode.CAR || avoidance in caps.supportedAvoidances }
     if (options.isEmpty()) return
+    if (options.none { (avoidance, _) -> avoidance in caps.supportedAvoidances }) {
+        // Nothing can be avoided (the public OSRM): one honest line instead of three disabled chips, which took the
+        // two rows of a phone screen the car route overview needs.
+        Text(
+            stringResource(R.string.route_avoid_all_unsupported),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+        return
+    }
     val unsupported = stringResource(R.string.route_option_unsupported)
     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -199,9 +210,6 @@ private fun AvoidOptions(state: RouteUiState, actions: RoutePlannerActions) {
                     modifier = Modifier.semantics { if (!supported) stateDescription = unsupported },
                 )
             }
-        }
-        if (caps.supportedAvoidances.isEmpty()) {
-            Text(unsupported, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

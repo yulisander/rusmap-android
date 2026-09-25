@@ -122,7 +122,7 @@ class ComposeScreensTest {
     }
 
     @Test
-    fun unsupportedRouteOptionsAreVisiblyDisabled() {
+    fun unsupportedRouteOptionsAreNamedAsUnavailable() {
         val caps = RouteCapabilities(TravelMode.CAR, true, true, 3, emptySet(), limitationNote = "без пробок")
         val state = RouteUiState(
             origin = Waypoint(GeoPoint(37.55, 126.97), "Вокзал"),
@@ -141,12 +141,37 @@ class ComposeScreensTest {
                 })
             }
         }
-        compose.onNodeWithText("Без платных дорог").assertIsNotEnabled()
-        compose.onNodeWithText("Без паромов").assertIsNotEnabled()
-        compose.onNodeWithText("Недоступно у текущего поставщика маршрутов").assertIsDisplayed()
+        // Nothing can be avoided: one line names every option as unavailable (no disabled chips taking two rows).
+        compose.onNodeWithText("Исключить платные дороги, автомагистрали и паромы нельзя", substring = true).assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Без платных дорог").fetchSemanticsNodes().size)
         compose.onNodeWithText("Вокзал").assertIsDisplayed()
         compose.onNodeWithText("Пешком").assertIsDisplayed()
         compose.onNodeWithText("Транспорт").assertIsDisplayed()
+    }
+
+    @Test
+    fun partlySupportedRouteOptionsKeepDisabledChips() {
+        val caps = RouteCapabilities(TravelMode.CAR, true, true, 3, setOf(Avoidance.TOLLS), limitationNote = null)
+        val state = RouteUiState(
+            origin = Waypoint(GeoPoint(37.55, 126.97), "Вокзал"),
+            destination = Waypoint(GeoPoint(37.57, 126.99), "Мэрия"),
+            capabilities = caps,
+        )
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                RoutePlannerCard(state, object : RoutePlannerActions {
+                    override fun pick(target: PickTarget, viaIndex: Int?) = Unit
+                    override fun removeVia(index: Int) = Unit
+                    override fun swap() = Unit
+                    override fun clear() = Unit
+                    override fun setMode(mode: TravelMode) = Unit
+                    override fun toggleAvoid(avoidance: Avoidance) = Unit
+                })
+            }
+        }
+        compose.onNodeWithText("Без платных дорог").assertIsEnabled()
+        compose.onNodeWithText("Без паромов").assertIsNotEnabled()
+        compose.onNodeWithText("Без автомагистралей").assertIsNotEnabled()
     }
 
     @Test
