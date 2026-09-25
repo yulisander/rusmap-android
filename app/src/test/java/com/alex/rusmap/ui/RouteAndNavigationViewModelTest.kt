@@ -68,6 +68,48 @@ class RouteViewModelTest {
     }
 
     @Test
+    fun `a route link replaces the plan instead of adding to it`() = runTest(main.dispatcher) {
+        // Emulator QA: a link opened while another plan (with via points) was on screen kept the old via points,
+        // and its own were dropped by the old mode's via limit.
+        val vm = createVm()
+        vm.setOrigin(a)
+        vm.setDestination(b)
+        vm.addVia(Waypoint(GeoPoint(37.56, 126.98), "Старая точка 1"))
+        vm.addVia(Waypoint(GeoPoint(37.565, 126.985), "Старая точка 2"))
+        vm.setMode(TravelMode.TRANSIT)
+        advanceUntilIdle()
+        routes.requests.clear()
+
+        val via = Waypoint(GeoPoint(37.558, 126.975), "Через")
+        val start = Waypoint(GeoPoint(37.551, 126.971), "Старт")
+        vm.openLink(start, listOf(via), b, TravelMode.WALK)
+        advanceUntilIdle()
+        val s = vm.state.value
+        assertEquals(start, s.origin)
+        assertEquals(listOf(via), s.via)
+        assertEquals(TravelMode.WALK, s.mode)
+        val request = routes.requests.single()
+        assertEquals(listOf(via), request.via)
+        assertEquals(TravelMode.WALK, request.mode)
+        assertIs<RouteResult.Routes>(s.result)
+    }
+
+    @Test
+    fun `a route link without a start clears the previous start`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.setOrigin(a)
+        vm.setDestination(b)
+        advanceUntilIdle()
+        routes.requests.clear()
+        vm.openLink(null, emptyList(), a, TravelMode.CAR)
+        advanceUntilIdle()
+        assertEquals(null, vm.state.value.origin)
+        assertEquals(a, vm.state.value.destination)
+        assertEquals(RouteResult.Idle, vm.state.value.result)
+        assertTrue(routes.requests.isEmpty(), "no route from a stale start")
+    }
+
+    @Test
     fun `unsupported avoidances cannot be toggled`() = runTest(main.dispatcher) {
         val vm = createVm()
         vm.setMode(TravelMode.WALK)

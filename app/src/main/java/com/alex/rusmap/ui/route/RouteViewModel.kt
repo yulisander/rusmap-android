@@ -127,6 +127,26 @@ class RouteViewModel(
 
     fun swap() = changePoints { it.copy(origin = it.destination, destination = it.origin, via = it.via.reversed()) }
 
+    /**
+     * A route link (another app, a shared RusMap link) replaces the whole plan at once: the mode is applied first so
+     * its via-point limit counts, earlier via points are dropped rather than kept, and the route is computed once.
+     * Without [origin] (no start in the link and no location fix) the start is left for the user to choose instead of
+     * silently reusing the previous plan's start.
+     */
+    fun openLink(origin: Waypoint?, via: List<Waypoint>, destination: Waypoint, mode: TravelMode) {
+        val caps = providerSource.current().routes.capabilities(mode)
+        changePoints { s ->
+            s.copy(
+                origin = origin,
+                via = via.take(caps.maxViaPoints),
+                destination = destination,
+                mode = mode,
+                capabilities = caps,
+                avoid = s.avoid.intersect(caps.supportedAvoidances),
+            )
+        }
+    }
+
     fun setMode(mode: TravelMode) {
         val caps = providerSource.current().routes.capabilities(mode)
         _state.update { s -> s.copy(mode = mode, capabilities = caps, avoid = s.avoid.intersect(caps.supportedAvoidances)) }

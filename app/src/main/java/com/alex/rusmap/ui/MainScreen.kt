@@ -456,21 +456,27 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         val link = pendingLink ?: return@LaunchedEffect
         if (mapState.initialCamera == null) return@LaunchedEffect
         appVm.onDeepLinkHandled()
+        if (link !is DeepLink.Invalid) {
+            // The link replaces whatever was open (a stale search screen or page would hide the linked place/route).
+            searchPurpose = null
+            pickTarget = null
+            pickViaIndex = null
+            fullPage = null
+            layersOpen = false
+        }
         when (link) {
             is DeepLink.ShowPlace -> {
                 tab = MainTab.MAP
                 vms.map.showPoint(link.point, link.name, link.zoom)
             }
             is DeepLink.Route -> {
-                val from = link.from
-                if (from != null) {
-                    vms.route.setOrigin(Waypoint(from.point, from.label ?: CoordinateFormatter.decimal(from.point, 4)))
-                } else {
-                    mapState.myLocation?.let { vms.route.setOriginToMyLocation(it, myLocationLabel) }
-                }
-                link.via.forEach { vms.route.addVia(Waypoint(it.point, it.label ?: CoordinateFormatter.decimal(it.point, 4))) }
-                vms.route.setMode(link.mode)
-                vms.route.setDestination(Waypoint(link.to.point, link.to.label ?: CoordinateFormatter.decimal(link.to.point, 4)))
+                fun LabeledPoint.toWaypoint() = Waypoint(point, label ?: CoordinateFormatter.decimal(point, 4))
+                vms.route.openLink(
+                    origin = link.from?.toWaypoint() ?: mapState.myLocation?.let { Waypoint(it.point, myLocationLabel) },
+                    via = link.via.map { it.toWaypoint() },
+                    destination = link.to.toWaypoint(),
+                    mode = link.mode,
+                )
                 tab = MainTab.ROUTE
             }
             is DeepLink.Search -> {
