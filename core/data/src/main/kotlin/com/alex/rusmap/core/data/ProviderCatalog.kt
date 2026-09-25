@@ -1,0 +1,56 @@
+package com.alex.rusmap.core.data
+
+import com.alex.rusmap.core.domain.provider.ProviderInfo
+
+/** Attribution and usage-limit texts for every provider (shown on the licences screen, see PROVIDERS.md). */
+object ProviderCatalog {
+    const val OSM_ATTRIBUTION = "© Участники OpenStreetMap (ODbL)"
+    const val OSM_COPYRIGHT_URL = "https://www.openstreetmap.org/copyright"
+    const val OSM_FIX_THE_MAP_URL = "https://www.openstreetmap.org/fixthemap"
+
+    val OPENFREEMAP = ProviderInfo(
+        id = "openfreemap",
+        displayName = "OpenFreeMap",
+        attribution = "OpenFreeMap © OpenMapTiles, данные © участники OpenStreetMap",
+        termsUrl = "https://openfreemap.org/",
+        limitations = "Публичный сервис без ключей и лимитов, но без гарантий доступности (SLA). " +
+            "Массовая загрузка регионов для офлайна не выполняется.",
+    )
+
+    val NOMINATIM = ProviderInfo(
+        id = "nominatim",
+        displayName = "Nominatim (OpenStreetMap Foundation)",
+        attribution = OSM_ATTRIBUTION,
+        termsUrl = "https://operations.osmfoundation.org/policies/nominatim/",
+        limitations = "Не более 1 запроса в секунду, идентифицирующий User-Agent, обязательное кэширование. " +
+            "Автодополнение при вводе запрещено — поиск выполняется по кнопке «Найти».",
+    )
+
+    val OSRM_FOSSGIS = ProviderInfo(
+        id = "osrm-fossgis",
+        displayName = "OSRM (FOSSGIS e.V., routing.openstreetmap.de)",
+        attribution = OSM_ATTRIBUTION,
+        termsUrl = "https://routing.openstreetmap.de/about.html",
+        limitations = "Не более 1 запроса в секунду, без массовых запросов, без учёта пробок и без SLA. " +
+            "Исключение платных дорог, магистралей и паромов сервером не поддерживается.",
+    )
+
+    val OVERPASS = ProviderInfo(
+        id = "overpass",
+        displayName = "Overpass API",
+        attribution = OSM_ATTRIBUTION,
+        termsUrl = "https://dev.overpass-api.de/overpass-doc/en/preface/commons.html",
+        limitations = "Публичные экземпляры не предназначены для бэкенда приложений: используйте собственный сервер. " +
+            "Выключено по умолчанию; не чаще 1 запроса в 5 секунд.",
+    )
+
+    val DEMO = ProviderInfo(
+        id = "demo",
+        displayName = "Демо-данные RusMap",
+        attribution = "Вымышленные данные для демонстрации интерфейса",
+        termsUrl = "",
+        limitations = "Не являются реальными данными. Не используйте для поездок.",
+    )
+
+    val all: List<ProviderInfo> = listOf(OPENFREEMAP, NOMINATIM, OSRM_FOSSGIS, OVERPASS)
+}

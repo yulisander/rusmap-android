@@ -24,7 +24,8 @@ data class Panorama(
 data class IndoorBuilding(
     val id: String,
     val name: String,
-    val location: GeoPoint,
+    /** Null for fictional demo buildings, which must not be anchored to a real map location. */
+    val location: GeoPoint?,
     val widthMeters: Double,
     val depthMeters: Double,
     val floors: List<IndoorFloor>,

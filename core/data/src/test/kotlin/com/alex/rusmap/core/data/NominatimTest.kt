@@ -1,0 +1,148 @@
+package com.alex.rusmap.core.data
+
+import com.alex.rusmap.core.data.nominatim.NominatimGeocoder
+import com.alex.rusmap.core.data.nominatim.NominatimParser
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.OsmType
+import com.alex.rusmap.core.domain.model.Place
+import com.alex.rusmap.core.domain.model.PoiCategory
+import com.alex.rusmap.core.domain.provider.SearchRequest
+import com.alex.rusmap.core.domain.util.RateLimiter
+import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockWebServer
+import org.junit.After
+import org.junit.Before
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class NominatimTest {
+    private val server = MockWebServer()
+    private val unlimited = RateLimiter(minIntervalMillis = 0)
+
+    @Before fun start() = server.start()
+    @After fun stop() = server.shutdown()
+
+    private fun geocoder(limiter: RateLimiter = unlimited) =
+        NominatimGeocoder(server.url("/"), testGateway(), limiter)
+
+    @Test
+    fun `parser keeps korean names and localises type and address`() {
+        val places = NominatimParser.parseSearch(Fixtures.read("nominatim_search_seoul_station.json"))
+        assertEquals(2, places.size)
+        val station = places.first()
+        assertEquals("osm:N8574527311", station.id)
+        assertEquals("서울역", station.names.local)
+        assertEquals("Seoul Station", station.names.english)
+        assertEquals("서울역", station.names.primary)
+        assertTrue("Seoul Station" in station.names.alternatives)
+        assertEquals("Железнодорожная станция", station.typeLabel)
+        assertEquals(PoiCategory.TRANSIT, station.category)
+        assertEquals("Сеул", station.address?.city)
+        assertEquals("Республика Корея", station.address?.country)
+        assertFalse(station.address?.formatted.orEmpty().startsWith("서울역"), "name must not be repeated in the address")
+        assertEquals(OsmType.NODE, station.osmRef?.type)
+        assertEquals(GeoPoint(37.5554175, 126.9725862), station.location)
+        assertTrue(station.boundingBox != null)
+    }
+
+    @Test
+    fun `reverse parsing handles empty names, null tags and errors`() {
+        val place = NominatimParser.parseReverse(Fixtures.read("nominatim_reverse.json"))!!
+        assertNull(place.names.primary)
+        assertEquals("110", place.address?.houseNumber)
+        assertEquals("세종대로", place.address?.road)
+        assertTrue(place.contact.isEmpty)
+        assertNull(NominatimParser.parseReverse("""{"error":"Unable to geocode"}"""))
+    }
+
+    @Test
+    fun `unsafe links and odd phones from tags are dropped`() {
+        val body = """[{"osm_type":"node","osm_id":1,"lat":"37.5","lon":"127.0","category":"amenity","type":"cafe",
+            "name":"Кафе","extratags":{"website":"javascript:alert(1)","phone":"+82 2-123-4567; +82 10 1111 2222","email":"bad"}}]"""
+        val cafe = NominatimParser.parseSearch(body).single()
+        assertNull(cafe.contact.website)
+        assertEquals("+82 2-123-4567", cafe.contact.phone)
+        assertNull(cafe.contact.email)
+        val www = NominatimParser.parseSearch(body.replace("javascript:alert(1)", "www.example.com")).single()
+        assertEquals("https://www.example.com", www.contact.website)
+        assertEquals(emptyList(), NominatimParser.parseSearch("""[{"lat":"999","lon":"0"}]"""))
+    }
+
+    @Test
+    fun `search sends policy-compliant parameters and caches answers`() = runTest {
+        server.enqueue(jsonResponse(Fixtures.read("nominatim_search_seoul_station.json")))
+        val g = geocoder()
+        val focus = BoundingBox(37.55, 126.96, 37.58, 127.0)
+        val first = g.search(SearchRequest("  서울역 ", focusArea = focus))
+        assertEquals(2, assertIs<Outcome.Success<List<Place>>>(first).value.size)
+        val request = server.takeRequest()
+        val url = request.requestUrl!!
+        assertEquals("/search", url.encodedPath)
+        assertEquals("서울역", url.queryParameter("q"))
+        assertEquals("jsonv2", url.queryParameter("format"))
+        assertEquals("1", url.queryParameter("namedetails"))
+        assertEquals("ru,ko;q=0.8,en;q=0.6", url.queryParameter("accept-language"))
+        assertEquals("126.9600,37.5800,127.0000,37.5500", url.queryParameter("viewbox"))
+        assertNull(url.queryParameter("bounded"))
+        assertTrue(request.getHeader("User-Agent")!!.startsWith("RusMap-Android/"))
+
+        g.search(SearchRequest("서울역", focusArea = focus))
+        assertEquals(1, server.requestCount, "identical query must be served from the memory cache")
+        assertFalse(g.capabilities.supportsAutocomplete)
+    }
+
+    @Test
+    fun `too short queries never reach the provider`() = runTest {
+        assertEquals(Outcome.Failure(AppError.InvalidInput("query-too-short")), geocoder().search(SearchRequest(" a ")))
+        assertEquals(0, server.requestCount)
+    }
+
+    @Test
+    fun `category search uses special phrase in a bounded viewbox`() = runTest {
+        server.enqueue(jsonResponse(Fixtures.read("nominatim_category_pharmacy.json")))
+        val result = geocoder().nearby(PoiCategory.PHARMACY, BoundingBox(37.555, 126.965, 37.575, 126.995))
+        val places = assertIs<Outcome.Success<List<Place>>>(result).value
+        assertEquals(3, places.size)
+        assertTrue(places.all { it.typeLabel == "Аптека" && it.category == PoiCategory.PHARMACY })
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("[pharmacy]", url.queryParameter("q"))
+        assertEquals("1", url.queryParameter("bounded"))
+        assertEquals("40", url.queryParameter("limit"))
+    }
+
+    @Test
+    fun `reverse geocoding returns null for unknown points`() = runTest {
+        server.enqueue(jsonResponse("""{"error":"Unable to geocode"}"""))
+        assertEquals(Outcome.Success(null), geocoder().reverse(GeoPoint(0.0, -160.0)))
+        val url = server.takeRequest().requestUrl!!
+        assertEquals("/reverse", url.encodedPath)
+        assertEquals("0.000000", url.queryParameter("lat"))
+        assertEquals("18", url.queryParameter("zoom"))
+    }
+
+    @Test
+    fun `requests go through the shared rate limiter`() = runTest {
+        server.enqueue(jsonResponse("[]"))
+        val strict = RateLimiter(minIntervalMillis = NominatimGeocoder.MIN_INTERVAL_MS, maxWaitMillis = 0, clock = { 0L })
+        val g = geocoder(strict)
+        assertIs<Outcome.Success<List<Place>>>(g.search(SearchRequest("кафе")))
+        val second = g.search(SearchRequest("аптека"))
+        assertEquals(Outcome.Failure(AppError.RateLimited(2)), second)
+        assertEquals(1, server.requestCount)
+    }
+
+    @Test
+    fun `server errors and garbage are mapped`() = runTest {
+        server.enqueue(jsonResponse("oops", code = 503))
+        assertEquals(Outcome.Failure(AppError.Http(503)), geocoder().search(SearchRequest("кафе")))
+        server.enqueue(jsonResponse("{not json"))
+        assertEquals(Outcome.Failure(AppError.Parse), geocoder().search(SearchRequest("аптека")))
+    }
+}

@@ -1,0 +1,130 @@
+package com.alex.rusmap.core.data.nominatim
+
+import com.alex.rusmap.core.data.ProviderCatalog
+import com.alex.rusmap.core.data.http.HttpGateway
+import com.alex.rusmap.core.data.osm.OsmTagLabels
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.Place
+import com.alex.rusmap.core.domain.model.PoiCategory
+import com.alex.rusmap.core.domain.provider.Geocoder
+import com.alex.rusmap.core.domain.provider.GeocoderCapabilities
+import com.alex.rusmap.core.domain.provider.PoiProvider
+import com.alex.rusmap.core.domain.provider.ProviderInfo
+import com.alex.rusmap.core.domain.provider.SearchRequest
+import com.alex.rusmap.core.domain.search.TextNormalizer
+import com.alex.rusmap.core.domain.util.RateLimiter
+import com.alex.rusmap.core.domain.util.TtlLruCache
+import kotlinx.serialization.SerializationException
+import okhttp3.HttpUrl
+import java.util.Locale
+
+/**
+ * Nominatim adapter (forward/reverse geocoding and amenity search).
+ *
+ * Policy compliance: all calls share one [RateLimiter] (≥1 s spacing), answers are cached in memory
+ * ([cache]) and on disk (HTTP cache), no keystroke autocomplete ([GeocoderCapabilities.supportsAutocomplete]
+ * is false), and the base URL is configurable at runtime.
+ */
+class NominatimGeocoder(
+    private val baseUrl: HttpUrl,
+    private val http: HttpGateway,
+    private val limiter: RateLimiter,
+    private val cache: TtlLruCache<String, List<Place>> = TtlLruCache(maxEntries = 200, ttlMillis = CACHE_TTL_MS),
+) : Geocoder, PoiProvider {
+
+    override val info: ProviderInfo = ProviderCatalog.NOMINATIM
+    override val capabilities = GeocoderCapabilities(supportsAutocomplete = false, maxResults = MAX_LIMIT)
+
+    /** Nominatim only allows amenity-only searches in a "small enough" viewbox. */
+    override val maxAreaDiagonalMeters: Double = 25_000.0
+
+    override suspend fun search(request: SearchRequest): Outcome<List<Place>> {
+        val query = TextNormalizer.sanitizeQuery(request.query)
+        if (query.length < MIN_QUERY_LENGTH) return Outcome.Failure(AppError.InvalidInput("query-too-short"))
+        val url = endpoint("search")
+            .addQueryParameter("q", query)
+            .commonParams(request.languages)
+            .addQueryParameter("limit", request.limit.coerceIn(1, MAX_LIMIT).toString())
+            .apply { request.focusArea?.let { addQueryParameter("viewbox", it.toViewbox()) } }
+            .build()
+        return fetch(url) { NominatimParser.parseSearch(it) }
+    }
+
+    override suspend fun reverse(point: GeoPoint, languages: List<String>): Outcome<Place?> {
+        val url = endpoint("reverse")
+            .addQueryParameter("lat", "%.6f".format(Locale.ROOT, point.latitude))
+            .addQueryParameter("lon", "%.6f".format(Locale.ROOT, point.longitude))
+            .addQueryParameter("zoom", "18")
+            .commonParams(languages)
+            .build()
+        return when (val result = fetch(url) { body -> listOfNotNull(NominatimParser.parseReverse(body)) }) {
+            is Outcome.Success -> Outcome.Success(result.value.firstOrNull(), result.origin)
+            is Outcome.Failure -> result
+        }
+    }
+
+    override suspend fun nearby(
+        category: PoiCategory,
+        area: BoundingBox,
+        languages: List<String>,
+        limit: Int,
+    ): Outcome<List<Place>> {
+        val url = endpoint("search")
+            .addQueryParameter("q", OsmTagLabels.nominatimPhrase(category))
+            .commonParams(languages)
+            .addQueryParameter("limit", limit.coerceIn(1, MAX_LIMIT).toString())
+            .addQueryParameter("viewbox", area.toViewbox())
+            .addQueryParameter("bounded", "1")
+            .build()
+        return fetch(url) { NominatimParser.parseSearch(it) }
+    }
+
+    private suspend fun fetch(url: HttpUrl, parse: (String) -> List<Place>): Outcome<List<Place>> {
+        val key = url.toString()
+        cache.get(key)?.let { return Outcome.Success(it) }
+        return when (val answer = http.get(url, limiter)) {
+            is Outcome.Failure -> answer
+            is Outcome.Success -> {
+                val response = answer.value
+                if (response.code !in 200..299) return Outcome.Failure(AppError.Http(response.code))
+                val places = try {
+                    parse(response.body)
+                } catch (_: SerializationException) {
+                    return Outcome.Failure(AppError.Parse)
+                } catch (_: IllegalArgumentException) {
+                    return Outcome.Failure(AppError.Parse)
+                }
+                cache.put(key, places)
+                Outcome.Success(places, response.origin)
+            }
+        }
+    }
+
+    private fun endpoint(path: String): HttpUrl.Builder = baseUrl.newBuilder().addPathSegment(path)
+
+    private fun HttpUrl.Builder.commonParams(languages: List<String>): HttpUrl.Builder = this
+        .addQueryParameter("format", "jsonv2")
+        .addQueryParameter("addressdetails", "1")
+        .addQueryParameter("namedetails", "1")
+        .addQueryParameter("extratags", "1")
+        .addQueryParameter("accept-language", acceptLanguage(languages))
+
+    companion object {
+        const val MAX_LIMIT = 40
+        const val MIN_QUERY_LENGTH = 2
+        const val CACHE_TTL_MS = 6 * 60 * 60 * 1000L
+        const val MIN_INTERVAL_MS = 1_100L
+
+        fun acceptLanguage(languages: List<String>): String =
+            languages.filter { it.matches(Regex("[a-zA-Z-]{2,10}")) }.distinct().mapIndexed { index, lang ->
+                if (index == 0) lang else "$lang;q=${"%.1f".format(Locale.ROOT, (1.0 - index * 0.2).coerceAtLeast(0.1))}"
+            }.joinToString(",").ifEmpty { "ru" }
+
+        /** Rounded so small pans reuse cached answers; order: west,north,east,south. */
+        fun BoundingBox.toViewbox(): String =
+            listOf(west, north, east, south).joinToString(",") { "%.4f".format(Locale.ROOT, it) }
+    }
+}

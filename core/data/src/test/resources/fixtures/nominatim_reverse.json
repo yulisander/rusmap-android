@@ -1,0 +1,35 @@
+{
+ "place_id": 222737157,
+ "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+ "osm_type": "node",
+ "osm_id": 13406788959,
+ "lat": "37.5663890",
+ "lon": "126.9778476",
+ "category": "amenity",
+ "type": "library_dropoff",
+ "place_rank": 30,
+ "importance": 7.29800869763793e-05,
+ "addresstype": "amenity",
+ "name": "",
+ "display_name": "110, 세종대로, 태평로1가, 명동, 중구, Сеул, 04524, Республика Корея",
+ "address": {
+  "house_number": "110",
+  "road": "세종대로",
+  "quarter": "태평로1가",
+  "suburb": "명동",
+  "borough": "중구",
+  "city": "Сеул",
+  "ISO3166-2-lvl4": "KR-11",
+  "postcode": "04524",
+  "country": "Республика Корея",
+  "country_code": "kr"
+ },
+ "extratags": null,
+ "namedetails": null,
+ "boundingbox": [
+  "37.5663390",
+  "37.5664390",
+  "126.9777976",
+  "126.9778976"
+ ]
+}

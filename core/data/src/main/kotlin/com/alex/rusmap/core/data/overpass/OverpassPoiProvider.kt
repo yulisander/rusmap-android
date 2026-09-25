@@ -1,0 +1,139 @@
+package com.alex.rusmap.core.data.overpass
+
+import com.alex.rusmap.core.data.ProviderCatalog
+import com.alex.rusmap.core.data.http.HttpGateway
+import com.alex.rusmap.core.data.osm.OsmTagLabels
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.OsmRef
+import com.alex.rusmap.core.domain.model.OsmType
+import com.alex.rusmap.core.domain.model.Place
+import com.alex.rusmap.core.domain.model.PlaceContact
+import com.alex.rusmap.core.domain.model.PlaceNames
+import com.alex.rusmap.core.domain.model.PoiCategory
+import com.alex.rusmap.core.domain.provider.PoiProvider
+import com.alex.rusmap.core.domain.provider.ProviderInfo
+import com.alex.rusmap.core.domain.util.RateLimiter
+import com.alex.rusmap.core.domain.util.TtlLruCache
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
+import kotlinx.serialization.json.Json
+import okhttp3.HttpUrl
+import java.util.Locale
+
+@Serializable
+internal data class OverpassResponse(val elements: List<OverpassElement> = emptyList(), val remark: String? = null)
+
+@Serializable
+internal data class OverpassElement(
+    val type: String,
+    val id: Long,
+    val lat: Double? = null,
+    val lon: Double? = null,
+    val center: OverpassCenter? = null,
+    val tags: Map<String, String> = emptyMap(),
+)
+
+@Serializable
+internal data class OverpassCenter(val lat: Double, val lon: Double)
+
+/**
+ * Optional Overpass API category search. Disabled by default: public Overpass instances ask apps not to
+ * use them as a backend, so users must opt in (ideally with their own instance) in Settings → Поставщики.
+ */
+class OverpassPoiProvider(
+    private val interpreterBaseUrl: HttpUrl,
+    private val http: HttpGateway,
+    private val limiter: RateLimiter,
+    private val cache: TtlLruCache<String, List<Place>> = TtlLruCache(maxEntries = 50, ttlMillis = 30 * 60 * 1000L),
+) : PoiProvider {
+    override val info: ProviderInfo = ProviderCatalog.OVERPASS
+    override val maxAreaDiagonalMeters: Double = 10_000.0
+
+    override suspend fun nearby(
+        category: PoiCategory,
+        area: BoundingBox,
+        languages: List<String>,
+        limit: Int,
+    ): Outcome<List<Place>> {
+        val url = interpreterBaseUrl.newBuilder()
+            .addPathSegment("interpreter")
+            .addQueryParameter("data", buildQuery(category, area, limit.coerceIn(1, 100)))
+            .build()
+        val key = url.toString()
+        cache.get(key)?.let { return Outcome.Success(it) }
+        return when (val answer = http.get(url, limiter)) {
+            is Outcome.Failure -> answer
+            is Outcome.Success -> {
+                val response = answer.value
+                if (response.code !in 200..299) {
+                    // 504 = server overloaded/timeout: treat like a rate limit so the UI suggests waiting.
+                    return Outcome.Failure(if (response.code == 504) AppError.RateLimited(null) else AppError.Http(response.code))
+                }
+                val places = try {
+                    parse(response.body)
+                } catch (_: SerializationException) {
+                    return Outcome.Failure(AppError.Parse)
+                } catch (_: IllegalArgumentException) {
+                    return Outcome.Failure(AppError.Parse)
+                } ?: return Outcome.Failure(AppError.RateLimited(null))
+                cache.put(key, places)
+                Outcome.Success(places, response.origin)
+            }
+        }
+    }
+
+    companion object {
+        const val MIN_INTERVAL_MS = 5_000L
+        private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
+
+        fun buildQuery(category: PoiCategory, area: BoundingBox, limit: Int): String {
+            val bbox = listOf(area.south, area.west, area.north, area.east).joinToString(",") { "%.5f".format(Locale.ROOT, it) }
+            val statements = OsmTagLabels.overpassFilters(category).joinToString("") { "nwr$it($bbox);" }
+            return "[out:json][timeout:20];($statements);out center tags $limit;"
+        }
+
+        /** Returns null when Overpass reports a runtime error/timeout in `remark`. */
+        internal fun parse(body: String): List<Place>? {
+            val response = json.decodeFromString<OverpassResponse>(body)
+            if (response.remark?.contains("error", ignoreCase = true) == true) return null
+            return response.elements.mapNotNull { it.toPlace() }
+        }
+
+        private fun OverpassElement.toPlace(): Place? {
+            val latitude = lat ?: center?.lat ?: return null
+            val longitude = lon ?: center?.lon ?: return null
+            if (!GeoPoint.isValid(latitude, longitude)) return null
+            val osmType = OsmType.parse(type) ?: return null
+            val (key, value) = listOf("amenity", "shop", "tourism", "railway", "highway", "public_transport")
+                .firstNotNullOfOrNull { k -> tags[k]?.let { k to it } } ?: (null to null)
+            val ref = OsmRef(osmType, id)
+            return Place(
+                id = ref.key,
+                names = PlaceNames(
+                    local = tags["name"],
+                    russian = tags["name:ru"],
+                    english = tags["name:en"],
+                    korean = tags["name:ko"],
+                    latin = tags["name:ko-Latn"],
+                ),
+                location = GeoPoint(latitude, longitude),
+                typeLabel = OsmTagLabels.label(key, value),
+                rawCategory = key,
+                rawType = value,
+                category = OsmTagLabels.category(key, value),
+                contact = PlaceContact(
+                    phone = OsmTagLabels.safePhone(tags["phone"] ?: tags["contact:phone"]),
+                    website = OsmTagLabels.safeWebUrl(tags["website"] ?: tags["contact:website"]),
+                ),
+                openingHours = tags["opening_hours"]?.take(300),
+                wheelchair = tags["wheelchair"],
+                cuisine = tags["cuisine"],
+                osmRef = ref,
+                providerId = ProviderCatalog.OVERPASS.id,
+            )
+        }
+    }
+}

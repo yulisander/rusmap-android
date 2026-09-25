@@ -1,0 +1,38 @@
+{
+  "notice": "ВЫМЫШЛЕННОЕ ЗДАНИЕ. План не соответствует никакому реальному объекту.",
+  "buildings": [
+    {
+      "id": "demo-mall",
+      "name": "Демо-ТЦ «Пример»",
+      "widthMeters": 80,
+      "depthMeters": 50,
+      "floors": [
+        { "level": -1, "name": "B1", "rooms": [
+          { "id": "b1-market", "name": "Продуктовый рынок", "kind": "SHOP", "x": 2, "y": 2, "width": 40, "height": 20 },
+          { "id": "b1-food", "name": "Фудкорт", "kind": "FOOD", "x": 44, "y": 2, "width": 34, "height": 20 },
+          { "id": "b1-corridor", "name": "Коридор", "kind": "CORRIDOR", "x": 2, "y": 24, "width": 76, "height": 6 },
+          { "id": "b1-lift", "name": "Лифт", "kind": "ELEVATOR", "x": 36, "y": 32, "width": 8, "height": 8 },
+          { "id": "b1-stairs", "name": "Лестница", "kind": "STAIRS", "x": 46, "y": 32, "width": 8, "height": 8 },
+          { "id": "b1-wc", "name": "Туалет", "kind": "TOILET", "x": 2, "y": 32, "width": 12, "height": 16 }
+        ] },
+        { "level": 1, "name": "1 этаж", "rooms": [
+          { "id": "f1-entrance", "name": "Главный вход", "kind": "ENTRANCE", "x": 34, "y": 44, "width": 12, "height": 6 },
+          { "id": "f1-pharmacy", "name": "Аптека", "kind": "SERVICE", "x": 2, "y": 2, "width": 18, "height": 18 },
+          { "id": "f1-cafe", "name": "Кофейня", "kind": "FOOD", "x": 22, "y": 2, "width": 18, "height": 18 },
+          { "id": "f1-clothes", "name": "Одежда", "kind": "SHOP", "x": 42, "y": 2, "width": 36, "height": 18 },
+          { "id": "f1-corridor", "name": "Атриум", "kind": "CORRIDOR", "x": 2, "y": 22, "width": 76, "height": 10 },
+          { "id": "f1-lift", "name": "Лифт", "kind": "ELEVATOR", "x": 36, "y": 34, "width": 8, "height": 8 },
+          { "id": "f1-info", "name": "Информация", "kind": "SERVICE", "x": 2, "y": 34, "width": 14, "height": 8 }
+        ] },
+        { "level": 2, "name": "2 этаж", "rooms": [
+          { "id": "f2-books", "name": "Книжный", "kind": "SHOP", "x": 2, "y": 2, "width": 24, "height": 18 },
+          { "id": "f2-electronics", "name": "Электроника", "kind": "SHOP", "x": 28, "y": 2, "width": 30, "height": 18 },
+          { "id": "f2-restaurant", "name": "Ресторан", "kind": "FOOD", "x": 60, "y": 2, "width": 18, "height": 18 },
+          { "id": "f2-corridor", "name": "Галерея", "kind": "CORRIDOR", "x": 2, "y": 22, "width": 76, "height": 8 },
+          { "id": "f2-lift", "name": "Лифт", "kind": "ELEVATOR", "x": 36, "y": 32, "width": 8, "height": 8 },
+          { "id": "f2-wc", "name": "Туалет", "kind": "TOILET", "x": 66, "y": 32, "width": 12, "height": 14 }
+        ] }
+      ]
+    }
+  ]
+}

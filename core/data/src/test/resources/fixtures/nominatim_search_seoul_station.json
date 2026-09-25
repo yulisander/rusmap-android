@@ -1,0 +1,116 @@
+[
+ {
+  "place_id": 223664652,
+  "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+  "osm_type": "node",
+  "osm_id": 8574527311,
+  "lat": "37.5554175",
+  "lon": "126.9725862",
+  "category": "railway",
+  "type": "station",
+  "place_rank": 30,
+  "importance": 0.5394595907898287,
+  "addresstype": "railway",
+  "name": "서울역",
+  "display_name": "서울역, 세종대로, 봉래동2가, 회현동, 중구, Сеул, 04509, Республика Корея",
+  "address": {
+   "railway": "서울역",
+   "road": "세종대로",
+   "quarter": "봉래동2가",
+   "suburb": "회현동",
+   "borough": "중구",
+   "city": "Сеул",
+   "ISO3166-2-lvl4": "KR-11",
+   "postcode": "04509",
+   "country": "Республика Корея",
+   "country_code": "kr"
+  },
+  "extratags": {
+   "train": "yes",
+   "network": "수도권 전철",
+   "ref:AFC": "9005",
+   "station": "train",
+   "operator": "지티엑스에이운영주식회사",
+   "wikidata": "Q20415",
+   "ref:KROIS": "G10323",
+   "ref:XROIS": "3901165",
+   "wikipedia": "ko:서울역",
+   "network:en": "Seoul Metropolitan Subway",
+   "network:ko": "수도권 전철",
+   "start_date": "2024-12-28",
+   "operator:en": "Great Train eXpress A-Line Operation",
+   "operator:ko": "지티엑스에이운영주식회사",
+   "railway:ref": "G서울",
+   "operator:type": "public",
+   "network:wikidata": "Q16950",
+   "public_transport": "station"
+  },
+  "namedetails": {
+   "ref": "X106",
+   "name": "서울역",
+   "name:en": "Seoul Station",
+   "name:ja": "ソウルヨク",
+   "name:ko": "서울역"
+  },
+  "boundingbox": [
+   "37.5504175",
+   "37.5604175",
+   "126.9675862",
+   "126.9775862"
+  ]
+ },
+ {
+  "place_id": 223613129,
+  "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+  "osm_type": "node",
+  "osm_id": 8414031491,
+  "lat": "37.5548238",
+  "lon": "126.9722165",
+  "category": "railway",
+  "type": "stop",
+  "place_rank": 30,
+  "importance": 0.5394595907898287,
+  "addresstype": "railway",
+  "name": "서울역",
+  "display_name": "서울역, 지하2, 세종대로, 봉래동2가, 회현동, 중구, Сеул, 04527, Республика Корея",
+  "address": {
+   "railway": "서울역",
+   "house_number": "지하2",
+   "road": "세종대로",
+   "quarter": "봉래동2가",
+   "suburb": "회현동",
+   "borough": "중구",
+   "city": "Сеул",
+   "ISO3166-2-lvl4": "KR-11",
+   "postcode": "04527",
+   "country": "Республика Корея",
+   "country_code": "kr"
+  },
+  "extratags": {
+   "subway": "yes",
+   "network": "서울 지하철",
+   "ref:AFC": "150",
+   "operator": "서울교통공사",
+   "wikidata": "Q20415",
+   "ref:KROIS": "900000",
+   "ref:XROIS": "3900736",
+   "wikipedia": "ko:서울역",
+   "railway:ref": "지하서",
+   "public_transport": "stop_position"
+  },
+  "namedetails": {
+   "ref": "133",
+   "name": "서울역",
+   "name:en": "Seoul Station",
+   "name:ja": "ソウル(駅)",
+   "name:ko": "서울역",
+   "name:zh": "首尔(站)"
+  },
+  "boundingbox": [
+   "37.5547738",
+   "37.5548738",
+   "126.9721665",
+   "126.9722665"
+  ]
+ }
+]

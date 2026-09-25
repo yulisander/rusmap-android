@@ -1,0 +1,1287 @@
+{
+ "code": "Ok",
+ "routes": [
+  {
+   "legs": [
+    {
+     "steps": [
+      {
+       "intersections": [
+        {
+         "out": 0,
+         "entry": [
+          true
+         ],
+         "bearings": [
+          359
+         ],
+         "location": [
+          126.969835,
+          37.554688
+         ]
+        }
+       ],
+       "driving_side": "right",
+       "geometry": "__dsfAu}rdqFwRLgC^kDnBuBjD_C|H]dFLtO@`@",
+       "maneuver": {
+        "bearing_after": 359,
+        "bearing_before": 0,
+        "location": [
+         126.969835,
+         37.554688
+        ],
+        "modifier": "right",
+        "type": "depart"
+       },
+       "name": "",
+       "mode": "driving",
+       "weight": 30.1,
+       "duration": 30.1,
+       "distance": 114.7
+      },
+      {
+       "intersections": [
+        {
+         "out": 0,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          false,
+          true
+         ],
+         "bearings": [
+          0,
+          90,
+          180,
+          270
+         ],
+         "location": [
+          126.969112,
+          37.555288
+         ]
+        },
+        {
+         "out": 0,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          true
+         ],
+         "bearings": [
+          0,
+          180,
+          300
+         ],
+         "location": [
+          126.969162,
+          37.556859
+         ]
+        },
+        {
+         "out": 2,
+         "in": 0,
+         "entry": [
+          false,
+          true,
+          true
+         ],
+         "bearings": [
+          180,
+          270,
+          345
+         ],
+         "location": [
+          126.969327,
+          37.55863
+         ]
+        },
+        {
+         "out": 2,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          true
+         ],
+         "bearings": [
+          0,
+          165,
+          330
+         ],
+         "location": [
+          126.969305,
+          37.558735
+         ]
+        },
+        {
+         "out": 2,
+         "in": 0,
+         "entry": [
+          false,
+          true,
+          true
+         ],
+         "bearings": [
+          135,
+          225,
+          315
+         ],
+         "location": [
+          126.968973,
+          37.559103
+         ]
+        },
+        {
+         "out": 2,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          true
+         ],
+         "bearings": [
+          60,
+          135,
+          315
+         ],
+         "location": [
+          126.968873,
+          37.559192
+         ]
+        },
+        {
+         "out": 2,
+         "in": 1,
+         "entry": [
+          false,
+          false,
+          true
+         ],
+         "bearings": [
+          75,
+          135,
+          315
+         ],
+         "location": [
+          126.968592,
+          37.559432
+         ]
+        },
+        {
+         "out": 2,
+         "in": 0,
+         "entry": [
+          false,
+          true,
+          true
+         ],
+         "bearings": [
+          135,
+          240,
+          330
+         ],
+         "location": [
+          126.968547,
+          37.559477
+         ]
+        },
+        {
+         "out": 2,
+         "in": 0,
+         "entry": [
+          false,
+          true,
+          true
+         ],
+         "bearings": [
+          165,
+          255,
+          345
+         ],
+         "location": [
+          126.968313,
+          37.559881
+         ]
+        },
+        {
+         "out": 2,
+         "in": 0,
+         "entry": [
+          false,
+          false,
+          true
+         ],
+         "bearings": [
+          165,
+          240,
+          345
+         ],
+         "location": [
+          126.967759,
+          37.560982
+         ]
+        }
+       ],
+       "driving_side": "right",
+       "geometry": "odesfAopqdqFoCCaCAiAAim@g@sQo@kUCcX}@qAEq@CoO{BwMmByLeBiGzBuIQkP[qEj@yFfEwDxCmHtHqDfE_FdH_GjGyAxAeDzBcFdC}KpEycAra@mUjJ}CnA",
+       "maneuver": {
+        "bearing_after": 0,
+        "bearing_before": 267,
+        "location": [
+         126.969112,
+         37.555288
+        ],
+        "modifier": "right",
+        "type": "turn"
+       },
+       "name": "청파로",
+       "mode": "driving",
+       "weight": 47.5,
+       "duration": 47.5,
+       "distance": 725.3
+      },
+      {
+       "intersections": [
+        {
+         "out": 0,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          false,
+          true
+         ],
+         "bearings": [
+          75,
+          165,
+          240,
+          330
+         ],
+         "location": [
+          126.967537,
+          37.56142
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          75,
+          150,
+          255
+         ],
+         "location": [
+          126.968127,
+          37.561544
+         ]
+        },
+        {
+         "out": 1,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          30,
+          75,
+          255
+         ],
+         "location": [
+          126.968238,
+          37.561567
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false,
+          false
+         ],
+         "bearings": [
+          75,
+          150,
+          255,
+          330
+         ],
+         "location": [
+          126.969652,
+          37.561912
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          false,
+          false,
+          true
+         ],
+         "bearings": [
+          75,
+          150,
+          255,
+          330
+         ],
+         "location": [
+          126.969799,
+          37.561947
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          75,
+          165,
+          255
+         ],
+         "location": [
+          126.971547,
+          37.562373
+         ]
+        },
+        {
+         "out": 0,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          true
+         ],
+         "bearings": [
+          75,
+          240,
+          270
+         ],
+         "location": [
+          126.972372,
+          37.562649
+         ]
+        },
+        {
+         "out": 0,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          false
+         ],
+         "bearings": [
+          75,
+          255,
+          345
+         ],
+         "location": [
+          126.973099,
+          37.562821
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          75,
+          165,
+          255
+         ],
+         "location": [
+          126.973243,
+          37.562855
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          60,
+          150,
+          255
+         ],
+         "location": [
+          126.974139,
+          37.563068
+         ]
+        },
+        {
+         "out": 1,
+         "in": 2,
+         "entry": [
+          false,
+          true,
+          false
+         ],
+         "bearings": [
+          60,
+          75,
+          240
+         ],
+         "location": [
+          126.976007,
+          37.563806
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          69,
+          82,
+          254
+         ],
+         "location": [
+          126.976234,
+          37.563857
+         ]
+        }
+       ],
+       "driving_side": "right",
+       "geometry": "wcqsfAanndqFm@uEiEe]m@}EsGmb@[kBaKqp@eAeHmA_IeWgbB{Eg[AGiIaVy@uF}Gwd@cA_HiKas@_@}B{Noj@y@_DcJuYsGsS{CwJyBeHeBeMyEaUe@uHUmD",
+       "maneuver": {
+        "bearing_after": 74,
+        "bearing_before": 337,
+        "location": [
+         126.967537,
+         37.56142
+        ],
+        "modifier": "right",
+        "type": "turn"
+       },
+       "name": "서소문로",
+       "mode": "driving",
+       "weight": 50.4,
+       "duration": 50.4,
+       "distance": 872.3
+      },
+      {
+       "intersections": [
+        {
+         "out": 1,
+         "in": 3,
+         "entry": [
+          false,
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          15,
+          105,
+          195,
+          255
+         ],
+         "location": [
+          126.976829,
+          37.563996
+         ]
+        },
+        {
+         "out": 0,
+         "in": 3,
+         "entry": [
+          true,
+          true,
+          false,
+          false
+         ],
+         "bearings": [
+          15,
+          105,
+          195,
+          285
+         ],
+         "location": [
+          126.976972,
+          37.56396
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          false,
+          false
+         ],
+         "bearings": [
+          0,
+          105,
+          195
+         ],
+         "location": [
+          126.977204,
+          37.564706
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false,
+          true
+         ],
+         "bearings": [
+          0,
+          90,
+          180,
+          270
+         ],
+         "location": [
+          126.977213,
+          37.564928
+         ]
+        }
+       ],
+       "driving_side": "right",
+       "geometry": "wdvsfAyr`eqFfA}GeLcCeQsD{HkBeAWeBSsGIgDG}IOuGIaIAcw@C",
+       "maneuver": {
+        "bearing_after": 106,
+        "bearing_before": 68,
+        "location": [
+         126.976829,
+         37.563996
+        ],
+        "modifier": "left",
+        "type": "turn"
+       },
+       "name": "세종대로",
+       "mode": "driving",
+       "weight": 26,
+       "duration": 26,
+       "distance": 275.6
+      },
+      {
+       "intersections": [
+        {
+         "in": 0,
+         "entry": [
+          true
+         ],
+         "bearings": [
+          180
+         ],
+         "location": [
+          126.977229,
+          37.566301
+         ]
+        }
+       ],
+       "driving_side": "right",
+       "maneuver": {
+        "bearing_after": 0,
+        "bearing_before": 0,
+        "location": [
+         126.977229,
+         37.566301
+        ],
+        "modifier": "right",
+        "type": "arrive"
+       },
+       "geometry": "ytzsfAykaeqF",
+       "ref": "31",
+       "name": "세종대로",
+       "mode": "driving",
+       "weight": 0,
+       "duration": 0,
+       "distance": 0
+      }
+     ],
+     "weight": 154,
+     "summary": "청파로, 서소문로",
+     "duration": 154,
+     "distance": 1987.9
+    }
+   ],
+   "weight_name": "routability",
+   "geometry": "__dsfAu}rdqFwRLgC^kDnBuBjD_C|H]dFLtO@`@oCCaCAiAAim@g@sQo@kUCcX}@qAEq@CoO{BwMmByLeBiGzBuIQkP[qEj@yFfEwDxCmHtHqDfE_FdH_GjGyAxAeDzBcFdC}KpEycAra@mUjJ}CnAm@uEiEe]m@}EsGmb@[kBaKqp@eAeHmA_IeWgbB{Eg[AGiIaVy@uF}Gwd@cA_HiKas@_@}B{Noj@y@_DcJuYsGsS{CwJyBeHeBeMyEaUe@uHUmDfA}GeLcCeQsD{HkBeAWeBSsGIgDG}IOuGIaIAcw@C",
+   "weight": 154,
+   "duration": 154,
+   "distance": 1987.9
+  },
+  {
+   "legs": [
+    {
+     "steps": [
+      {
+       "intersections": [
+        {
+         "out": 0,
+         "entry": [
+          true
+         ],
+         "bearings": [
+          359
+         ],
+         "location": [
+          126.969835,
+          37.554688
+         ]
+        }
+       ],
+       "driving_side": "right",
+       "geometry": "__dsfAu}rdqFwRLgC^kDnBuBjD_C|H]dFLtO@`@",
+       "maneuver": {
+        "bearing_after": 359,
+        "bearing_before": 0,
+        "location": [
+         126.969835,
+         37.554688
+        ],
+        "modifier": "right",
+        "type": "depart"
+       },
+       "name": "",
+       "mode": "driving",
+       "weight": 30.1,
+       "duration": 30.1,
+       "distance": 114.7
+      },
+      {
+       "intersections": [
+        {
+         "out": 0,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          false,
+          true
+         ],
+         "bearings": [
+          0,
+          90,
+          180,
+          270
+         ],
+         "location": [
+          126.969112,
+          37.555288
+         ]
+        },
+        {
+         "out": 0,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          true
+         ],
+         "bearings": [
+          0,
+          180,
+          300
+         ],
+         "location": [
+          126.969162,
+          37.556859
+         ]
+        },
+        {
+         "out": 2,
+         "in": 0,
+         "entry": [
+          false,
+          true,
+          true
+         ],
+         "bearings": [
+          180,
+          270,
+          345
+         ],
+         "location": [
+          126.969327,
+          37.55863
+         ]
+        },
+        {
+         "out": 2,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          true
+         ],
+         "bearings": [
+          0,
+          165,
+          330
+         ],
+         "location": [
+          126.969305,
+          37.558735
+         ]
+        },
+        {
+         "out": 2,
+         "in": 0,
+         "entry": [
+          false,
+          true,
+          true
+         ],
+         "bearings": [
+          135,
+          225,
+          315
+         ],
+         "location": [
+          126.968973,
+          37.559103
+         ]
+        },
+        {
+         "out": 2,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          true
+         ],
+         "bearings": [
+          60,
+          135,
+          315
+         ],
+         "location": [
+          126.968873,
+          37.559192
+         ]
+        },
+        {
+         "out": 2,
+         "in": 1,
+         "entry": [
+          false,
+          false,
+          true
+         ],
+         "bearings": [
+          75,
+          135,
+          315
+         ],
+         "location": [
+          126.968592,
+          37.559432
+         ]
+        },
+        {
+         "out": 2,
+         "in": 0,
+         "entry": [
+          false,
+          true,
+          true
+         ],
+         "bearings": [
+          135,
+          240,
+          330
+         ],
+         "location": [
+          126.968547,
+          37.559477
+         ]
+        },
+        {
+         "out": 2,
+         "in": 0,
+         "entry": [
+          false,
+          true,
+          true
+         ],
+         "bearings": [
+          165,
+          255,
+          345
+         ],
+         "location": [
+          126.968313,
+          37.559881
+         ]
+        },
+        {
+         "out": 2,
+         "in": 0,
+         "entry": [
+          false,
+          false,
+          true
+         ],
+         "bearings": [
+          165,
+          240,
+          345
+         ],
+         "location": [
+          126.967759,
+          37.560982
+         ]
+        }
+       ],
+       "driving_side": "right",
+       "geometry": "odesfAopqdqFoCCaCAiAAim@g@sQo@kUCcX}@qAEq@CoO{BwMmByLeBiGzBuIQkP[qEj@yFfEwDxCmHtHqDfE_FdH_GjGyAxAeDzBcFdC}KpEycAra@mUjJ}CnA",
+       "maneuver": {
+        "bearing_after": 0,
+        "bearing_before": 267,
+        "location": [
+         126.969112,
+         37.555288
+        ],
+        "modifier": "right",
+        "type": "turn"
+       },
+       "name": "청파로",
+       "mode": "driving",
+       "weight": 47.5,
+       "duration": 47.5,
+       "distance": 725.3
+      },
+      {
+       "intersections": [
+        {
+         "out": 0,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          false,
+          true
+         ],
+         "bearings": [
+          75,
+          165,
+          240,
+          330
+         ],
+         "location": [
+          126.967537,
+          37.56142
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          75,
+          150,
+          255
+         ],
+         "location": [
+          126.968127,
+          37.561544
+         ]
+        },
+        {
+         "out": 1,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          30,
+          75,
+          255
+         ],
+         "location": [
+          126.968238,
+          37.561567
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false,
+          false
+         ],
+         "bearings": [
+          75,
+          150,
+          255,
+          330
+         ],
+         "location": [
+          126.969652,
+          37.561912
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          false,
+          false,
+          true
+         ],
+         "bearings": [
+          75,
+          150,
+          255,
+          330
+         ],
+         "location": [
+          126.969799,
+          37.561947
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          75,
+          165,
+          255
+         ],
+         "location": [
+          126.971547,
+          37.562373
+         ]
+        },
+        {
+         "out": 0,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          true
+         ],
+         "bearings": [
+          75,
+          240,
+          270
+         ],
+         "location": [
+          126.972372,
+          37.562649
+         ]
+        },
+        {
+         "out": 0,
+         "in": 1,
+         "entry": [
+          true,
+          false,
+          false
+         ],
+         "bearings": [
+          75,
+          255,
+          345
+         ],
+         "location": [
+          126.973099,
+          37.562821
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          75,
+          165,
+          255
+         ],
+         "location": [
+          126.973243,
+          37.562855
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          60,
+          150,
+          255
+         ],
+         "location": [
+          126.974139,
+          37.563068
+         ]
+        },
+        {
+         "out": 1,
+         "in": 2,
+         "entry": [
+          false,
+          true,
+          false
+         ],
+         "bearings": [
+          60,
+          75,
+          240
+         ],
+         "location": [
+          126.976007,
+          37.563806
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          69,
+          82,
+          254
+         ],
+         "location": [
+          126.976234,
+          37.563857
+         ]
+        }
+       ],
+       "driving_side": "right",
+       "geometry": "wcqsfAanndqFm@uEiEe]m@}EsGmb@[kBaKqp@eAeHmA_IeWgbB{Eg[AGiIaVy@uF}Gwd@cA_HiKas@_@}B{Noj@y@_DcJuYsGsS{CwJyBeHeBeMyEaUe@uHUmD",
+       "maneuver": {
+        "bearing_after": 74,
+        "bearing_before": 337,
+        "location": [
+         126.967537,
+         37.56142
+        ],
+        "modifier": "right",
+        "type": "turn"
+       },
+       "name": "서소문로",
+       "mode": "driving",
+       "weight": 50.4,
+       "duration": 50.4,
+       "distance": 872.3
+      },
+      {
+       "intersections": [
+        {
+         "out": 1,
+         "in": 3,
+         "entry": [
+          false,
+          true,
+          true,
+          false
+         ],
+         "bearings": [
+          15,
+          105,
+          195,
+          255
+         ],
+         "location": [
+          126.976829,
+          37.563996
+         ]
+        },
+        {
+         "out": 0,
+         "in": 3,
+         "entry": [
+          true,
+          true,
+          false,
+          false
+         ],
+         "bearings": [
+          15,
+          105,
+          195,
+          285
+         ],
+         "location": [
+          126.976972,
+          37.56396
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          false,
+          false
+         ],
+         "bearings": [
+          0,
+          105,
+          195
+         ],
+         "location": [
+          126.977204,
+          37.564706
+         ]
+        },
+        {
+         "out": 0,
+         "in": 2,
+         "entry": [
+          true,
+          true,
+          false,
+          true
+         ],
+         "bearings": [
+          0,
+          90,
+          180,
+          270
+         ],
+         "location": [
+          126.977213,
+          37.564928
+         ]
+        }
+       ],
+       "driving_side": "right",
+       "geometry": "wdvsfAyr`eqFfA}GeLcCeQsD{HkBeAWeBSsGIgDG}IOuGIaIAcw@C",
+       "maneuver": {
+        "bearing_after": 106,
+        "bearing_before": 68,
+        "location": [
+         126.976829,
+         37.563996
+        ],
+        "modifier": "left",
+        "type": "turn"
+       },
+       "name": "세종대로",
+       "mode": "driving",
+       "weight": 26,
+       "duration": 26,
+       "distance": 275.6
+      },
+      {
+       "intersections": [
+        {
+         "in": 0,
+         "entry": [
+          true
+         ],
+         "bearings": [
+          180
+         ],
+         "location": [
+          126.977229,
+          37.566301
+         ]
+        }
+       ],
+       "driving_side": "right",
+       "maneuver": {
+        "bearing_after": 0,
+        "bearing_before": 0,
+        "location": [
+         126.977229,
+         37.566301
+        ],
+        "modifier": "right",
+        "type": "arrive"
+       },
+       "geometry": "ytzsfAykaeqF",
+       "ref": "31",
+       "name": "세종대로",
+       "mode": "driving",
+       "weight": 0,
+       "duration": 0,
+       "distance": 0
+      }
+     ],
+     "weight": 154,
+     "summary": "청파로, 서소문로",
+     "duration": 154,
+     "distance": 1987.9
+    }
+   ],
+   "weight_name": "routability",
+   "geometry": "__dsfAu}rdqFwRLgC^kDnBuBjD_C|H]dFLtO@`@oCCaCAiAAim@g@sQo@kUCcX}@qAEq@CoO{BwMmByLeBiGzBuIQkP[qEj@yFfEwDxCmHtHqDfE_FdH_GjGyAxAeDzBcFdC}KpEycAra@mUjJ}CnAm@uEiEe]m@}EsGmb@[kBaKqp@eAeHmA_IeWgbB{Eg[AGiIaVy@uF}Gwd@cA_HiKas@_@}B{Noj@y@_DcJuYsGsS{CwJyBeHeBeMyEaUe@uHUmDfA}GeLcCeQsD{HkBeAWeBSsGIgDG}IOuGIaIAcw@C",
+   "weight": 199.0,
+   "duration": 199.0,
+   "distance": 2350.4
+  }
+ ],
+ "waypoints": [
+  {
+   "hint": "XVjkhP___39PAAAApAAAAPQAAADAAAAAslAEQqtPDEJJustCzTGfQk8AAACkAAAA9AAAAMAAAAAObwAA62eRBwAKPQJMa5EHDAo9AggAfxYAAAAA",
+   "location": [
+    126.969835,
+    37.554688
+   ],
+   "name": "",
+   "distance": 76.42304761
+  },
+  {
+   "hint": "ycDDhP___39KAAAAYwAAACgAAAAiAAAA6FXHQoP3AkKj9FJC37s0QkoAAABjAAAAKAAAACIAAAAObwAAzYSRB103PQJsh5EHXDc9AgYADwAAAAAA",
+   "location": [
+    126.977229,
+    37.566301
+   ],
+   "name": "세종대로",
+   "distance": 59.27418144
+  }
+ ]
+}

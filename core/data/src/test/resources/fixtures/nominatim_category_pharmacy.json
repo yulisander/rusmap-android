@@ -1,0 +1,119 @@
+[
+ {
+  "place_id": 421363632,
+  "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+  "osm_type": "node",
+  "osm_id": 13959926671,
+  "lat": "37.5684250",
+  "lon": "126.9666315",
+  "category": "amenity",
+  "type": "pharmacy",
+  "place_rank": 30,
+  "importance": 7.29800869763793e-05,
+  "addresstype": "amenity",
+  "name": "서대문권약국",
+  "display_name": "서대문권약국, 경교장길, 평동, 교남동, 종로구, Сеул, 03181, Республика Корея",
+  "address": {
+   "amenity": "서대문권약국",
+   "road": "경교장길",
+   "quarter": "평동",
+   "suburb": "교남동",
+   "borough": "종로구",
+   "city": "Сеул",
+   "ISO3166-2-lvl4": "KR-11",
+   "postcode": "03181",
+   "country": "Республика Корея",
+   "country_code": "kr"
+  },
+  "extratags": {
+   "healthcare": "pharmacy"
+  },
+  "namedetails": {
+   "name": "서대문권약국"
+  },
+  "boundingbox": [
+   "37.5683750",
+   "37.5684750",
+   "126.9665815",
+   "126.9666815"
+  ]
+ },
+ {
+  "place_id": 221510774,
+  "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+  "osm_type": "node",
+  "osm_id": 13681878958,
+  "lat": "37.5681049",
+  "lon": "126.9663577",
+  "category": "amenity",
+  "type": "pharmacy",
+  "place_rank": 30,
+  "importance": 7.29800869763793e-05,
+  "addresstype": "amenity",
+  "name": "일등약국",
+  "display_name": "일등약국, 경교장길, 평동, 교남동, 종로구, Сеул, 03181, Республика Корея",
+  "address": {
+   "amenity": "일등약국",
+   "road": "경교장길",
+   "quarter": "평동",
+   "suburb": "교남동",
+   "borough": "종로구",
+   "city": "Сеул",
+   "ISO3166-2-lvl4": "KR-11",
+   "postcode": "03181",
+   "country": "Республика Корея",
+   "country_code": "kr"
+  },
+  "extratags": {
+   "healthcare": "pharmacy"
+  },
+  "namedetails": {
+   "name": "일등약국"
+  },
+  "boundingbox": [
+   "37.5680549",
+   "37.5681549",
+   "126.9663077",
+   "126.9664077"
+  ]
+ },
+ {
+  "place_id": 421363638,
+  "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
+  "osm_type": "node",
+  "osm_id": 13959926677,
+  "lat": "37.5676044",
+  "lon": "126.9680652",
+  "category": "amenity",
+  "type": "pharmacy",
+  "place_rank": 30,
+  "importance": 7.29800869763793e-05,
+  "addresstype": "amenity",
+  "name": "건강한세상약국",
+  "display_name": "건강한세상약국, 새문안로, 평동, 교남동, 종로구, Сеул, 03181, Республика Корея",
+  "address": {
+   "amenity": "건강한세상약국",
+   "road": "새문안로",
+   "quarter": "평동",
+   "suburb": "교남동",
+   "borough": "종로구",
+   "city": "Сеул",
+   "ISO3166-2-lvl4": "KR-11",
+   "postcode": "03181",
+   "country": "Республика Корея",
+   "country_code": "kr"
+  },
+  "extratags": {
+   "healthcare": "pharmacy"
+  },
+  "namedetails": {
+   "name": "건강한세상약국"
+  },
+  "boundingbox": [
+   "37.5675544",
+   "37.5676544",
+   "126.9680152",
+   "126.9681152"
+  ]
+ }
+]

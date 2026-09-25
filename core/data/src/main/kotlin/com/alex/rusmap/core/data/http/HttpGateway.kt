@@ -1,0 +1,125 @@
+package com.alex.rusmap.core.data.http
+
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.error.AppErrorException
+import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.util.RateLimiter
+import kotlinx.coroutines.suspendCancellableCoroutine
+import okhttp3.CacheControl
+import okhttp3.Call
+import okhttp3.Callback
+import okhttp3.HttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.Response
+import java.io.IOException
+import java.io.InterruptedIOException
+import java.time.Duration
+import java.time.ZonedDateTime
+import java.time.format.DateTimeFormatter
+import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.resume
+import kotlin.coroutines.resumeWithException
+
+/** A received HTTP answer (any status) with where it came from. */
+data class HttpAnswer(val code: Int, val body: String, val origin: DataOrigin)
+
+/**
+ * Single entry point for provider HTTP calls:
+ *  1. fresh cached answer → returned without touching the network or the rate limiter;
+ *  2. otherwise waits for the provider's [RateLimiter] slot and calls the network;
+ *  3. HTTP 429 → provider cool-down + [AppError.RateLimited];
+ *  4. network failure → stale cached copy (marked [DataOrigin.CACHED]) or [AppError.Network]/[AppError.Timeout].
+ * Cancellation of the coroutine cancels the OkHttp call.
+ */
+class HttpGateway(private val client: OkHttpClient) {
+
+    suspend fun get(url: HttpUrl, limiter: RateLimiter?, accept: String = "application/json"): Outcome<HttpAnswer> {
+        val request = Request.Builder().url(url).header("Accept", accept).get().build()
+        val fresh = cacheOnly(request, allowStale = false)
+        if (fresh != null) return Outcome.Success(fresh)
+        return try {
+            limiter?.acquire()
+            val (answer, retryAfter) = client.newCall(request).await().use { it.read(DataOrigin.LIVE) }
+            if (answer.code == 429) {
+                val seconds = retryAfter ?: DEFAULT_COOL_DOWN_SECONDS
+                limiter?.coolDown(seconds * 1000)
+                Outcome.Failure(AppError.RateLimited(seconds))
+            } else {
+                Outcome.Success(answer)
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: AppErrorException) {
+            Outcome.Failure(e.error)
+        } catch (e: IOException) {
+            val stale = cacheOnly(request, allowStale = true)
+            when {
+                stale != null -> Outcome.Success(stale.copy(origin = DataOrigin.CACHED))
+                e is InterruptedIOException -> Outcome.Failure(AppError.Timeout)
+                else -> Outcome.Failure(AppError.Network)
+            }
+        }
+    }
+
+    private suspend fun cacheOnly(request: Request, allowStale: Boolean): HttpAnswer? {
+        if (client.cache == null) return null
+        val control = if (allowStale) {
+            CacheControl.FORCE_CACHE
+        } else {
+            CacheControl.Builder().onlyIfCached().build()
+        }
+        return try {
+            client.newCall(request.newBuilder().cacheControl(control).build()).await().use { response ->
+                if (!response.isSuccessful) null else response.read(DataOrigin.LIVE).first
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (_: IOException) {
+            null
+        } catch (_: AppErrorException) {
+            null
+        }
+    }
+
+    /** Reads the body (bounded by [MAX_BODY_BYTES]) and the `Retry-After` header. */
+    private fun Response.read(origin: DataOrigin): Pair<HttpAnswer, Long?> {
+        val source = body?.source()
+        val text = if (source == null) {
+            ""
+        } else {
+            if (source.request(MAX_BODY_BYTES + 1)) throw AppErrorException(AppError.Parse)
+            source.buffer.readUtf8()
+        }
+        return HttpAnswer(code, text, origin) to parseRetryAfter(header("Retry-After"))
+    }
+
+    companion object {
+        const val MAX_BODY_BYTES = 4L * 1024 * 1024
+        const val DEFAULT_COOL_DOWN_SECONDS = 60L
+
+        /** `Retry-After` is either delta-seconds or an HTTP date. */
+        fun parseRetryAfter(value: String?, now: ZonedDateTime = ZonedDateTime.now()): Long? {
+            if (value.isNullOrBlank()) return null
+            value.trim().toLongOrNull()?.let { return it.coerceIn(1, 3600) }
+            return runCatching {
+                val date = ZonedDateTime.parse(value.trim(), DateTimeFormatter.RFC_1123_DATE_TIME)
+                Duration.between(now, date).seconds.coerceIn(1, 3600)
+            }.getOrNull()
+        }
+    }
+}
+
+internal suspend fun Call.await(): Response = suspendCancellableCoroutine { continuation ->
+    continuation.invokeOnCancellation { runCatching { cancel() } }
+    enqueue(object : Callback {
+        override fun onFailure(call: Call, e: IOException) {
+            if (continuation.isActive) continuation.resumeWithException(e)
+        }
+
+        override fun onResponse(call: Call, response: Response) {
+            if (continuation.isActive) continuation.resume(response) else response.close()
+        }
+    })
+}

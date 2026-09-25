@@ -1,0 +1,19 @@
+{
+  "notice": "ВЫМЫШЛЕННЫЕ ДЕМО-ДАННЫЕ. Не являются расписанием какого-либо реального перевозчика.",
+  "lines": [
+    { "id": "demo-d1", "shortName": "Д1", "longName": "Демо-линия 1 (метро)", "vehicle": "SUBWAY", "color": "#FF2E7D32", "headwayMinutes": 6 },
+    { "id": "demo-d2", "shortName": "Д2", "longName": "Демо-линия 2 (метро)", "vehicle": "SUBWAY", "color": "#FF6A1B9A", "headwayMinutes": 8 },
+    { "id": "demo-b101", "shortName": "Д-101", "longName": "Демо-автобус 101", "vehicle": "BUS", "color": "#FF1565C0", "headwayMinutes": 12 },
+    { "id": "demo-b7", "shortName": "Д-7", "longName": "Демо-автобус 7 (кольцевой)", "vehicle": "BUS", "color": "#FF2E7D8C", "headwayMinutes": 10 }
+  ],
+  "stops": [
+    { "id": "demo-stop-central", "name": "Демо-станция «Центральная»", "lineIds": ["demo-d1", "demo-d2"], "offsetNorthMeters": 220, "offsetEastMeters": -140 },
+    { "id": "demo-stop-north", "name": "Демо-станция «Северная»", "lineIds": ["demo-d1"], "offsetNorthMeters": 480, "offsetEastMeters": 90 },
+    { "id": "demo-stop-park", "name": "Демо-остановка «Парк»", "lineIds": ["demo-b101", "demo-b7"], "offsetNorthMeters": -120, "offsetEastMeters": 60 },
+    { "id": "demo-stop-market", "name": "Демо-остановка «Рынок»", "lineIds": ["demo-b7"], "offsetNorthMeters": 40, "offsetEastMeters": 310 }
+  ],
+  "alerts": [
+    { "id": "demo-alert-1", "title": "ДЕМО: плановые работы на Демо-линии 2", "description": "Пример уведомления. В демо-режиме показываются вымышленные сообщения, чтобы продемонстрировать интерфейс.", "severity": "WARNING", "lineIds": ["demo-d2"] },
+    { "id": "demo-alert-2", "title": "ДЕМО: изменение маршрута Д-7", "description": "Пример информационного сообщения о временном изменении маршрута.", "severity": "INFO", "lineIds": ["demo-b7"] }
+  ]
+}

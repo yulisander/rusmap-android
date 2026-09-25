@@ -35,6 +35,7 @@ dependencies {
     testImplementation(libs.kotlinx.coroutines.test)
     testImplementation(libs.turbine)
     testImplementation(libs.okhttp.mockwebserver)
+    testImplementation(testFixtures(project(":core:domain")))
 }
 
 tasks.withType<Test>().configureEach {
