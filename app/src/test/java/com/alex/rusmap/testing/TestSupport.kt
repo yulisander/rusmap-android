@@ -1,0 +1,149 @@
+package com.alex.rusmap.testing
+
+import com.alex.rusmap.core.data.demo.DemoIndoorProvider
+import com.alex.rusmap.core.data.demo.DemoPanoramaProvider
+import com.alex.rusmap.core.data.demo.DemoTrafficProvider
+import com.alex.rusmap.core.data.demo.DemoTransitProvider
+import com.alex.rusmap.core.data.demo.ProviderRequired
+import com.alex.rusmap.core.data.style.StyleFacts
+import com.alex.rusmap.core.data.style.StyleLoad
+import com.alex.rusmap.core.data.style.StyleSource
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.model.LabelLanguage
+import com.alex.rusmap.core.domain.model.LocationFix
+import com.alex.rusmap.core.domain.model.ProviderEndpoints
+import com.alex.rusmap.core.domain.provider.Geocoder
+import com.alex.rusmap.core.domain.provider.PoiProvider
+import com.alex.rusmap.core.domain.provider.RouteProvider
+import com.alex.rusmap.core.domain.repository.UserDataRepository
+import com.alex.rusmap.core.domain.route.VoiceAvailability
+import com.alex.rusmap.core.domain.route.VoiceGuide
+import com.alex.rusmap.core.domain.testing.FakeGeocoder
+import com.alex.rusmap.core.domain.testing.FakePoiProvider
+import com.alex.rusmap.core.domain.testing.FakeRouteProvider
+import com.alex.rusmap.core.domain.transfer.ImportMode
+import com.alex.rusmap.core.domain.transfer.ImportSummary
+import com.alex.rusmap.core.domain.transfer.UserDataBundle
+import com.alex.rusmap.data.cache.CacheControl
+import com.alex.rusmap.data.location.LocationSource
+import com.alex.rusmap.data.providers.ProviderSource
+import com.alex.rusmap.data.providers.Providers
+import com.alex.rusmap.platform.TextDocumentStore
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.test.StandardTestDispatcher
+import kotlinx.coroutines.test.TestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.rules.TestWatcher
+import org.junit.runner.Description
+import java.io.IOException
+
+/** Routes Dispatchers.Main (viewModelScope) to a test dispatcher sharing the runTest scheduler. */
+class MainDispatcherRule(val dispatcher: TestDispatcher = StandardTestDispatcher()) : TestWatcher() {
+    override fun starting(description: Description) = Dispatchers.setMain(dispatcher)
+    override fun finished(description: Description) = Dispatchers.resetMain()
+}
+
+fun testProviders(
+    geocoder: Geocoder = FakeGeocoder(),
+    poi: PoiProvider = FakePoiProvider(),
+    routes: RouteProvider = FakeRouteProvider(),
+    demo: Boolean = false,
+    clockMillis: Long = 1_758_790_800_000L,
+) = Providers(
+    geocoder = geocoder,
+    poi = poi,
+    routes = routes,
+    transit = if (demo) DemoTransitProvider { clockMillis } else ProviderRequired.transit,
+    traffic = if (demo) DemoTrafficProvider() else ProviderRequired.traffic,
+    panorama = if (demo) DemoPanoramaProvider() else ProviderRequired.panorama,
+    indoor = if (demo) DemoIndoorProvider() else ProviderRequired.indoor,
+    styleBaseUrl = ProviderEndpoints.DEFAULT.styleBaseUrl,
+    demoMode = demo,
+)
+
+class FakeProviderSource(initial: Providers = testProviders()) : ProviderSource {
+    override val providers = MutableStateFlow(initial)
+}
+
+class FakeLocationSource(
+    var permission: Boolean = false,
+    var enabled: Boolean = true,
+) : LocationSource {
+    val fixes = MutableSharedFlow<LocationFix>(replay = 1)
+    override fun hasPermission() = permission
+    override fun isLocationEnabled() = enabled
+    override fun updates(intervalMillis: Long): Flow<LocationFix> = fixes
+}
+
+val TEST_STYLE_FACTS = StyleFacts(hasExtrusionLayer = false, openMapTilesSourceId = "openmaptiles", firstSymbolLayerId = "labels")
+
+class FakeStyleSource(var fail: AppError? = null) : StyleSource {
+    val requests = mutableListOf<Pair<String, LabelLanguage>>()
+    override suspend fun load(url: String, language: LabelLanguage): StyleLoad {
+        requests += url to language
+        val error = fail
+        return if (error != null) StyleLoad.Unavailable(url, error) else StyleLoad.Remote(url, """{"version":8}""", TEST_STYLE_FACTS, DataOrigin.LIVE)
+    }
+}
+
+class FakeVoiceGuide(ready: Boolean = true) : VoiceGuide {
+    private val state = MutableStateFlow(if (ready) VoiceAvailability.READY else VoiceAvailability.NO_RUSSIAN_VOICE)
+    override val availability: StateFlow<VoiceAvailability> = state
+    val spoken = mutableListOf<String>()
+    var prepared = 0
+    override fun prepare() {
+        prepared++
+    }
+    override fun speak(text: String) {
+        spoken += text
+    }
+    override fun stop() = Unit
+    override fun release() = Unit
+}
+
+class FakeCacheControl : CacheControl {
+    var apiBytes = 1024L
+    var mapCleared = 0
+    var limit: Int? = null
+    override suspend fun apiCacheBytes() = apiBytes
+    override suspend fun clearApiCache() {
+        apiBytes = 0
+    }
+    override suspend fun clearMapCache(): Boolean {
+        mapCleared++
+        return true
+    }
+    override suspend fun setMapCacheLimitMb(megabytes: Int): Boolean {
+        limit = megabytes
+        return true
+    }
+}
+
+class FakeDocumentStore : TextDocumentStore {
+    val files = mutableMapOf<String, String>()
+    var failWrites = false
+    override suspend fun write(uri: String, text: String) {
+        if (failWrites) throw IOException("denied")
+        files[uri] = text
+    }
+    override suspend fun read(uri: String, maxBytes: Long): String = files[uri] ?: throw IOException("missing")
+}
+
+class FakeUserDataRepository(var bundle: UserDataBundle = UserDataBundle.EMPTY) : UserDataRepository {
+    val imports = mutableListOf<Pair<UserDataBundle, ImportMode>>()
+    var cleared = 0
+    override suspend fun exportBundle() = bundle
+    override suspend fun importBundle(bundle: UserDataBundle, mode: ImportMode): ImportSummary {
+        imports += bundle to mode
+        return ImportSummary(bundle.groups.size, bundle.favorites.size, 0, bundle.shortcuts.size, bundle.searchHistory.size, bundle.routeHistory.size)
+    }
+    override suspend fun clearAll() {
+        cleared++
+    }
+}

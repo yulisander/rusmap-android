@@ -1,0 +1,256 @@
+package com.alex.rusmap.ui
+
+import app.cash.turbine.test
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.model.Address
+import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.CameraPosition
+import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.LocationFix
+import com.alex.rusmap.core.domain.model.MapStyleChoice
+import com.alex.rusmap.core.domain.model.PlaceNames
+import com.alex.rusmap.core.domain.model.PoiCategory
+import com.alex.rusmap.core.domain.model.ShortcutKind
+import com.alex.rusmap.core.domain.testing.FakeFavoritesRepository
+import com.alex.rusmap.core.domain.testing.FakeGeocoder
+import com.alex.rusmap.core.domain.testing.FakePoiProvider
+import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
+import com.alex.rusmap.core.domain.testing.FakeShortcutsRepository
+import com.alex.rusmap.core.domain.testing.testPlace
+import com.alex.rusmap.testing.FakeLocationSource
+import com.alex.rusmap.testing.FakeProviderSource
+import com.alex.rusmap.testing.FakeStyleSource
+import com.alex.rusmap.testing.MainDispatcherRule
+import com.alex.rusmap.testing.testProviders
+import com.alex.rusmap.ui.map.CameraAction
+import com.alex.rusmap.ui.map.FollowMode
+import com.alex.rusmap.ui.map.MapEvent
+import com.alex.rusmap.ui.map.MapMessage
+import com.alex.rusmap.ui.map.MapViewModel
+import com.alex.rusmap.ui.map.ReverseState
+import com.alex.rusmap.ui.map.StyleState
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class MapViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    private val settings = FakeSettingsRepository()
+    private val favorites = FakeFavoritesRepository()
+    private val shortcuts = FakeShortcutsRepository()
+    private val geocoder = FakeGeocoder()
+    private val poi = FakePoiProvider()
+    private val providers = FakeProviderSource(testProviders(geocoder = geocoder, poi = poi))
+    private val style = FakeStyleSource()
+    private val location = FakeLocationSource()
+    private val online = MutableStateFlow(true)
+
+    private fun TestScope.createVm(): MapViewModel {
+        val vm = MapViewModel(settings, favorites, shortcuts, providers, style, location, online) { 1_700_000_000_000L }
+        vm.setDarkTheme(false)
+        advanceUntilIdle()
+        return vm
+    }
+
+    private val seoulArea = BoundingBox(37.55, 126.96, 37.58, 127.00)
+
+    @Test
+    fun `restores last camera and loads the localised style`() = runTest(main.dispatcher) {
+        settings.camera = CameraPosition(GeoPoint(35.18, 129.07), 13.0)
+        val vm = createVm()
+        assertEquals(GeoPoint(35.18, 129.07), vm.state.value.initialCamera?.target)
+        assertIs<StyleState.Ready>(vm.state.value.style)
+        assertEquals("https://tiles.openfreemap.org/styles/liberty", style.requests.last().first)
+
+        vm.setDarkTheme(true)
+        advanceUntilIdle()
+        assertEquals("https://tiles.openfreemap.org/styles/dark", style.requests.last().first)
+        vm.setMapStyle(MapStyleChoice.POSITRON)
+        advanceUntilIdle()
+        assertEquals("https://tiles.openfreemap.org/styles/positron", style.requests.last().first)
+    }
+
+    @Test
+    fun `falls back to the offline grid and retries when back online`() = runTest(main.dispatcher) {
+        style.fail = AppError.Network
+        online.value = false
+        val vm = createVm()
+        val fallback = assertIs<StyleState.Fallback>(vm.state.value.style)
+        assertEquals(AppError.Network, fallback.error)
+        assertTrue(fallback.json.contains("rusmap-graticule"))
+        style.fail = null
+        online.value = true
+        advanceUntilIdle()
+        assertIs<StyleState.Ready>(vm.state.value.style)
+    }
+
+    @Test
+    fun `long press drops a pin and reverse geocodes it`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        val point = GeoPoint(37.5663, 126.9779)
+        geocoder.reverseResult = Outcome.Success(
+            testPlace("osm:N1", "서울시청", 37.5664, 126.9780).copy(
+                names = PlaceNames(local = "서울시청", russian = "Мэрия Сеула"),
+                address = Address(road = "세종대로", houseNumber = "110"),
+            ),
+        )
+        vm.onMapLongPress(point)
+        assertEquals(ReverseState.Loading, vm.state.value.sheet?.reverse)
+        advanceUntilIdle()
+        val sheet = assertNotNull(vm.state.value.sheet)
+        assertEquals(ReverseState.Idle, sheet.reverse)
+        assertEquals("Мэрия Сеула", sheet.place.names.primary)
+        assertEquals(point, sheet.place.location, "the pin stays where the user pressed")
+        assertEquals(listOf(point), geocoder.reverseCalls)
+    }
+
+    @Test
+    fun `reverse geocoding failures and empty answers are explicit`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        geocoder.reverseResult = Outcome.Failure(AppError.RateLimited(3))
+        vm.onMapLongPress(GeoPoint(37.0, 127.0))
+        advanceUntilIdle()
+        assertEquals(ReverseState.Failed(AppError.RateLimited(3)), vm.state.value.sheet?.reverse)
+        geocoder.reverseResult = Outcome.Success(null)
+        vm.retryReverse()
+        advanceUntilIdle()
+        assertEquals(ReverseState.NotFound, vm.state.value.sheet?.reverse)
+    }
+
+    @Test
+    fun `category search shows results and fits the camera`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.565, 126.98), 15.0), seoulArea, 2.0)
+        poi.result = Outcome.Success(listOf(testPlace("a", "Аптека 1", 37.56, 126.97), testPlace("b", "Аптека 2", 37.57, 126.99)))
+        vm.onCategorySelected(PoiCategory.PHARMACY)
+        assertTrue(vm.state.value.results!!.loading)
+        advanceUntilIdle()
+        val results = assertNotNull(vm.state.value.results)
+        assertEquals(PoiCategory.PHARMACY, results.category)
+        assertEquals(2, results.places.size)
+        assertIs<CameraAction.FitBounds>(vm.state.value.cameraCommand?.action)
+        assertEquals(PoiCategory.PHARMACY, poi.calls.single().first)
+    }
+
+    @Test
+    fun `category search on a huge area asks to zoom in without a request`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.onCameraIdle(CameraPosition(GeoPoint(36.5, 127.5), 6.0), BoundingBox(33.0, 124.0, 39.0, 131.0), 2000.0)
+        vm.onCategorySelected(PoiCategory.CAFE)
+        advanceUntilIdle()
+        assertNull(vm.state.value.results)
+        assertEquals(MapMessage.ZoomInForNearby, vm.state.value.message)
+        assertTrue(poi.calls.isEmpty())
+    }
+
+    @Test
+    fun `map clicks select results or close the card`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        val places = listOf(testPlace("x", "Кафе", 37.56, 126.97), testPlace("y", "Бар", 37.57, 126.98))
+        vm.showSearchResults("кафе", places, com.alex.rusmap.core.domain.model.DataOrigin.LIVE)
+        vm.onMapClick(GeoPoint(37.57, 126.98), MapViewModel.FEATURE_RESULT + "1")
+        advanceUntilIdle()
+        assertEquals("y", vm.state.value.sheet?.place?.id)
+        vm.onMapClick(GeoPoint(37.0, 127.0), null)
+        assertNull(vm.state.value.sheet)
+    }
+
+    @Test
+    fun `saving a place stores it with group and note`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.selectPlace(testPlace("osm:N5", "Кофейня", 37.5, 127.0))
+        advanceUntilIdle()
+        vm.saveFavorite("Любимая кофейня", "латте", groupId = null)
+        advanceUntilIdle()
+        val saved = favorites.favorites.value.single()
+        assertEquals("Любимая кофейня", saved.title)
+        assertEquals("osm:N5", saved.sourceId)
+        assertEquals(saved, vm.state.value.sheet?.favorite)
+        assertEquals(MapMessage.FavoriteSaved, vm.state.value.message)
+        vm.onMessageShown()
+        vm.setShortcut(ShortcutKind.HOME, "Дом")
+        advanceUntilIdle()
+        assertEquals(ShortcutKind.HOME, shortcuts.shortcuts.value.single().kind)
+        vm.removeFavorite()
+        advanceUntilIdle()
+        assertTrue(favorites.favorites.value.isEmpty())
+    }
+
+    @Test
+    fun `my-location button asks for permission in context`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.eventFlow.test {
+            vm.onMyLocationPressed()
+            assertEquals(MapEvent.RequestLocationPermission, awaitItem())
+        }
+        vm.onLocationPermissionResult(granted = false, permanentlyDenied = true)
+        assertEquals(MapMessage.LocationDenied(permanently = true), vm.state.value.message)
+        assertEquals(FollowMode.NONE, vm.state.value.followMode)
+    }
+
+    @Test
+    fun `follow modes cycle and stop when the user pans`() = runTest(main.dispatcher) {
+        location.permission = true
+        val vm = createVm()
+        vm.onForeground()
+        location.fixes.emit(LocationFix(GeoPoint(37.5, 127.0), 5f, null, null, 0))
+        advanceUntilIdle()
+        vm.onMyLocationPressed()
+        assertEquals(FollowMode.FOLLOW, vm.state.value.followMode)
+        assertEquals(GeoPoint(37.5, 127.0), vm.state.value.myLocation?.point)
+        vm.onMyLocationPressed()
+        assertEquals(FollowMode.FOLLOW_COMPASS, vm.state.value.followMode)
+        vm.onTrackingDismissed()
+        assertEquals(FollowMode.NONE, vm.state.value.followMode)
+        vm.onBackground()
+    }
+
+    @Test
+    fun `disabled location services are reported`() = runTest(main.dispatcher) {
+        location.permission = true
+        location.enabled = false
+        val vm = createVm()
+        vm.onMyLocationPressed()
+        assertEquals(MapMessage.LocationDisabled, vm.state.value.message)
+    }
+
+    @Test
+    fun `camera position is persisted after the map settles`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        val camera = CameraPosition(GeoPoint(37.1, 127.1), 14.0, bearing = 30.0, tilt = 45.0)
+        vm.onCameraIdle(camera, seoulArea, 1.0)
+        advanceTimeBy(MapViewModel.CAMERA_SAVE_DEBOUNCE_MS + 100)
+        assertEquals(camera, settings.camera)
+    }
+
+    @Test
+    fun `measuring collects points from map taps`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.startMeasure()
+        vm.onMapClick(GeoPoint(37.0, 127.0), null)
+        vm.onMapClick(GeoPoint(37.0, 127.01), null)
+        val measure = assertNotNull(vm.state.value.measure)
+        assertEquals(2, measure.points.size)
+        assertTrue(measure.distanceMeters in 880.0..900.0)
+        vm.undoMeasurePoint()
+        assertEquals(1, vm.state.value.measure?.points?.size)
+        vm.stopMeasure()
+        assertNull(vm.state.value.measure)
+        vm.startPickOnMap()
+        vm.onCameraMoved(CameraPosition(GeoPoint(37.2, 127.2), 15.0), 1.0)
+        assertEquals(GeoPoint(37.2, 127.2), vm.finishPickOnMap())
+        assertFalse(vm.state.value.pickingOnMap)
+    }
+}

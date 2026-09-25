@@ -63,6 +63,7 @@ android {
         }
     }
 
+
     lint {
         abortOnError = true
         checkDependencies = true
@@ -76,6 +77,7 @@ kotlin {
     compilerOptions {
         allWarningsAsErrors.set(false)
         optIn.add("androidx.compose.material3.ExperimentalMaterial3Api")
+        optIn.add("kotlinx.coroutines.ExperimentalCoroutinesApi")
     }
 }
 
@@ -137,6 +139,7 @@ dependencies {
     implementation(libs.okhttp)
     implementation(libs.maplibre.android)
 
+    testImplementation(testFixtures(project(":core:domain")))
     testImplementation(libs.junit)
     testImplementation(libs.kotlin.test.junit)
     testImplementation(libs.kotlinx.coroutines.test)

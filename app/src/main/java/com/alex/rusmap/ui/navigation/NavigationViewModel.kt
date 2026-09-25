@@ -72,6 +72,7 @@ class NavigationViewModel(
 
     private var tracker: RouteProgressTracker? = null
     private var simulationJob: Job? = null
+    private var rerouteJob: Job? = null
     private var rerouteDecider = RerouteDecider()
     private var distanceAlong = 0.0
     private var announcedStep = -1
@@ -86,6 +87,7 @@ class NavigationViewModel(
 
     fun start(route: Route, destination: Waypoint) {
         stopSimulation()
+        rerouteJob?.cancel()
         tracker = RouteProgressTracker(route)
         rerouteDecider = RerouteDecider()
         distanceAlong = 0.0
@@ -140,6 +142,7 @@ class NavigationViewModel(
 
     fun stop() {
         stopSimulation()
+        rerouteJob?.cancel()
         voiceGuide.stop()
         tracker = null
         _state.value = NavUiState(voiceEnabled = _state.value.voiceEnabled, voiceAvailability = _state.value.voiceAvailability)
@@ -165,8 +168,9 @@ class NavigationViewModel(
         }
     }
 
-    private suspend fun onFix(rawFix: SimulatedFix) {
+    private fun onFix(rawFix: SimulatedFix) {
         val activeTracker = tracker ?: return
+        if (_state.value.rerouting) return
         distanceAlong = rawFix.distanceAlongMeters
         val fix = if (_state.value.deviating) {
             rawFix.copy(position = GeoMath.destination(rawFix.position, rawFix.bearing + 90.0, DEVIATION_METERS))
@@ -177,7 +181,9 @@ class NavigationViewModel(
         _state.update { it.copy(position = fix, progress = progress) }
         announce(progress)
         if (rerouteDecider.onProgress(progress.offRoute, clock.nowMillis())) {
-            reroute(fix.position)
+            // Runs outside the simulation coroutine, which reroute() cancels before requesting a new route.
+            _state.update { it.copy(rerouting = true) }
+            rerouteJob = viewModelScope.launch { reroute(fix.position) }
             return
         }
         if (progress.arrived) {
@@ -189,10 +195,13 @@ class NavigationViewModel(
 
     private suspend fun reroute(from: GeoPoint) {
         val s = _state.value
-        val destination = s.destination ?: return
-        val route = s.route ?: return
         stopSimulation()
-        _state.update { it.copy(rerouting = true) }
+        val destination = s.destination
+        val route = s.route
+        if (destination == null || route == null) {
+            _state.update { it.copy(rerouting = false) }
+            return
+        }
         val request = RouteRequest(
             origin = Waypoint(from, CURRENT_POSITION_LABEL),
             destination = destination,

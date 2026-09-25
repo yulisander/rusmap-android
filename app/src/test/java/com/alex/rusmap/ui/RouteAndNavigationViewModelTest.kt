@@ -1,0 +1,215 @@
+package com.alex.rusmap.ui
+
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.geo.GeoMath
+import com.alex.rusmap.core.domain.model.Avoidance
+import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.LocationFix
+import com.alex.rusmap.core.domain.model.RouteHistoryEntry
+import com.alex.rusmap.core.domain.model.TravelMode
+import com.alex.rusmap.core.domain.model.Waypoint
+import com.alex.rusmap.core.domain.testing.FakeHistoryRepository
+import com.alex.rusmap.core.domain.testing.FakeRouteProvider
+import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
+import com.alex.rusmap.core.domain.testing.testLRoute
+import com.alex.rusmap.testing.FakeProviderSource
+import com.alex.rusmap.testing.FakeVoiceGuide
+import com.alex.rusmap.testing.MainDispatcherRule
+import com.alex.rusmap.testing.testProviders
+import com.alex.rusmap.ui.navigation.NavMessage
+import com.alex.rusmap.ui.navigation.NavigationViewModel
+import com.alex.rusmap.ui.route.RouteMessage
+import com.alex.rusmap.ui.route.RouteResult
+import com.alex.rusmap.ui.route.RouteViewModel
+import kotlinx.coroutines.test.TestScope
+import kotlinx.coroutines.test.advanceTimeBy
+import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runTest
+import org.junit.Rule
+import org.junit.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class RouteViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    private val routes = FakeRouteProvider(result = Outcome.Success(listOf(testLRoute("slow", 900.0), testLRoute("fast", 300.0))))
+    private val history = FakeHistoryRepository()
+    private val settings = FakeSettingsRepository()
+    private val a = Waypoint(GeoPoint(37.55, 126.97), "Вокзал")
+    private val b = Waypoint(GeoPoint(37.57, 126.99), "Мэрия")
+
+    private fun TestScope.createVm(demo: Boolean = false, providers: FakeProviderSource = FakeProviderSource(testProviders(routes = routes, demo = demo))) =
+        RouteViewModel(providers, history, settings) { 1_758_790_800_000L }.also { advanceUntilIdle() }
+
+    @Test
+    fun `choosing both points computes alternatives and saves history`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.setOrigin(a)
+        advanceUntilIdle()
+        assertEquals(RouteResult.Idle, vm.state.value.result)
+        vm.setDestination(b)
+        advanceUntilIdle()
+        val result = assertIs<RouteResult.Routes>(vm.state.value.result)
+        assertEquals(listOf("fast", "slow"), result.routes.map { it.id })
+        assertEquals("fast", vm.state.value.selectedRoute?.id)
+        assertEquals(listOf("slow"), vm.state.value.alternativeRoutes.map { it.id })
+        val saved = history.routes.value.single()
+        assertEquals("Мэрия", saved.destination.label)
+        assertTrue(saved.geometryPolyline6!!.isNotEmpty())
+        vm.selectRoute(1)
+        assertEquals("slow", vm.state.value.selectedRoute?.id)
+    }
+
+    @Test
+    fun `unsupported avoidances cannot be toggled`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.setMode(TravelMode.WALK)
+        vm.toggleAvoid(Avoidance.TOLLS)
+        assertTrue(vm.state.value.avoid.isEmpty(), "walking has no supported avoidances in the fake")
+        vm.setMode(TravelMode.CAR)
+        vm.toggleAvoid(Avoidance.TOLLS)
+        assertEquals(setOf(Avoidance.TOLLS), vm.state.value.avoid)
+        vm.toggleAvoid(Avoidance.FERRIES)
+        assertEquals(setOf(Avoidance.TOLLS), vm.state.value.avoid)
+    }
+
+    @Test
+    fun `transit needs a provider unless demo mode is on`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.setOrigin(a)
+        vm.setDestination(Waypoint(GeoMath.destination(a.point, 30.0, 5000.0), "Далеко"))
+        vm.setMode(TravelMode.TRANSIT)
+        advanceUntilIdle()
+        assertIs<AppError.ProviderRequired>((vm.state.value.result as RouteResult.Error).error)
+
+        val demoVm = createVm(demo = true)
+        demoVm.setOrigin(a)
+        demoVm.setDestination(Waypoint(GeoMath.destination(a.point, 30.0, 5000.0), "Далеко"))
+        demoVm.setMode(TravelMode.TRANSIT)
+        advanceUntilIdle()
+        val transit = assertIs<RouteResult.Transit>(demoVm.state.value.result)
+        assertEquals(DataOrigin.DEMO, transit.origin)
+        assertTrue(transit.itineraries.all { it.origin == DataOrigin.DEMO })
+    }
+
+    @Test
+    fun `history routes are shown offline when recalculation fails`() = runTest(main.dispatcher) {
+        routes.result = Outcome.Failure(AppError.Network)
+        val vm = createVm()
+        val entry = RouteHistoryEntry(7, a, b, emptyList(), TravelMode.BIKE, 1500.0, 400.0, null, 1L)
+        vm.openFromHistory(entry)
+        advanceUntilIdle()
+        val saved = assertIs<RouteResult.SavedOffline>(vm.state.value.result)
+        assertEquals(AppError.Network, saved.error)
+        assertEquals(TravelMode.BIKE, vm.state.value.mode)
+    }
+
+    @Test
+    fun `my location as origin requires a known fix`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.setOriginToMyLocation(null, "Моё местоположение")
+        assertEquals(RouteMessage.MyLocationUnknown, vm.state.value.message)
+        vm.setOriginToMyLocation(LocationFix(GeoPoint(37.5, 127.0), 10f, null, null, 0), "Моё местоположение")
+        assertEquals("Моё местоположение", vm.state.value.origin?.label)
+    }
+
+    @Test
+    fun `demo traffic is shown along the selected route only when enabled`() = runTest(main.dispatcher) {
+        val vm = createVm(demo = true)
+        vm.setOrigin(a)
+        vm.setDestination(b)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.traffic.isEmpty())
+        vm.setTrafficEnabled(true)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.traffic.isNotEmpty())
+        assertTrue(vm.state.value.traffic.all { it.origin == DataOrigin.DEMO })
+    }
+}
+
+class NavigationViewModelTest {
+    @get:Rule val main = MainDispatcherRule()
+
+    private val voice = FakeVoiceGuide()
+    private val reroutes = FakeRouteProvider(result = Outcome.Success(listOf(testLRoute("rerouted", 200.0))))
+    private val destination = Waypoint(GeoPoint(37.57, 126.98), "Цель")
+
+    private fun TestScope.createVm() = NavigationViewModel(
+        FakeProviderSource(testProviders(routes = reroutes)), voice, FakeSettingsRepository(), clock = { testScheduler.currentTime },
+    ).also { advanceUntilIdle() }
+
+    @Test
+    fun `simulation advances, announces manoeuvres and arrives`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        val route = testLRoute()
+        vm.start(route, destination)
+        advanceTimeBy(1_000)
+        assertTrue(vm.state.value.active && vm.state.value.playing)
+        assertTrue(voice.spoken.first().startsWith(NavigationViewModel.START_SPEECH))
+        vm.setSpeed(8)
+        advanceUntilIdle()
+        assertTrue(vm.state.value.arrived)
+        assertFalse(vm.state.value.playing)
+        assertTrue(voice.spoken.any { it.startsWith("Через") && it.contains("поверните налево") })
+        assertEquals(NavigationViewModel.ARRIVED_SPEECH, voice.spoken.last())
+    }
+
+    @Test
+    fun `pause keeps position and resume continues`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.start(testLRoute(), destination)
+        advanceTimeBy(5_500)
+        vm.pause()
+        val paused = vm.state.value.progress!!.distanceTravelledMeters
+        advanceTimeBy(10_000)
+        assertEquals(paused, vm.state.value.progress!!.distanceTravelledMeters)
+        vm.resume()
+        advanceTimeBy(3_000)
+        assertTrue(vm.state.value.progress!!.distanceTravelledMeters > paused)
+        vm.stop()
+        assertFalse(vm.state.value.active)
+    }
+
+    @Test
+    fun `deviation triggers the reroute hook`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        vm.start(testLRoute(), destination)
+        advanceTimeBy(3_000)
+        vm.simulateDeviation()
+        advanceTimeBy(6_000)
+        assertEquals(1, vm.state.value.rerouteCount)
+        assertEquals("rerouted", vm.state.value.route?.id)
+        assertEquals(destination, reroutes.requests.single().destination)
+        assertEquals(NavMessage.Rerouted, vm.state.value.message)
+        assertTrue(voice.spoken.contains(NavigationViewModel.REROUTED_SPEECH))
+        vm.stop()
+    }
+
+    @Test
+    fun `failed reroute is reported and the preview continues`() = runTest(main.dispatcher) {
+        reroutes.result = Outcome.Failure(AppError.RateLimited(5))
+        val vm = createVm()
+        vm.start(testLRoute(), destination)
+        advanceTimeBy(2_000)
+        vm.simulateDeviation()
+        advanceTimeBy(6_000)
+        assertEquals(NavMessage.RerouteFailed(AppError.RateLimited(5)), vm.state.value.message)
+        assertFalse(vm.state.value.deviating)
+        assertTrue(vm.state.value.playing)
+        vm.stop()
+    }
+
+    @Test
+    fun `spoken distances use russian plural forms`() {
+        assertEquals("300 метров", NavigationViewModel.spokenDistance(310.0))
+        assertEquals("50 метров", NavigationViewModel.spokenDistance(40.0))
+        assertEquals("1 километр", NavigationViewModel.spokenDistance(1020.0))
+        assertEquals("2 километра", NavigationViewModel.spokenDistance(2000.0))
+        assertEquals("1,5 километра", NavigationViewModel.spokenDistance(1540.0))
+    }
+}

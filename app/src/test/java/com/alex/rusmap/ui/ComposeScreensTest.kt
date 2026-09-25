@@ -1,0 +1,276 @@
+package com.alex.rusmap.ui
+
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertIsEnabled
+import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.model.AppSettings
+import com.alex.rusmap.core.domain.model.Avoidance
+import com.alex.rusmap.core.domain.model.FeatureAvailability
+import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.PlaceNames
+import com.alex.rusmap.core.domain.model.RouteCapabilities
+import com.alex.rusmap.core.domain.model.TravelMode
+import com.alex.rusmap.core.domain.model.UnitSystem
+import com.alex.rusmap.core.domain.model.Waypoint
+import com.alex.rusmap.core.domain.route.RouteProgressTracker
+import com.alex.rusmap.core.domain.testing.testLRoute
+import com.alex.rusmap.core.domain.testing.testPlace
+import com.alex.rusmap.ui.map.PlaceSheet
+import com.alex.rusmap.ui.navigation.NavUiState
+import com.alex.rusmap.ui.navigation.NavigationActions
+import com.alex.rusmap.ui.navigation.NavigationOverlay
+import com.alex.rusmap.ui.onboarding.OnboardingScreen
+import com.alex.rusmap.ui.place.PlaceActions
+import com.alex.rusmap.ui.place.PlaceCard
+import com.alex.rusmap.ui.route.RoutePlannerActions
+import com.alex.rusmap.ui.route.RoutePlannerCard
+import com.alex.rusmap.ui.route.RouteResult
+import com.alex.rusmap.ui.route.RouteResultActions
+import com.alex.rusmap.ui.route.RouteResultPanel
+import com.alex.rusmap.ui.route.RouteUiState
+import com.alex.rusmap.ui.search.PickTarget
+import com.alex.rusmap.ui.search.SearchActions
+import com.alex.rusmap.ui.search.SearchOverlay
+import com.alex.rusmap.ui.search.SearchPurpose
+import com.alex.rusmap.ui.search.SearchUiState
+import com.alex.rusmap.ui.theme.RusMapTheme
+import com.alex.rusmap.ui.transit.StopWithArrivals
+import com.alex.rusmap.ui.transit.TransitScreen
+import com.alex.rusmap.ui.transit.TransitUiState
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import kotlin.test.assertEquals
+import kotlin.test.assertTrue
+
+/** Key Russian screens rendered on the JVM (Robolectric); the native map itself is not part of these tests. */
+@RunWith(AndroidJUnit4::class)
+class ComposeScreensTest {
+    @get:Rule val compose = createComposeRule()
+
+    @Test
+    fun onboardingIsRussianAndFinishes() {
+        var finished = false
+        compose.setContent { RusMapTheme(darkTheme = false) { OnboardingScreen { finished = true } } }
+        compose.onNodeWithText("Добро пожаловать в RusMap").assertIsDisplayed()
+        compose.onNodeWithText("Далее").performClick()
+        compose.onNodeWithText("Ваши данные остаются у вас").assertIsDisplayed()
+        compose.onNodeWithText("Далее").performClick()
+        compose.onNodeWithText("Честно о возможностях").assertIsDisplayed()
+        compose.onNodeWithText("Начать").performClick()
+        assertTrue(finished)
+    }
+
+    @Test
+    fun transitWithoutProviderSaysProviderRequired() {
+        var enabled = false
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                TransitScreen(TransitUiState(FeatureAvailability.ProviderRequired), UnitSystem.METRIC, 0L, onRefresh = {}, onEnableDemo = { enabled = true })
+            }
+        }
+        compose.onNodeWithText("Требуется поставщик данных").assertIsDisplayed()
+        compose.onAllNodesWithText("ДЕМО", substring = true).fetchSemanticsNodes().let { assertTrue(it.isEmpty(), "no demo data without demo mode") }
+        compose.onNodeWithText("Включить демо-режим").performClick()
+        compose.onNodeWithText("Включить демо-режим?").assertIsDisplayed()
+        compose.onAllNodesWithText("Включить демо-режим")[1].performClick()
+        assertTrue(enabled)
+    }
+
+    @Test
+    fun transitDemoDataIsLabelled() {
+        val stop = com.alex.rusmap.core.domain.model.TransitStop(
+            "demo-stop-central", "Демо-станция «Центральная»", GeoPoint(37.5, 127.0), listOf("demo-d1"),
+            com.alex.rusmap.core.domain.model.DataOrigin.DEMO,
+        )
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                TransitScreen(
+                    TransitUiState(FeatureAvailability.DemoOnly, stops = listOf(StopWithArrivals(stop, 250.0, emptyList()))),
+                    UnitSystem.METRIC, 0L, onRefresh = {}, onEnableDemo = {},
+                )
+            }
+        }
+        compose.onNodeWithText("ДЕМО-РЕЖИМ · вымышленные данные, не для поездок").assertIsDisplayed()
+        compose.onNodeWithText("Демо-станция «Центральная»").assertIsDisplayed()
+        assertTrue(compose.onAllNodesWithText("ДЕМО").fetchSemanticsNodes().isNotEmpty())
+    }
+
+    @Test
+    fun unsupportedRouteOptionsAreVisiblyDisabled() {
+        val caps = RouteCapabilities(TravelMode.CAR, true, true, 3, emptySet(), limitationNote = "без пробок")
+        val state = RouteUiState(
+            origin = Waypoint(GeoPoint(37.55, 126.97), "Вокзал"),
+            destination = Waypoint(GeoPoint(37.57, 126.99), "Мэрия"),
+            capabilities = caps,
+        )
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                RoutePlannerCard(state, object : RoutePlannerActions {
+                    override fun pick(target: PickTarget, viaIndex: Int?) = Unit
+                    override fun removeVia(index: Int) = Unit
+                    override fun swap() = Unit
+                    override fun clear() = Unit
+                    override fun setMode(mode: TravelMode) = Unit
+                    override fun toggleAvoid(avoidance: Avoidance) = Unit
+                })
+            }
+        }
+        compose.onNodeWithText("Без платных дорог").assertIsNotEnabled()
+        compose.onNodeWithText("Без паромов").assertIsNotEnabled()
+        compose.onNodeWithText("Недоступно у текущего поставщика маршрутов").assertIsDisplayed()
+        compose.onNodeWithText("Вокзал").assertIsDisplayed()
+        compose.onNodeWithText("Пешком").assertIsDisplayed()
+        compose.onNodeWithText("Транспорт").assertIsDisplayed()
+    }
+
+    @Test
+    fun transitRouteWithoutProviderOffersDemoInsteadOfFakeData() {
+        var demo = false
+        val state = RouteUiState(mode = TravelMode.TRANSIT, result = RouteResult.Error(AppError.ProviderRequired("transit")))
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                RouteResultPanel(state, UnitSystem.METRIC, object : RouteResultActions {
+                    override fun select(index: Int) = Unit
+                    override fun startPreview(route: com.alex.rusmap.core.domain.model.Route) = Unit
+                    override fun share() = Unit
+                    override fun retry() = Unit
+                    override fun enableDemo() {
+                        demo = true
+                    }
+                })
+            }
+        }
+        compose.onNodeWithText("Требуется поставщик данных").assertIsDisplayed()
+        compose.onNodeWithText("Включить демо-режим").performClick()
+        assertTrue(demo)
+    }
+
+    @Test
+    fun routeAlternativesShowRussianSummaries() {
+        val routes = listOf(testLRoute("fast", 300.0), testLRoute("slow", 900.0))
+        val state = RouteUiState(result = RouteResult.Routes(routes, 0, com.alex.rusmap.core.domain.model.DataOrigin.LIVE))
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                RouteResultPanel(state, UnitSystem.METRIC, object : RouteResultActions {
+                    override fun select(index: Int) = Unit
+                    override fun startPreview(route: com.alex.rusmap.core.domain.model.Route) = Unit
+                    override fun share() = Unit
+                    override fun retry() = Unit
+                    override fun enableDemo() = Unit
+                })
+            }
+        }
+        compose.onNodeWithText("Варианты маршрута").assertIsDisplayed()
+        compose.onNodeWithText("5 мин").assertIsDisplayed()
+        compose.onNodeWithText("15 мин").assertIsDisplayed()
+        compose.onNodeWithText("Быстрее").assertIsDisplayed()
+        compose.onNodeWithText("Предпросмотр").assertIsDisplayed()
+        compose.onNodeWithText("Показать шаги").performScrollTo().performClick()
+        compose.onNodeWithText("Поверните налево").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun placeCardShowsKoreanOriginalAndActions() {
+        val place = testPlace("osm:N1", "서울역", 37.5547, 126.9707, typeLabel = "Железнодорожная станция")
+            .copy(names = PlaceNames(local = "서울역", russian = "Сеульский вокзал", english = "Seoul Station"))
+        var routed = false
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                PlaceCard(PlaceSheet(place, isDroppedPin = false), AppSettings(), 1234.0, true, object : PlaceActions {
+                    override fun close() = Unit
+                    override fun routeTo(place: com.alex.rusmap.core.domain.model.Place) {
+                        routed = true
+                    }
+                    override fun routeFrom(place: com.alex.rusmap.core.domain.model.Place) = Unit
+                    override fun save() = Unit
+                    override fun removeFavorite() = Unit
+                    override fun share(place: com.alex.rusmap.core.domain.model.Place) = Unit
+                    override fun copyCoordinates(text: String) = Unit
+                    override fun openWeb(url: String) = Unit
+                    override fun dial(phone: String) = Unit
+                    override fun email(address: String) = Unit
+                    override fun setShortcut(kind: com.alex.rusmap.core.domain.model.ShortcutKind) = Unit
+                    override fun retryReverse() = Unit
+                    override fun openPanorama(place: com.alex.rusmap.core.domain.model.Place) = Unit
+                })
+            }
+        }
+        compose.onNodeWithText("Сеульский вокзал").assertIsDisplayed()
+        compose.onNodeWithText("서울역 · Seoul Station").assertIsDisplayed()
+        compose.onNodeWithText("Расстояние: 1,2 км от вас").assertIsDisplayed()
+        compose.onNodeWithText("Отсюда").assertIsDisplayed()
+        compose.onNodeWithText("Сохранить").assertIsDisplayed()
+        compose.onNodeWithText("Сюда").performClick()
+        assertTrue(routed)
+        compose.onNodeWithText("Подробнее").performClick()
+        compose.onNodeWithText("Сообщить об ошибке на карте").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun searchExplainsSubmitOnlyPolicy() {
+        var submitted = 0
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                SearchOverlay(
+                    purpose = SearchPurpose.PickPoint(PickTarget.DESTINATION),
+                    state = SearchUiState(query = ""),
+                    reference = GeoPoint(37.5, 127.0),
+                    units = UnitSystem.METRIC,
+                    onQueryChange = {},
+                    onDeleteHistory = {},
+                    onClearHistory = {},
+                    actions = object : SearchActions {
+                        override fun close() = Unit
+                        override fun submit() {
+                            submitted++
+                        }
+                        override fun placeChosen(place: com.alex.rusmap.core.domain.model.Place) = Unit
+                        override fun showAllOnMap(places: List<com.alex.rusmap.core.domain.model.Place>, query: String) = Unit
+                        override fun suggestionChosen(suggestion: com.alex.rusmap.core.domain.search.LocalSuggestion) = Unit
+                        override fun pickMyLocation() = Unit
+                        override fun pickOnMap() = Unit
+                    },
+                )
+            }
+        }
+        compose.onNodeWithText("Моё местоположение").assertIsDisplayed()
+        compose.onNodeWithText("Выбрать на карте").assertIsDisplayed()
+        compose.onNodeWithText("Найти").assertIsNotEnabled()
+        compose.onNodeWithText("Подсказки берутся только из вашей истории и избранного", substring = true).assertIsDisplayed()
+        assertEquals(0, submitted)
+    }
+
+    @Test
+    fun navigationPreviewIsClearlyASimulation() {
+        val route = testLRoute()
+        val progress = RouteProgressTracker(route).update(route.geometry[2])
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                NavigationOverlay(
+                    NavUiState(active = true, route = route, progress = progress, playing = true),
+                    UnitSystem.METRIC,
+                    object : NavigationActions {
+                        override fun pause() = Unit
+                        override fun resume() = Unit
+                        override fun setSpeed(multiplier: Int) = Unit
+                        override fun toggleVoice() = Unit
+                        override fun deviate() = Unit
+                        override fun exit() = Unit
+                    },
+                )
+            }
+        }
+        compose.onNodeWithText("СИМУЛЯЦИЯ МАРШРУТА — это предпросмотр, а не навигация по GPS").assertIsDisplayed()
+        compose.onNodeWithText("Поверните налево").assertIsDisplayed()
+        compose.onNodeWithText("Сымитировать отклонение").assertIsEnabled()
+        compose.onNodeWithText("Завершить").assertIsDisplayed()
+    }
+}

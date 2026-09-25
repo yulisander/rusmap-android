@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">RusMap</string>
+    <string name="app_name" translatable="false">RusMap</string>
 
     <!-- Navigation -->
     <string name="nav_map">Карта</string>
@@ -34,11 +34,11 @@
     <string name="map_reset_north">Сбросить поворот карты на север</string>
     <string name="map_layers">Слои и инструменты</string>
     <string name="map_toggle_3d">Переключить 2D/3D</string>
-    <string name="map_mode_2d">2D</string>
-    <string name="map_mode_3d">3D</string>
+    <string name="map_mode_2d" translatable="false">2D</string>
+    <string name="map_mode_3d" translatable="false">3D</string>
     <string name="map_zoom_in">Приблизить</string>
     <string name="map_zoom_out">Отдалить</string>
-    <string name="map_attribution">© OpenStreetMap · OpenMapTiles · OpenFreeMap</string>
+    <string name="map_attribution">© участники OpenStreetMap · OpenMapTiles · OpenFreeMap</string>
     <string name="map_attribution_description">Источники карты и лицензии</string>
     <string name="map_scale_description">Масштабная линейка: %1$s</string>
     <string name="map_center_coordinates">Центр: %1$s</string>
@@ -285,7 +285,7 @@
     <string name="layers_style">Стиль карты</string>
     <string name="style_auto">Авто (по теме приложения)</string>
     <string name="style_liberty">Liberty (с 3D-зданиями)</string>
-    <string name="style_bright">Bright</string>
+    <string name="style_bright" translatable="false">Bright</string>
     <string name="style_positron">Positron (светлая)</string>
     <string name="style_dark">Dark (тёмная)</string>
     <string name="style_fiord">Fiord (тёмно-синяя)</string>
@@ -401,7 +401,7 @@
     <string name="providers_endpoint_osrm_car">OSRM — автомобиль</string>
     <string name="providers_endpoint_osrm_bike">OSRM — велосипед</string>
     <string name="providers_endpoint_osrm_foot">OSRM — пешком</string>
-    <string name="providers_endpoint_overpass">Overpass API</string>
+    <string name="providers_endpoint_overpass">Сервер Overpass API</string>
     <string name="providers_save">Сохранить адреса</string>
     <string name="providers_reset">Вернуть адреса по умолчанию</string>
     <string name="providers_saved">Адреса сохранены</string>
@@ -434,9 +434,9 @@
     <string name="licenses_nominatim">Геокодирование: Nominatim (OpenStreetMap Foundation)</string>
     <string name="licenses_osrm">Маршруты: OSRM на серверах FOSSGIS e.V.</string>
     <string name="licenses_maplibre">MapLibre Native — лицензия BSD 2-Clause</string>
-    <string name="licenses_androidx">AndroidX, Jetpack Compose, Material Components — Apache 2.0</string>
-    <string name="licenses_okhttp">OkHttp, Kotlin, kotlinx — Apache 2.0</string>
-    <string name="licenses_icons">Material Icons — Apache 2.0</string>
+    <string name="licenses_androidx">Библиотеки AndroidX, Jetpack Compose и Material Components — лицензия Apache 2.0</string>
+    <string name="licenses_okhttp">OkHttp, Kotlin и kotlinx — лицензия Apache 2.0</string>
+    <string name="licenses_icons">Значки Material Icons — лицензия Apache 2.0</string>
     <string name="licenses_copyright_link">Авторские права OpenStreetMap</string>
     <string name="licenses_fix_map_link">Нашли ошибку на карте? Исправьте её в OpenStreetMap</string>
 
@@ -455,7 +455,7 @@
     <string name="transfer_invalid_title">Файл не принят</string>
     <string name="transfer_read_failed">Не удалось прочитать файл</string>
     <string name="transfer_working">Обработка…</string>
-    <string name="transfer_file_name">rusmap-%1$s.json</string>
+    <string name="transfer_file_name" translatable="false">rusmap-%1$s.json</string>
 
     <!-- History -->
     <string name="history_title">История</string>
