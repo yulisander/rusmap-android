@@ -31,8 +31,9 @@ object EndpointValidator {
         if (raw.isBlank()) return Result.Valid("")
         val result = validate(raw)
         if (result !is Result.Valid) return result
-        val host = result.normalized.toHttpUrlOrNull()?.host ?: return Result.Invalid("Некорректный адрес")
-        val configuredNominatim = nominatimUrl.trim().toHttpUrlOrNull()?.host
+        // Hosts are compared without a trailing dot and case-insensitively ("nominatim.openstreetmap.org." is the same host).
+        val host = result.normalized.toHttpUrlOrNull()?.host?.trimEnd('.')?.lowercase() ?: return Result.Invalid("Некорректный адрес")
+        val configuredNominatim = nominatimUrl.trim().toHttpUrlOrNull()?.host?.trimEnd('.')?.lowercase()
         // The configured geocoder and every OSMF-run host (nominatim.openstreetmap.org and friends) are off limits.
         if (host == configuredNominatim || host == OSMF_DOMAIN || host.endsWith(".$OSMF_DOMAIN")) {
             return Result.Invalid("Nominatim запрещает автодополнение — укажите другой сервис")

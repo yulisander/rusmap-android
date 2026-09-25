@@ -2,8 +2,10 @@ package com.alex.rusmap.ui.map
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import com.alex.rusmap.core.data.offline.OfflineStyles
 import com.alex.rusmap.core.data.style.MapStyles
 import com.alex.rusmap.core.data.style.OfflineFallbackStyle
+import com.alex.rusmap.core.data.style.StyleFacts
 import com.alex.rusmap.core.data.style.StyleLoad
 import com.alex.rusmap.core.data.style.StyleSource
 import com.alex.rusmap.core.domain.error.AppError
@@ -21,12 +23,15 @@ import com.alex.rusmap.core.domain.model.PlaceNames
 import com.alex.rusmap.core.domain.model.PoiCategory
 import com.alex.rusmap.core.domain.model.Shortcut
 import com.alex.rusmap.core.domain.model.ShortcutKind
+import com.alex.rusmap.core.domain.offline.OfflineMapUse
+import com.alex.rusmap.core.domain.offline.OfflinePackage
 import com.alex.rusmap.core.domain.repository.FavoritesRepository
 import com.alex.rusmap.core.domain.repository.SettingsRepository
 import com.alex.rusmap.core.domain.repository.ShortcutsRepository
 import com.alex.rusmap.core.domain.usecase.NearbySearchUseCase
 import com.alex.rusmap.core.domain.util.WallClock
 import com.alex.rusmap.data.location.LocationSource
+import com.alex.rusmap.data.offline.OfflineMapSource
 import com.alex.rusmap.data.providers.ProviderSource
 import com.alex.rusmap.ui.common.toPlace
 import kotlinx.coroutines.FlowPreview
@@ -66,6 +71,7 @@ class MapViewModel(
     private val styleSource: StyleSource,
     private val locationSource: LocationSource,
     connectivity: Flow<Boolean>,
+    private val offlineMaps: OfflineMapSource,
     private val wallClock: WallClock,
 ) : ViewModel() {
 
@@ -90,7 +96,11 @@ class MapViewModel(
         val baseUrl: String,
         val dark: Boolean,
         val retry: Int,
+        val offline: OfflineUsage?,
     )
+
+    /** An imported package that currently replaces the online basemap, with its file path. */
+    private data class OfflineUsage(val pkg: OfflinePackage, val path: String)
 
     init {
         viewModelScope.launch {
@@ -105,13 +115,18 @@ class MapViewModel(
             }
         }
         viewModelScope.launch {
+            // A package is used always, or only while offline, depending on the user's choice.
+            val offlineUsage = combine(offlineMaps.state, _state.map { it.online }.distinctUntilChanged()) { maps, online ->
+                maps.active?.takeIf { maps.use == OfflineMapUse.ALWAYS || !online }?.let { OfflineUsage(it, offlineMaps.fileOf(it).absolutePath) }
+            }.distinctUntilChanged()
             combine(
                 settingsRepository.settings,
                 darkTheme,
                 providerSource.providers.map { it.styleBaseUrl }.distinctUntilChanged(),
                 styleRetry,
-            ) { settings, dark, base, retry ->
-                dark?.let { StyleRequest(MapStyles.resolve(settings.mapStyle, it), settings.labelLanguage, base, it, retry) }
+                offlineUsage,
+            ) { settings, dark, base, retry, offline ->
+                dark?.let { StyleRequest(MapStyles.resolve(settings.mapStyle, it), settings.labelLanguage, base, it, retry, offline) }
             }.distinctUntilChanged().collectLatest { request -> request?.let { loadStyle(it) } }
         }
         viewModelScope.launch {
@@ -141,11 +156,33 @@ class MapViewModel(
     private suspend fun loadStyle(request: StyleRequest) {
         _state.update { it.copy(style = StyleState.Loading) }
         val url = MapStyles.styleUrl(request.baseUrl, request.choice)
-        val style = when (val loaded = styleSource.load(url, request.language)) {
-            is StyleLoad.Remote -> StyleState.Ready(loaded.json, loaded.facts, loaded.origin)
-            is StyleLoad.Unavailable -> StyleState.Fallback(OfflineFallbackStyle.json(request.dark), loaded.error)
+        val offline = request.offline
+        val style = if (offline != null) {
+            packageStyle(offline, url, request)
+        } else {
+            when (val loaded = styleSource.load(url, request.language)) {
+                is StyleLoad.Remote -> StyleState.Ready(loaded.json, loaded.facts, loaded.origin)
+                is StyleLoad.Unavailable -> StyleState.Fallback(OfflineFallbackStyle.json(request.dark), loaded.error)
+            }
         }
         _state.update { it.copy(style = style) }
+    }
+
+    /**
+     * Raster packages get a plain raster style. OpenMapTiles vector packages reuse the regular localised style (from the
+     * network or its cache) with the tile source pointed at the file; without it a minimal built-in style is used.
+     */
+    private suspend fun packageStyle(offline: OfflineUsage, url: String, request: StyleRequest): StyleState {
+        val pkg = offline.pkg
+        if (!pkg.format.vector) return StyleState.Package(OfflineStyles.raster(pkg, offline.path, request.dark), null, pkg)
+        val regular = styleSource.load(url, request.language) as? StyleLoad.Remote
+        val patched = regular?.let { r -> OfflineStyles.vectorFromStyle(r.json, r.facts.openMapTilesSourceId ?: return@let null, offline.path) }
+        return if (patched != null && regular != null) {
+            StyleState.Package(patched, regular.facts, pkg)
+        } else {
+            val facts = StyleFacts(hasExtrusionLayer = false, openMapTilesSourceId = OfflineStyles.SOURCE_ID, firstSymbolLayerId = null)
+            StyleState.Package(OfflineStyles.vectorMinimal(pkg, offline.path, request.dark), facts, pkg)
+        }
     }
 
     fun retryStyle() = styleRetry.update { it + 1 }

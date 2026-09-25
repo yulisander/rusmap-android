@@ -96,8 +96,9 @@ fun HistoryScreen(
                     HistoryRow(
                         icon = { Icon(entry.mode.icon(), contentDescription = modeLabel(entry.mode)) },
                         title = "${entry.origin.label} → ${entry.destination.label}",
-                        subtitle = listOf(
-                            formatDuration(entry.durationSeconds),
+                        // Imported GPX tracks have no travel time (stored as 0): it is left out rather than shown as «0 мин».
+                        subtitle = listOfNotNull(
+                            entry.durationSeconds.takeIf { it > 0 }?.let { formatDuration(it) },
                             formatDistance(entry.distanceMeters, units),
                             formatDateTime(entry.createdAt),
                         ).joinToString(" · "),

@@ -9,9 +9,9 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Cached
@@ -19,6 +19,7 @@ import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material.icons.filled.Info
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PrivacyTip
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -61,7 +62,7 @@ import com.alex.rusmap.ui.common.SectionHeader
 import com.alex.rusmap.ui.common.SwitchRow
 import java.time.LocalDate
 
-enum class MorePage { ROOT, HISTORY, PROVIDERS, PRIVACY, LICENSES, TRANSFER, CACHE }
+enum class MorePage { ROOT, HISTORY, PROVIDERS, PRIVACY, LICENSES, TRANSFER, CACHE, OFFLINE }
 
 @Composable
 fun MorePageScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
@@ -126,6 +127,7 @@ fun MoreRoot(state: SettingsUiState, vm: SettingsViewModel, open: (MorePage) -> 
             SectionHeader(stringResource(R.string.settings_data))
             NavigationRow(stringResource(R.string.settings_export_import), null, Icons.Filled.ImportExport) { open(MorePage.TRANSFER) }
             NavigationRow(stringResource(R.string.settings_cache), stringResource(R.string.settings_cache_subtitle), Icons.Filled.Cached) { open(MorePage.CACHE) }
+            NavigationRow(stringResource(R.string.offline_title), stringResource(R.string.offline_subtitle), Icons.Filled.Layers) { open(MorePage.OFFLINE) }
             NavigationRow(stringResource(R.string.settings_providers), stringResource(R.string.settings_providers_subtitle), Icons.Filled.Cloud) { open(MorePage.PROVIDERS) }
             HorizontalDivider()
             SectionHeader(stringResource(R.string.settings_demo))
@@ -333,6 +335,13 @@ fun TransferPage(state: TransferState, vm: DataTransferViewModel, onBack: () -> 
     val importLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.readForImport(uri.toString())
     }
+    val gpxFileName = stringResource(R.string.transfer_gpx_file_name, LocalDate.now().toString())
+    val gpxExportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/gpx+xml")) { uri ->
+        if (uri != null) vm.exportGpx(uri.toString())
+    }
+    val gpxImportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri != null) vm.readGpxForImport(uri.toString())
+    }
     MorePageScaffold(stringResource(R.string.transfer_title), onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             Text(stringResource(R.string.transfer_intro), style = MaterialTheme.typography.bodyMedium)
@@ -344,6 +353,17 @@ fun TransferPage(state: TransferState, vm: DataTransferViewModel, onBack: () -> 
                 enabled = state != TransferState.Working,
                 modifier = Modifier.fillMaxWidth(),
             ) { Text(stringResource(R.string.transfer_import)) }
+            HorizontalDivider()
+            Text(stringResource(R.string.transfer_gpx_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+            Text(stringResource(R.string.transfer_gpx_intro), style = MaterialTheme.typography.bodyMedium)
+            OutlinedButton(onClick = { gpxExportLauncher.launch(gpxFileName) }, enabled = state != TransferState.Working, modifier = Modifier.fillMaxWidth()) {
+                Text(stringResource(R.string.transfer_gpx_export))
+            }
+            OutlinedButton(
+                onClick = { gpxImportLauncher.launch(arrayOf("application/gpx+xml", "application/xml", "text/xml", "application/octet-stream")) },
+                enabled = state != TransferState.Working,
+                modifier = Modifier.fillMaxWidth(),
+            ) { Text(stringResource(R.string.transfer_gpx_import)) }
             when (state) {
                 TransferState.Working -> LoadingRow(stringResource(R.string.transfer_working))
                 is TransferState.Exported -> Text(
@@ -366,9 +386,28 @@ fun TransferPage(state: TransferState, vm: DataTransferViewModel, onBack: () -> 
                     Text(stringResource(R.string.transfer_invalid_title), style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.error)
                     state.errors.forEach { Text("• $it", style = MaterialTheme.typography.bodySmall) }
                 }
-                is TransferState.Preview, TransferState.Idle -> Unit
+                is TransferState.GpxExported -> Text(
+                    stringResource(R.string.transfer_gpx_exported, state.waypoints, state.tracks),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                is TransferState.Preview, is TransferState.GpxPreview, TransferState.Idle -> Unit
             }
         }
+    }
+    if (state is TransferState.GpxPreview) {
+        val p = state.preview
+        AlertDialog(
+            onDismissRequest = vm::dismiss,
+            title = { Text(stringResource(R.string.transfer_gpx_preview_title)) },
+            text = {
+                Text(
+                    stringResource(R.string.transfer_gpx_preview_text, p.waypoints, p.tracks, p.trackPoints) +
+                        if (p.skippedTracks > 0) "\n" + stringResource(R.string.transfer_gpx_skipped, p.skippedTracks) else "",
+                )
+            },
+            confirmButton = { TextButton(onClick = vm::confirmGpxImport) { Text(stringResource(R.string.transfer_gpx_confirm)) } },
+            dismissButton = { TextButton(onClick = vm::dismiss) { Text(stringResource(R.string.action_cancel)) } },
+        )
     }
     if (state is TransferState.Preview) {
         val b = state.bundle

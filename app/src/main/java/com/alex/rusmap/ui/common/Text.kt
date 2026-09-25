@@ -80,15 +80,15 @@ fun shortcutLabelRes(kind: ShortcutKind): Int = when (kind) {
     ShortcutKind.WORK -> R.string.shortcut_work
 }
 
+fun modeLabelRes(mode: TravelMode): Int = when (mode) {
+    TravelMode.CAR -> R.string.route_mode_car
+    TravelMode.WALK -> R.string.route_mode_walk
+    TravelMode.BIKE -> R.string.route_mode_bike
+    TravelMode.TRANSIT -> R.string.route_mode_transit
+}
+
 @Composable
-fun modeLabel(mode: TravelMode): String = stringResource(
-    when (mode) {
-        TravelMode.CAR -> R.string.route_mode_car
-        TravelMode.WALK -> R.string.route_mode_walk
-        TravelMode.BIKE -> R.string.route_mode_bike
-        TravelMode.TRANSIT -> R.string.route_mode_transit
-    },
-)
+fun modeLabel(mode: TravelMode): String = stringResource(modeLabelRes(mode))
 
 fun colorLabelRes(color: GroupColor): Int = when (color) {
     GroupColor.RED -> R.string.color_red

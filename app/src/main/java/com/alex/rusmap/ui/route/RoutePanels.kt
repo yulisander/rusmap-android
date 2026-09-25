@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -257,8 +258,10 @@ private fun RoutesContent(result: RouteResult.Routes, units: UnitSystem, actions
         style = MaterialTheme.typography.titleSmall,
         modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).semantics { heading() },
     )
-    result.routes.forEachIndexed { index, route ->
-        RouteOptionCard(route, result.routes, index == result.selected, units) { actions.select(index) }
+    Column(Modifier.selectableGroup()) {
+        result.routes.forEachIndexed { index, route ->
+            RouteOptionCard(route, result.routes, index == result.selected, units) { actions.select(index) }
+        }
     }
     if (result.origin == DataOrigin.CACHED) {
         Text(stringResource(R.string.search_from_cache), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
@@ -424,7 +427,11 @@ private fun SavedRouteContent(result: RouteResult.SavedOffline, units: UnitSyste
     Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.route_saved_offline), style = MaterialTheme.typography.bodyMedium)
         Text(
-            stringResource(R.string.route_summary, formatDuration(entry.durationSeconds), formatDistance(entry.distanceMeters, units)),
+            if (entry.durationSeconds > 0) {
+                stringResource(R.string.route_summary, formatDuration(entry.durationSeconds), formatDistance(entry.distanceMeters, units))
+            } else {
+                formatDistance(entry.distanceMeters, units)
+            },
             style = MaterialTheme.typography.titleMedium,
         )
         Text("${entry.origin.label} → ${entry.destination.label}", style = MaterialTheme.typography.bodyMedium)

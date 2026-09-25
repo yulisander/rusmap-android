@@ -207,7 +207,7 @@ fun ScaleBar(metersPerDp: Double?, units: UnitSystem, modifier: Modifier = Modif
 }
 
 @Composable
-fun AttributionLabel(onClick: () -> Unit, modifier: Modifier = Modifier) {
+fun AttributionLabel(onClick: () -> Unit, modifier: Modifier = Modifier, text: String? = null) {
     val description = stringResource(R.string.map_attribution_description)
     Surface(
         color = MaterialTheme.colorScheme.surface.copy(alpha = 0.85f),
@@ -217,7 +217,7 @@ fun AttributionLabel(onClick: () -> Unit, modifier: Modifier = Modifier) {
             .clickable(role = Role.Button, onClickLabel = description, onClick = onClick),
     ) {
         Text(
-            stringResource(R.string.map_attribution),
+            text ?: stringResource(R.string.map_attribution),
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

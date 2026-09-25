@@ -106,4 +106,12 @@ class PhotonTest {
         val invalid = assertIs<EndpointValidator.Result.Invalid>(EndpointValidator.validateAutocomplete("https://geo.example.net/", selfHosted))
         assertTrue(invalid.reason.contains("Nominatim"))
     }
+
+    @Test
+    fun `nominatim hosts are recognised with a trailing dot or in capitals`() {
+        val nominatim = "https://nominatim.openstreetmap.org/"
+        assertIs<EndpointValidator.Result.Invalid>(EndpointValidator.validateAutocomplete("https://nominatim.openstreetmap.org./", nominatim))
+        assertIs<EndpointValidator.Result.Invalid>(EndpointValidator.validateAutocomplete("https://NOMINATIM.OpenStreetMap.org/", nominatim))
+        assertIs<EndpointValidator.Result.Invalid>(EndpointValidator.validateAutocomplete("https://geo.example.net/", "https://GEO.example.net./nominatim/"))
+    }
 }

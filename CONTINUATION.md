@@ -19,7 +19,23 @@
 - [x] Чистый клон: `bootstrap-toolchain.sh`, `test.sh`, `build-debug.sh` в пустом окружении — успешно, APK побайтно совпадает.
 - [x] FINAL_REPORT.md, BUILD_COMPLETE.md, финальный коммит.
 
-## Миссия завершена
+## Фаза 2 (PHASE2_REQUEST.md) — состояние
+Фаза 1 закрыта (`BUILD_COMPLETE.md`), но работа продолжается до `PHASE2_COMPLETE.md` (сторож теперь ждёт его).
+- [x] Навигация по GPS (`GuidanceEngine`, `FixAssessor`, живой режим `NavigationViewModel`) + тесты — коммит 02994b1.
+- [x] Эмулятор: `bootstrap-toolchain.sh --with-emulator`, `scripts/device-smoke.sh`, `scripts/apk-verify.sh`.
+  Образ ATD выключает отрисовку приложений (`debug.hwui.drawing_enabled=0`) — скрипт её включает; `-gpu guest`
+  перегружал AVD, по умолчанию `swiftshader_indirect`. MapLibre на программной графике не рисует символьные слои.
+- [x] Планшет: `AdaptiveLayout.kt` (две панели от 840 dp) + `AdaptiveLayoutTest`.
+- [x] Подсказки Photon (опционально), GPX (кодек + UI), офлайн-пакеты MBTiles (хранилище, проверка, стиль, UI).
+- [x] USER_GUIDE.md, обновлены README/PRIVACY/PROVIDERS/ARCHITECTURE/FEATURE_MATRIX.
+- [ ] Три независимых ревью (навигация; жизненный цикл/безопасность; UX/доступность/честность) и исправления.
+- [ ] Lint, приёмка Фазы 2 с нуля (`clean`, `--no-build-cache`), смоук на эмуляторе (телефон и планшет),
+      раздел Фазы 2 в FINAL_REPORT.md, PHASE2_COMPLETE.md, коммит, пустой `git status`.
+
+Память хоста мала (~3 ГБ свободно при 7,7 ГБ): эмулятор (≈3 ГБ) и Gradle не запускать одновременно;
+при нехватке — `RUSMAP_AVD_RAM_MB=1536 ./scripts/device-smoke.sh`.
+
+## Миссия Фазы 1 завершена
 Приёмка пройдена (подробности и фактические результаты — `FINAL_REPORT.md`). При возобновлении достаточно
 проверить: `git status --short` пуст, команда из раздела «Команды» проходит, APK существует. Если проверка
 сторожа не прошла — открыть `.autonomous/watchdog-verification.log`, исправить причину, повторить приёмку и

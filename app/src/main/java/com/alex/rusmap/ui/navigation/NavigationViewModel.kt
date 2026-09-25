@@ -8,6 +8,7 @@ import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.LocationFix
+import com.alex.rusmap.core.domain.model.ManeuverType
 import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.RouteOptions
 import com.alex.rusmap.core.domain.model.RouteRequest
@@ -72,13 +73,15 @@ data class NavPosition(
 )
 
 /** A live session that Android ended (process death) and that can be resumed from the current position. */
-data class InterruptedSession(val destination: Waypoint, val mode: TravelMode)
+data class InterruptedSession(val destination: Waypoint, val mode: TravelMode, val via: List<Waypoint> = emptyList())
 
 data class NavUiState(
     val active: Boolean = false,
     val mode: NavMode = NavMode.SIMULATION,
     val route: Route? = null,
     val destination: Waypoint? = null,
+    /** Intermediate stops not reached yet; kept when the route is recalculated. */
+    val via: List<Waypoint> = emptyList(),
     val progress: RouteProgress? = null,
     val position: NavPosition? = null,
     /** Guidance is running: the simulated vehicle moves / live location updates are consumed. */
@@ -110,15 +113,15 @@ data class NavUiState(
  *   (no background navigation), with a signal watchdog, reroute on a confirmed departure and Russian voice prompts.
  * - [NavMode.SIMULATION]: a simulated vehicle for previewing a route, including a "simulate deviation" hook.
  *
- * A running live session survives process death as a small [SavedStateHandle] record (destination and mode only) and
- * can be resumed: the route is then requested again from the current position.
+ * A running live session survives process death as a small [SavedStateHandle] record (destination, remaining stops
+ * and mode only) and can be resumed: the route is then requested again from the current position.
  */
 class NavigationViewModel(
     private val providerSource: ProviderSource,
     private val voiceGuide: VoiceGuide,
     private val settingsRepository: SettingsRepository,
     private val locationSource: LocationSource,
-    private val savedState: SavedStateHandle = SavedStateHandle(),
+    private val savedState: SavedStateHandle,
     /** Must share its time base with [LocationFix.elapsedRealtimeMillis] (Android: `SystemClock.elapsedRealtime`). */
     private val clock: MonotonicClock = MonotonicClock.SYSTEM,
     private val wallClock: WallClock = WallClock.SYSTEM,
@@ -155,7 +158,7 @@ class NavigationViewModel(
     /** Starts the simulated preview (kept under this name for existing callers). */
     fun start(route: Route, destination: Waypoint) = startSimulation(route, destination)
 
-    fun startSimulation(route: Route, destination: Waypoint) {
+    fun startSimulation(route: Route, destination: Waypoint, via: List<Waypoint> = emptyList()) {
         beginSession()
         engine = GuidanceEngine(route, GuidanceConfig.SIMULATION)
         clearSavedSession()
@@ -164,6 +167,7 @@ class NavigationViewModel(
             mode = NavMode.SIMULATION,
             route = route,
             destination = destination,
+            via = via,
             playing = true,
             voiceEnabled = _state.value.voiceEnabled,
             voiceAvailability = voiceGuide.availability.value,
@@ -189,7 +193,7 @@ class NavigationViewModel(
      * Starts live guidance along [route]. Requires the location permission and enabled location services (the UI asks
      * for them in context first); returns false and posts a message otherwise.
      */
-    fun startLive(route: Route, destination: Waypoint): Boolean {
+    fun startLive(route: Route, destination: Waypoint, via: List<Waypoint> = emptyList()): Boolean {
         if (!locationSource.hasPermission()) {
             showMessage(NavMessage.LocationPermissionRequired)
             return false
@@ -200,12 +204,13 @@ class NavigationViewModel(
         }
         beginSession()
         engine = GuidanceEngine(route, GuidanceConfig.LIVE)
-        saveSession(destination, route.mode)
+        saveSession(destination, via, route.mode)
         _state.value = NavUiState(
             active = true,
             mode = NavMode.LIVE,
             route = route,
             destination = destination,
+            via = via,
             playing = true,
             voiceEnabled = _state.value.voiceEnabled,
             voiceAvailability = voiceGuide.availability.value,
@@ -243,6 +248,7 @@ class NavigationViewModel(
             val request = RouteRequest(
                 origin = Waypoint(fix.point, CURRENT_POSITION_LABEL),
                 destination = interrupted.destination,
+                via = interrupted.via,
                 mode = interrupted.mode,
                 options = RouteOptions(alternatives = false),
             )
@@ -254,7 +260,7 @@ class NavigationViewModel(
                 return@launch
             }
             _state.update { it.copy(resuming = false, interrupted = null) }
-            startLive(route, interrupted.destination)
+            startLive(route, interrupted.destination, interrupted.via)
         }
     }
 
@@ -328,7 +334,8 @@ class NavigationViewModel(
             NavMode.SIMULATION -> runSimulation()
             NavMode.LIVE -> {
                 restartLive()
-                showMessage(NavMessage.ResumedAfterBackground)
+                // A reroute result that arrived in the background is not overwritten.
+                if (_state.value.message == null) showMessage(NavMessage.ResumedAfterBackground)
             }
         }
     }
@@ -508,7 +515,10 @@ class NavigationViewModel(
     }
 
     private fun applyUpdate(update: GuidanceUpdate, position: NavPosition, signal: GpsSignal) {
-        _state.update { it.copy(position = position, progress = update.progress, deviating = update.deviating, signal = signal) }
+        val before = _state.value
+        val via = remainingVia(before.route, update.progress, before.via)
+        _state.update { it.copy(position = position, progress = update.progress, deviating = update.deviating, signal = signal, via = via) }
+        if (via != before.via && before.mode == NavMode.LIVE) before.destination?.let { saveSession(it, via, before.route?.mode ?: TravelMode.CAR) }
         update.speech.forEach(::speak)
         if (update.requestReroute) {
             requestReroute(position.point)
@@ -541,6 +551,7 @@ class NavigationViewModel(
         val request = RouteRequest(
             origin = Waypoint(from, CURRENT_POSITION_LABEL),
             destination = destination,
+            via = s.via,
             mode = route.mode,
             options = RouteOptions(alternatives = false),
         )
@@ -586,24 +597,46 @@ class NavigationViewModel(
 
     private fun showMessage(message: NavMessage) = _state.update { it.copy(message = message) }
 
+    /**
+     * Stops already reached: the route has one intermediate ARRIVE step per stop, and a stop counts as passed once the
+     * current step (whose manoeuvre is behind the user) is at or after its ARRIVE step.
+     */
+    private fun remainingVia(route: Route?, progress: RouteProgress, via: List<Waypoint>): List<Waypoint> {
+        if (route == null || via.isEmpty()) return via
+        val stops = route.steps.withIndex().filter { (index, step) -> step.maneuver.type == ManeuverType.ARRIVE && index < route.steps.lastIndex }
+        val passed = stops.count { it.index <= progress.currentStepIndex }
+        return via.drop(passed.coerceAtMost(via.size))
+    }
+
     private fun restoreInterrupted(): InterruptedSession? {
         val lat = savedState.get<Double>(KEY_LAT) ?: return null
         val lon = savedState.get<Double>(KEY_LON) ?: return null
         val label = savedState.get<String>(KEY_LABEL) ?: return null
         val mode = savedState.get<String>(KEY_MODE)?.let { name -> TravelMode.entries.firstOrNull { it.name == name } } ?: return null
         if (!GeoPoint.isValid(lat, lon) || mode == TravelMode.TRANSIT) return null
-        return InterruptedSession(Waypoint(GeoPoint(lat, lon), label.take(MAX_LABEL_LENGTH)), mode)
+        val viaLat = savedState.get<DoubleArray>(KEY_VIA_LAT) ?: DoubleArray(0)
+        val viaLon = savedState.get<DoubleArray>(KEY_VIA_LON) ?: DoubleArray(0)
+        val viaLabels = savedState.get<ArrayList<String>>(KEY_VIA_LABELS) ?: arrayListOf()
+        if (viaLat.size != viaLon.size || viaLat.size != viaLabels.size || viaLat.size > MAX_VIA) return null
+        val via = viaLat.indices.map { i ->
+            if (!GeoPoint.isValid(viaLat[i], viaLon[i])) return null
+            Waypoint(GeoPoint(viaLat[i], viaLon[i]), viaLabels[i].take(MAX_LABEL_LENGTH))
+        }
+        return InterruptedSession(Waypoint(GeoPoint(lat, lon), label.take(MAX_LABEL_LENGTH)), mode, via)
     }
 
-    private fun saveSession(destination: Waypoint, mode: TravelMode) {
+    private fun saveSession(destination: Waypoint, via: List<Waypoint>, mode: TravelMode) {
         savedState[KEY_LAT] = destination.point.latitude
         savedState[KEY_LON] = destination.point.longitude
         savedState[KEY_LABEL] = destination.label.take(MAX_LABEL_LENGTH)
         savedState[KEY_MODE] = mode.name
+        savedState[KEY_VIA_LAT] = via.map { it.point.latitude }.toDoubleArray()
+        savedState[KEY_VIA_LON] = via.map { it.point.longitude }.toDoubleArray()
+        savedState[KEY_VIA_LABELS] = ArrayList(via.map { it.label.take(MAX_LABEL_LENGTH) })
     }
 
     private fun clearSavedSession() {
-        listOf(KEY_LAT, KEY_LON, KEY_LABEL, KEY_MODE).forEach { savedState.remove<Any>(it) }
+        listOf(KEY_LAT, KEY_LON, KEY_LABEL, KEY_MODE, KEY_VIA_LAT, KEY_VIA_LON, KEY_VIA_LABELS).forEach { savedState.remove<Any>(it) }
     }
 
     companion object {
@@ -627,6 +660,10 @@ class NavigationViewModel(
         private const val KEY_LON = "nav.live.destination.lon"
         private const val KEY_LABEL = "nav.live.destination.label"
         private const val KEY_MODE = "nav.live.mode"
+        private const val KEY_VIA_LAT = "nav.live.via.lat"
+        private const val KEY_VIA_LON = "nav.live.via.lon"
+        private const val KEY_VIA_LABELS = "nav.live.via.labels"
+        private const val MAX_VIA = 3
 
         /** «300 метров», «1 километр», «1,5 километра». */
         fun spokenDistance(meters: Double): String = GuidanceAnnouncer.spokenDistance(meters)

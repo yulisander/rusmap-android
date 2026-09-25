@@ -37,9 +37,10 @@ AVD="${RUSMAP_AVD_NAME}_${PROFILE}"
 RAM_MB="${RUSMAP_AVD_RAM_MB:-2048}"
 BOOT_TIMEOUT_S="${RUSMAP_BOOT_TIMEOUT_S:-600}"
 PORT="${RUSMAP_EMULATOR_PORT:-5584}"
-# Software rendering inside the guest: no host GPU needed and clean screenshots. Known limitation of this software
-# path: MapLibre symbol layers (map labels, icon pins) are not drawn, while fills, lines, circles and the app UI are.
-GPU_MODE="${RUSMAP_EMULATOR_GPU:-guest}"
+# Host-side software rendering (SwiftShader): needs no GPU. "-gpu guest" renders on the guest's two vCPUs and overloaded
+# the AVD ("system isn't responding"). Known limitation of software GL here: MapLibre symbol layers (map labels, icon
+# pins) are not drawn correctly, while fills, lines, circles, raster tiles and the app UI are.
+GPU_MODE="${RUSMAP_EMULATOR_GPU:-swiftshader_indirect}"
 SERIAL="emulator-${PORT}"
 PACKAGE="com.alex.rusmap"
 COMPONENT="${PACKAGE}/.MainActivity"
@@ -70,7 +71,8 @@ pass() { result PASS "$*"; }
 fail() { result FAIL "$*"; failures=$((failures + 1)); }
 skip() { result SKIP "$*"; }
 info() { result INFO "$*"; }
-adb_s() { timeout "${ADB_TIMEOUT:-60}" "${ADB}" -s "${SERIAL}" "$@"; }
+# adb calls are bounded; a loaded host (swapping) can make them slow, so the default allowance is generous.
+adb_s() { timeout "${ADB_TIMEOUT:-120}" "${ADB}" -s "${SERIAL}" "$@"; }
 
 {
   echo "# RusMap device smoke test"
@@ -197,10 +199,18 @@ screenshot() {
   fi
 }
 
-ui_dump() { # ui_dump <name> -> path of the pulled hierarchy
-  local file="${RUN_DIR}/ui-$1.xml"
+ui_dump() { # ui_dump <name> -> path of the pulled hierarchy (a system "not responding" dialog is answered with "Wait")
+  local file="${RUN_DIR}/ui-$1.xml" xy
   for _ in 1 2 3 4 5; do
     if adb_s shell uiautomator dump /sdcard/rusmap-ui.xml > /dev/null 2>&1 && adb_s pull /sdcard/rusmap-ui.xml "${file}" > /dev/null 2>&1; then
+      if grep -q -E "isn.t responding|не отвечает" "${file}"; then
+        info "системный диалог «не отвечает» на шаге $1 — нажата кнопка ожидания" >&2
+        xy="$(ui_find "${file}" "Wait" || ui_find "${file}" "Подождать" || true)"
+        # shellcheck disable=SC2086
+        [[ -n "${xy}" ]] && adb_s shell input tap ${xy} > /dev/null 2>&1
+        sleep 3
+        continue
+      fi
       echo "${file}"
       return 0
     fi
@@ -237,6 +247,18 @@ sys.exit(1)
 PY
 }
 
+ui_bounds() { # ui_bounds <dump> <exact text> -> "x1 y1 x2 y2"
+  python3 - "$1" "$2" << 'PY'
+import re, sys
+import xml.etree.ElementTree as ET
+for node in ET.parse(sys.argv[1]).getroot().iter("node"):
+    if sys.argv[2] in (node.get("text"), node.get("content-desc")):
+        print(*re.findall(r"\d+", node.get("bounds", "")))
+        sys.exit(0)
+sys.exit(1)
+PY
+}
+
 wait_for_text() { # wait_for_text <name> <text> <seconds>
   local until_s=$((SECONDS + $3)) dump
   while (( SECONDS < until_s )); do
@@ -256,14 +278,15 @@ tap_text() { # tap_text <name> <text>
 
 app_healthy() { # app_healthy <step>: activity resumed, process alive, no crash or ANR logged
   local step="$1" activities
-  activities="$(adb_s shell dumpsys activity activities 2>/dev/null | tr -d '\r')"
+  # A timed-out adb call is recorded as a failed check instead of aborting the whole run (set -e).
+  activities="$(adb_s shell dumpsys activity activities 2>/dev/null | tr -d '\r' || true)"
   printf '%s\n' "${activities}" > "${RUN_DIR}/dumpsys-activities-${step}.txt"
   if grep -E 'topResumedActivity|mResumedActivity|ResumedActivity:' <<< "${activities}" | grep -q "${COMPONENT}"; then
     pass "${step}: ${COMPONENT} в состоянии RESUMED (dumpsys)"
   else
     fail "${step}: ${COMPONENT} не в состоянии RESUMED (dumpsys-activities-${step}.txt)"
   fi
-  if [[ -n "$(adb_s shell pidof "${PACKAGE}" 2>/dev/null | tr -d '\r')" ]]; then
+  if [[ -n "$(adb_s shell pidof "${PACKAGE}" 2>/dev/null | tr -d '\r' || true)" ]]; then
     pass "${step}: процесс приложения жив"
   else
     fail "${step}: процесс приложения не найден"
@@ -319,6 +342,15 @@ if ${ui_available}; then
   else
     fail "главный экран с картой не появился"
   fi
+  if [[ "${PROFILE}" == "tablet" ]]; then
+    screen_width="$(adb_s shell wm size | tr -d '\r' | sed -n 's/.*size: \([0-9]*\)x.*/\1/p' | tail -1)"
+    if map_dump="$(ui_dump tablet-layout)" && read -r x1 _ x2 _ < <(ui_bounds "${map_dump}" "Поиск мест и адресов") &&
+      (( screen_width > 0 && (x2 - x1) * 100 < screen_width * 60 )); then
+      pass "планшет: строка поиска в боковой панели (${x1}–${x2} из ${screen_width} px), карта рядом"
+    else
+      fail "планшет: двухпанельная раскладка не обнаружена (ui-tablet-layout.xml)"
+    fi
+  fi
   sleep 10 # style, tiles (or the offline grid) render
   app_healthy "карта"
   screenshot "02-map"
@@ -371,6 +403,36 @@ if ${ui_available}; then
   else
     skip "маршрут не получен за 45 с (нет сети или публичный OSRM недоступен): живая навигация на устройстве не проверена"
     screenshot "04-route-unavailable"
+  fi
+
+  # --- User-supplied offline package (MBTiles) rendered through MapLibre's mbtiles:// file source ---------------------
+  # The synthetic package is generated locally and staged like an imported one (the SAF picker is not scripted).
+  package_file="${RUN_DIR}/synthetic.mbtiles"
+  if python3 "${PROJECT_DIR}/scripts/make-test-mbtiles.py" "${package_file}" > "${RUN_DIR}/make-test-mbtiles.log" 2>&1; then
+    package_size="$(stat -c %s "${package_file}")"
+    printf '%s' "{\"format\":\"rusmap-offline-maps\",\"version\":1,\"activeId\":\"smoke-package\",\"use\":\"ALWAYS\",\"packages\":[{\"id\":\"smoke-package\",\"name\":\"Синтетический тестовый пакет RusMap\",\"attribution\":\"Синтетические тестовые тайлы RusMap (не карта)\",\"format\":\"png\",\"minZoom\":11,\"maxZoom\":16,\"sizeBytes\":${package_size},\"importedAt\":0}]}" \
+      > "${RUN_DIR}/offline-index.json"
+    adb_s push "${package_file}" /data/local/tmp/rusmap-smoke.mbtiles > /dev/null 2>&1 || true
+    adb_s push "${RUN_DIR}/offline-index.json" /data/local/tmp/rusmap-offline-index.json > /dev/null 2>&1 || true
+    adb_s shell am force-stop "${PACKAGE}" > /dev/null 2>&1 || true
+    adb_s shell "run-as ${PACKAGE} mkdir -p no_backup/offline-maps && run-as ${PACKAGE} cp /data/local/tmp/rusmap-smoke.mbtiles no_backup/offline-maps/smoke-package.mbtiles && run-as ${PACKAGE} cp /data/local/tmp/rusmap-offline-index.json no_backup/offline-maps/index.json" \
+      > "${RUN_DIR}/offline-stage.log" 2>&1 || true
+    ADB_TIMEOUT=120 adb_s shell am start -W -n "${COMPONENT}" > "${RUN_DIR}/am-start-offline.txt" 2>&1 || true
+    if wait_for_text offline-package "Карта из офлайн-пакета «Синтетический тестовый пакет RusMap»" 40; then
+      pass "офлайн-пакет MBTiles подключён: баннер пакета показан"
+      if offline_dump="$(ui_dump offline-attribution)" && ui_find "${offline_dump}" "Пакет «Синтетический тестовый пакет RusMap»: Синтетические тестовые тайлы RusMap (не карта)" > /dev/null; then
+        pass "атрибуция пакета показана вместо обычной"
+      else
+        fail "атрибуция пакета не показана (ui-offline-attribution.xml)"
+      fi
+      sleep 8
+      screenshot "06-offline-package"
+    else
+      fail "офлайн-пакет MBTiles не подключился (ui-offline-package.xml, offline-stage.log)"
+    fi
+    app_healthy "офлайн-пакет"
+  else
+    fail "не удалось создать синтетический пакет MBTiles (make-test-mbtiles.log)"
   fi
   app_healthy "итог"
 fi

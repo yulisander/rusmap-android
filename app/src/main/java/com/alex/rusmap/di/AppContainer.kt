@@ -1,6 +1,7 @@
 package com.alex.rusmap.di
 
 import android.app.Application
+import android.os.storage.StorageManager
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
@@ -22,6 +23,7 @@ import com.alex.rusmap.data.cache.CacheManager
 import com.alex.rusmap.data.connectivity.ConnectivityObserver
 import com.alex.rusmap.data.local.RusMapDatabase
 import com.alex.rusmap.data.location.LocationClient
+import com.alex.rusmap.data.offline.OfflinePackageStore
 import com.alex.rusmap.data.providers.ProviderRegistry
 import com.alex.rusmap.data.repository.DataStoreSettingsRepository
 import com.alex.rusmap.data.repository.RoomFavoritesRepository
@@ -29,6 +31,8 @@ import com.alex.rusmap.data.repository.RoomHistoryRepository
 import com.alex.rusmap.data.repository.RoomShortcutsRepository
 import com.alex.rusmap.data.repository.RoomUserDataRepository
 import com.alex.rusmap.platform.AndroidVoiceGuide
+import com.alex.rusmap.platform.BinaryDocumentSource
+import com.alex.rusmap.platform.ContentResolverBinarySource
 import com.alex.rusmap.platform.ContentResolverDocumentStore
 import com.alex.rusmap.platform.TextDocumentStore
 import kotlinx.coroutines.CoroutineScope
@@ -73,6 +77,17 @@ class AppContainer(private val app: Application) {
     val connectivity: ConnectivityObserver by lazy { ConnectivityObserver(app) }
     val voiceGuide: VoiceGuide by lazy { AndroidVoiceGuide(app) }
     val documentStore: TextDocumentStore by lazy { ContentResolverDocumentStore(app.contentResolver) }
+    val binaryDocuments: BinaryDocumentSource by lazy { ContentResolverBinarySource(app.contentResolver) }
+
+    /** User-supplied offline map packages (MBTiles), kept out of backups like all other user data. */
+    val offlinePackages: OfflinePackageStore by lazy {
+        val storage = app.getSystemService(StorageManager::class.java)
+        // Allocatable bytes include cache the system may clear; if the volume cannot be queried the copy itself still
+        // fails cleanly when the disk is full.
+        OfflinePackageStore(File(app.noBackupFilesDir, "offline-maps"), wallClock, freeSpaceBytes = { dir ->
+            runCatching { storage.getAllocatableBytes(storage.getUuidForPath(dir)) }.getOrDefault(Long.MAX_VALUE)
+        })
+    }
     val cacheManager: CacheManager by lazy { CacheManager(app, apiHttpClient) }
 
     /** App-language (Russian) string for view-model helpers that must not hold an Activity context. */

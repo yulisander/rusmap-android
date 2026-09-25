@@ -27,5 +27,6 @@ class RusMapApplication : Application() {
         container.appScope.launch(Dispatchers.Main) {
             container.cacheManager.setMapCacheLimitMb(container.settingsRepository.settings.first().mapCacheSizeMb)
         }
+        container.appScope.launch { container.offlinePackages.load() }
     }
 }

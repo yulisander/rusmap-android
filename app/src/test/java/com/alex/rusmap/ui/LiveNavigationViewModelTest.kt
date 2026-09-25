@@ -6,8 +6,11 @@ import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.LocationFix
+import com.alex.rusmap.core.domain.model.Maneuver
+import com.alex.rusmap.core.domain.model.ManeuverType
 import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.RouteRequest
+import com.alex.rusmap.core.domain.model.RouteStep
 import com.alex.rusmap.core.domain.model.TravelMode
 import com.alex.rusmap.core.domain.model.Waypoint
 import com.alex.rusmap.core.domain.provider.RouteProvider
@@ -25,6 +28,11 @@ import com.alex.rusmap.ui.navigation.InterruptedSession
 import com.alex.rusmap.ui.navigation.NavMessage
 import com.alex.rusmap.ui.navigation.NavMode
 import com.alex.rusmap.ui.navigation.NavigationViewModel
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -32,11 +40,6 @@ import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /**
  * Live GPS navigation driven by a fake location stream on virtual time (deterministic): permission handling, fix
@@ -509,5 +512,81 @@ class LiveNavigationViewModelTest {
 
     private companion object {
         const val WALL_EPOCH = 1_758_790_800_000L
+    }
+
+    /** The L route with a stop at the corner: DEPART, intermediate ARRIVE, DEPART, final ARRIVE. */
+    private fun routeWithStop(): Route {
+        val start = route.geometry.first()
+        val corner = route.geometry[10]
+        fun step(type: ManeuverType, at: GeoPoint, text: String) = RouteStep(Maneuver(type, null, at), null, null, 1_000.0, 100.0, text, text)
+        return route.copy(
+            id = "with-stop",
+            steps = listOf(
+                step(ManeuverType.DEPART, start, "Двигайтесь на восток"),
+                step(ManeuverType.ARRIVE, corner, "Вы прибыли в промежуточную точку"),
+                step(ManeuverType.DEPART, corner, "Двигайтесь на север"),
+                step(ManeuverType.ARRIVE, route.geometry.last(), "Вы прибыли в пункт назначения"),
+            ),
+        )
+    }
+
+    private val stop = Waypoint(route.geometry[10], "Остановка")
+
+    @Test
+    fun `a reroute keeps the stops that are still ahead`() = liveTest {
+        val vm = createVm()
+        vm.startLive(routeWithStop(), destination, listOf(stop))
+        runCurrent()
+        emitAt(100.0)
+        var k = 1
+        while (routes.requests.isEmpty()) {
+            emitAt(100.0 + k * 10, lateralMeters = minOf(30.0 * k, 150.0))
+            k++
+        }
+        assertEquals(listOf(stop), routes.requests.single().via, "the stop is not silently dropped")
+        vm.stop()
+    }
+
+    @Test
+    fun `a passed stop is no longer requested and is not restored`() = liveTest {
+        val handle = SavedStateHandle()
+        val vm = createVm(handle)
+        vm.startLive(routeWithStop(), destination, listOf(stop))
+        runCurrent()
+        var meters = 800.0
+        while (meters <= 1_100.0) {
+            emitAt(meters)
+            meters += 10.0
+        }
+        assertTrue(vm.state.value.via.isEmpty(), "the stop at the corner has been reached")
+        val restored = createVm(SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) }))
+        assertEquals(emptyList(), restored.state.value.interrupted?.via)
+        var k = 1
+        while (routes.requests.isEmpty()) {
+            emitAt(1_100.0 + k * 10, lateralMeters = minOf(30.0 * k, 150.0))
+            k++
+        }
+        assertTrue(routes.requests.single().via.isEmpty())
+        vm.stop()
+    }
+
+    @Test
+    fun `an interrupted session with stops resumes through them`() = liveTest {
+        val handle = SavedStateHandle()
+        val first = createVm(handle)
+        first.startLive(routeWithStop(), destination, listOf(stop))
+        runCurrent()
+        val restoredHandle = SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) })
+        first.stop()
+        val vm = createVm(restoredHandle)
+        assertEquals(InterruptedSession(destination, TravelMode.CAR, listOf(stop)), vm.state.value.interrupted)
+        vm.resumeInterrupted()
+        runCurrent()
+        advanceTimeBy(1_000)
+        location.fixes.emit(fixAt(along.fixAt(20.0).position))
+        runCurrent()
+        assertEquals(listOf(stop), routes.requests.single().via)
+        assertEquals(listOf(stop), vm.state.value.via)
+        vm.stop()
     }
 }

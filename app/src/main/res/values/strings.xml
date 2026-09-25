@@ -366,7 +366,7 @@
     <string name="coordinates_dms">Градусы, минуты, секунды</string>
     <string name="settings_language">Язык интерфейса</string>
     <string name="settings_language_value">Русский (основной язык приложения)</string>
-    <string name="settings_voice">Озвучивание подсказок в предпросмотре навигации</string>
+    <string name="settings_voice">Озвучивание подсказок навигации и предпросмотра</string>
     <string name="settings_privacy">Конфиденциальность</string>
     <string name="settings_save_search_history">Сохранять историю поиска</string>
     <string name="settings_save_route_history">Сохранять историю маршрутов</string>
@@ -410,6 +410,7 @@
     <string name="providers_endpoint_overpass">Сервер Overpass API</string>
     <string name="providers_endpoint_autocomplete">Подсказки при вводе: Photon-совместимый сервис (необязательно)</string>
     <string name="providers_autocomplete_hint">Пусто — подсказки только из истории и избранного. Если указать сервис, текст запроса отправляется ему во время набора, поэтому подключайте только сервис, условия которого это разрешают (например, собственный Photon). Nominatim для этого использовать нельзя.</string>
+    <string name="search_remote_note">Подсказки при вводе также даёт сервис, указанный вами в «Поставщиках данных»: ему отправляется набираемый текст (от 3 символов). Поиск Nominatim выполняется только по кнопке «Найти».</string>
     <string name="search_remote_header">Подсказки: %1$s</string>
     <string name="search_remote_loading">Ищем подсказки…</string>
     <string name="search_remote_failed">Подсказки недоступны: %1$s</string>
@@ -467,6 +468,46 @@
     <string name="transfer_read_failed">Не удалось прочитать файл</string>
     <string name="transfer_working">Обработка…</string>
     <string name="transfer_file_name" translatable="false">rusmap-%1$s.json</string>
+    <string name="transfer_gpx_file_name" translatable="false">rusmap-%1$s.gpx</string>
+    <string name="transfer_gpx_title">GPX для других навигаторов и трекеров</string>
+    <string name="transfer_gpx_intro">Экспорт сохраняет избранное как точки, а сохранённые маршруты — как треки. При импорте точки попадают в избранное (группа «Импорт GPX»), а треки — в сохранённые маршруты; текущие данные не заменяются. Файлы с DOCTYPE и внешними сущностями не принимаются.</string>
+    <string name="transfer_gpx_export">Экспортировать в GPX</string>
+    <string name="transfer_gpx_import">Импортировать из GPX</string>
+    <string name="transfer_gpx_exported">Экспорт GPX завершён: точек %1$d, треков %2$d</string>
+    <string name="transfer_gpx_preview_title">Импорт GPX</string>
+    <string name="transfer_gpx_preview_text">В файле: точек %1$d, треков %2$d (точек трека %3$d). Точки будут добавлены в избранное, треки — в сохранённые маршруты; время в пути для треков неизвестно и не показывается.</string>
+    <string name="transfer_gpx_skipped">Пропущено треков из одной точки: %1$d.</string>
+    <string name="transfer_gpx_confirm">Импортировать</string>
+    <string name="gpx_group_name">Импорт GPX</string>
+    <string name="offline_title">Офлайн-карты</string>
+    <string name="offline_subtitle">Свои пакеты MBTiles для работы без сети</string>
+    <string name="offline_intro">Подключите свой пакет карт в формате MBTiles: растровый (PNG, JPEG, WebP) или векторный по схеме OpenMapTiles, например подготовленный в QGIS или инструментами OpenMapTiles. Файл копируется в память приложения и проверяется. RusMap не скачивает районы с публичных серверов карт: их правила запрещают массовую загрузку. Подписи векторной карты используют шрифты из сети или кэша, поэтому без сети их может не быть.</string>
+    <string name="offline_rights">Вы отвечаете за право использовать данные пакета. Пока пакет используется, на карте показывается его собственная атрибуция.</string>
+    <string name="offline_import">Выбрать файл MBTiles</string>
+    <string name="offline_copying">Копирование и проверка: %1$s из %2$s</string>
+    <string name="offline_copying_unknown">Копирование и проверка: %1$s</string>
+    <string name="offline_imported">Пакет «%1$s» добавлен</string>
+    <string name="offline_rejected_title">Пакет не принят</string>
+    <string name="offline_use_title">Когда использовать пакет</string>
+    <string name="offline_use_when_offline">Только когда нет сети</string>
+    <string name="offline_use_always">Всегда вместо онлайн-карты</string>
+    <string name="offline_packages_title">Пакеты</string>
+    <string name="offline_none">Не использовать офлайн-пакет</string>
+    <string name="offline_empty">Пакеты ещё не добавлены.</string>
+    <string name="offline_format_vector">Векторный (OpenMapTiles)</string>
+    <string name="offline_format_raster">Растровый (%1$s)</string>
+    <string name="offline_zoom">масштаб %1$d–%2$d</string>
+    <string name="offline_bounds">Границы: широта %1$.2f…%2$.2f, долгота %3$.2f…%4$.2f</string>
+    <string name="offline_attribution">Атрибуция: %1$s</string>
+    <string name="offline_no_attribution">в пакете не указана</string>
+    <string name="offline_delete">Удалить пакет «%1$s»</string>
+    <string name="offline_delete_title">Удалить пакет?</string>
+    <string name="offline_delete_text">Файл пакета «%1$s» будет удалён из памяти приложения.</string>
+    <string name="map_offline_package_banner">Карта из офлайн-пакета «%1$s»</string>
+    <string name="map_offline_package_attribution">Пакет «%1$s»: %2$s</string>
+    <string name="gpx_untitled_point">Точка GPX</string>
+    <string name="gpx_track_start">Начало трека</string>
+    <string name="gpx_track_end">Конец трека</string>
 
     <!-- History -->
     <string name="history_title">История</string>

@@ -1,6 +1,8 @@
 package com.alex.rusmap.ui
 
+import com.alex.rusmap.core.data.gpx.GpxImportPreview
 import com.alex.rusmap.core.data.transfer.UserDataJson
+import com.alex.rusmap.core.domain.geo.PolylineCodec
 import com.alex.rusmap.core.domain.link.DeepLink
 import com.alex.rusmap.core.domain.model.FavoriteGroup
 import com.alex.rusmap.core.domain.model.FavoritePlace
@@ -9,9 +11,12 @@ import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.GroupColor
 import com.alex.rusmap.core.domain.model.GroupIcon
 import com.alex.rusmap.core.domain.model.ProviderEndpoints
+import com.alex.rusmap.core.domain.model.RouteHistoryEntry
 import com.alex.rusmap.core.domain.model.Shortcut
 import com.alex.rusmap.core.domain.model.ShortcutKind
 import com.alex.rusmap.core.domain.model.ThemeMode
+import com.alex.rusmap.core.domain.model.TravelMode
+import com.alex.rusmap.core.domain.model.Waypoint
 import com.alex.rusmap.core.domain.testing.FakeFavoritesRepository
 import com.alex.rusmap.core.domain.testing.FakeHistoryRepository
 import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
@@ -28,21 +33,22 @@ import com.alex.rusmap.ui.favorites.FavoritesViewModel
 import com.alex.rusmap.ui.favorites.GroupFilter
 import com.alex.rusmap.ui.settings.DataTransferViewModel
 import com.alex.rusmap.ui.settings.EndpointField
+import com.alex.rusmap.ui.settings.GpxLabels
 import com.alex.rusmap.ui.settings.SettingsMessage
 import com.alex.rusmap.ui.settings.SettingsViewModel
 import com.alex.rusmap.ui.settings.TransferState
 import com.alex.rusmap.ui.transit.TransitViewModel
+import java.time.Instant
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
-import java.time.Instant
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class FavoritesViewModelTest {
     @get:Rule val main = MainDispatcherRule()
@@ -165,11 +171,66 @@ class DataTransferViewModelTest {
         routeHistory = emptyList(),
     )
 
+    private val gpxLabels = GpxLabels("Импорт GPX", "Точка GPX", "Начало трека", "Конец трека") { it.name }
+
+    @Test
+    fun `gpx export writes favourites and saved routes, import previews and only merges`() = runTest(main.dispatcher) {
+        val station = GeoPoint(37.5547, 126.9707)
+        val hall = GeoPoint(37.5663, 126.9779)
+        val route = RouteHistoryEntry(
+            7, Waypoint(station, "Вокзал"), Waypoint(hall, "Мэрия"), emptyList(), TravelMode.WALK, 1_300.0, 960.0,
+            PolylineCodec.encode(listOf(station, hall)), now,
+        )
+        val repo = FakeUserDataRepository(bundle.copy(routeHistory = listOf(route)))
+        val docs = FakeDocumentStore()
+        val vm = DataTransferViewModel(repo, docs, { now }, "0.2.0", gpxLabels)
+        vm.exportGpx("content://gpx")
+        advanceUntilIdle()
+        assertEquals(TransferState.GpxExported(waypoints = 1, tracks = 1), vm.state.value)
+        assertTrue(docs.files.getValue("content://gpx").contains("""<gpx version="1.1" creator="RusMap 0.2.0""""))
+
+        vm.readGpxForImport("content://gpx")
+        advanceUntilIdle()
+        val preview = assertIs<TransferState.GpxPreview>(vm.state.value)
+        assertEquals(GpxImportPreview(waypoints = 1, tracks = 1, trackPoints = 2, skippedTracks = 0), preview.preview)
+        assertTrue(repo.imports.isEmpty(), "nothing is imported before confirmation")
+        vm.confirmGpxImport()
+        advanceUntilIdle()
+        assertIs<TransferState.Imported>(vm.state.value)
+        val (imported, mode) = repo.imports.single()
+        assertEquals(ImportMode.MERGE, mode, "GPX never replaces existing data")
+        assertEquals("Импорт GPX", imported.groups.single().name)
+        assertEquals("Кофейня", imported.favorites.single().title)
+        assertEquals("Вокзал", imported.routeHistory.single().origin.label)
+    }
+
+    @Test
+    fun `unsafe or empty gpx files are rejected before anything is imported`() = runTest(main.dispatcher) {
+        val repo = FakeUserDataRepository(bundle)
+        val docs = FakeDocumentStore()
+        docs.files["content://xxe"] = """<?xml version="1.0"?><!DOCTYPE gpx [<!ENTITY x SYSTEM "file:///etc/passwd">]>""" +
+            """<gpx xmlns="http://www.topografix.com/GPX/1/1"><wpt lat="1" lon="1"><name>&x;</name></wpt></gpx>"""
+        docs.files["content://empty"] = """<gpx xmlns="http://www.topografix.com/GPX/1/1"/>"""
+        val vm = DataTransferViewModel(repo, docs, { now }, "0.2.0", gpxLabels)
+        vm.readGpxForImport("content://xxe")
+        advanceUntilIdle()
+        assertEquals(
+            TransferState.Invalid(listOf("Файл содержит DOCTYPE или объявления сущностей — такие файлы не принимаются.")),
+            vm.state.value,
+        )
+        vm.readGpxForImport("content://empty")
+        advanceUntilIdle()
+        assertEquals(TransferState.Invalid(listOf("В файле нет ни точек, ни треков.")), vm.state.value)
+        vm.confirmGpxImport()
+        advanceUntilIdle()
+        assertTrue(repo.imports.isEmpty())
+    }
+
     @Test
     fun `export writes versioned json and import previews before applying`() = runTest(main.dispatcher) {
         val repo = FakeUserDataRepository(bundle)
         val docs = FakeDocumentStore()
-        val vm = DataTransferViewModel(repo, docs, { now }, "0.1.0")
+        val vm = DataTransferViewModel(repo, docs, { now }, "0.1.0", gpxLabels)
         vm.export("content://export")
         advanceUntilIdle()
         assertEquals(TransferState.Exported(favorites = 1, groups = 1, historyEntries = 0), vm.state.value)
@@ -191,7 +252,7 @@ class DataTransferViewModelTest {
     fun `invalid files and io failures are reported`() = runTest(main.dispatcher) {
         val docs = FakeDocumentStore()
         docs.files["content://bad"] = """{"format":"other","version":1}"""
-        val vm = DataTransferViewModel(FakeUserDataRepository(bundle), docs, { now }, "0.1.0")
+        val vm = DataTransferViewModel(FakeUserDataRepository(bundle), docs, { now }, "0.1.0", gpxLabels)
         vm.readForImport("content://bad")
         advanceUntilIdle()
         assertEquals(TransferState.Invalid(listOf("Это не файл экспорта RusMap.")), vm.state.value)

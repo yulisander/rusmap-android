@@ -1,5 +1,6 @@
 package com.alex.rusmap.ui
 
+import androidx.lifecycle.SavedStateHandle
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.geo.GeoMath
@@ -24,16 +25,16 @@ import com.alex.rusmap.ui.navigation.NavigationViewModel
 import com.alex.rusmap.ui.route.RouteMessage
 import com.alex.rusmap.ui.route.RouteResult
 import com.alex.rusmap.ui.route.RouteViewModel
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class RouteViewModelTest {
     @get:Rule val main = MainDispatcherRule()
@@ -141,7 +142,7 @@ class NavigationViewModelTest {
     private val destination = Waypoint(GeoPoint(37.57, 126.98), "Цель")
 
     private fun TestScope.createVm() = NavigationViewModel(
-        FakeProviderSource(testProviders(routes = reroutes)), voice, FakeSettingsRepository(), FakeLocationSource(),
+        FakeProviderSource(testProviders(routes = reroutes)), voice, FakeSettingsRepository(), FakeLocationSource(), SavedStateHandle(),
         clock = { testScheduler.currentTime },
     ).also { advanceUntilIdle() }
 

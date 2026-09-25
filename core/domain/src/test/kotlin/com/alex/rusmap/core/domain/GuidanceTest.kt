@@ -188,4 +188,18 @@ class GuidanceTest {
         // Half of the slow first step (150 s) plus the fast second one (100 s); a distance fraction would say 300 s.
         assertEquals(250.0, quarter.durationRemainingSeconds, 1.0)
     }
+
+    @Test
+    fun `gps jitter around a manoeuvre never repeats an announcement`() {
+        val route = testLRoute()
+        val engine = GuidanceEngine(route, GuidanceConfig.LIVE)
+        val sim = RouteSimulator(route.geometry, 10.0)
+        val spoken = mutableListOf<String>()
+        // The matched position jumps back and forth by 10-20 m while approaching and passing the turn at 1000 m.
+        listOf(650, 700, 720, 710, 730, 950, 965, 955, 970, 1010, 995, 1015, 990, 1030, 1100).forEachIndexed { i, meters ->
+            spoken += engine.update(sim.fixAt(meters.toDouble()).position, i * 1_000L, accuracyMeters = 5.0).speech
+        }
+        assertEquals(1, spoken.count { it == "Через 300 метров поверните налево" }, spoken.toString())
+        assertEquals(1, spoken.count { it == "Поверните налево" }, spoken.toString())
+    }
 }

@@ -13,6 +13,7 @@ import com.alex.rusmap.core.domain.model.LocationFix
 import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.PoiCategory
 import com.alex.rusmap.core.domain.model.ShortcutKind
+import com.alex.rusmap.core.domain.offline.OfflinePackage
 
 enum class FollowMode { NONE, FOLLOW, FOLLOW_COMPASS }
 
@@ -21,6 +22,9 @@ sealed interface StyleState {
     data class Ready(val json: String, val facts: StyleFacts, val origin: DataOrigin) : StyleState
     /** Honest degraded mode: coordinate grid only (no basemap could be loaded). */
     data class Fallback(val json: String, val error: AppError?) : StyleState
+
+    /** The basemap comes from a user-supplied offline package (MBTiles); its attribution replaces the online one. */
+    data class Package(val json: String, val facts: StyleFacts?, val pkg: OfflinePackage) : StyleState
 }
 
 sealed interface CameraAction {

@@ -12,13 +12,18 @@ import com.alex.rusmap.core.domain.model.MapStyleChoice
 import com.alex.rusmap.core.domain.model.PlaceNames
 import com.alex.rusmap.core.domain.model.PoiCategory
 import com.alex.rusmap.core.domain.model.ShortcutKind
+import com.alex.rusmap.core.domain.offline.OfflineMapUse
+import com.alex.rusmap.core.domain.offline.OfflinePackage
+import com.alex.rusmap.core.domain.offline.TileFormat
 import com.alex.rusmap.core.domain.testing.FakeFavoritesRepository
 import com.alex.rusmap.core.domain.testing.FakeGeocoder
 import com.alex.rusmap.core.domain.testing.FakePoiProvider
 import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
 import com.alex.rusmap.core.domain.testing.FakeShortcutsRepository
 import com.alex.rusmap.core.domain.testing.testPlace
+import com.alex.rusmap.data.offline.OfflineMapsState
 import com.alex.rusmap.testing.FakeLocationSource
+import com.alex.rusmap.testing.FakeOfflineMaps
 import com.alex.rusmap.testing.FakeProviderSource
 import com.alex.rusmap.testing.FakeStyleSource
 import com.alex.rusmap.testing.MainDispatcherRule
@@ -30,6 +35,12 @@ import com.alex.rusmap.ui.map.MapMessage
 import com.alex.rusmap.ui.map.MapViewModel
 import com.alex.rusmap.ui.map.ReverseState
 import com.alex.rusmap.ui.map.StyleState
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -37,12 +48,6 @@ import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertFalse
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class MapViewModelTest {
     @get:Rule val main = MainDispatcherRule()
@@ -56,9 +61,12 @@ class MapViewModelTest {
     private val style = FakeStyleSource()
     private val location = FakeLocationSource()
     private val online = MutableStateFlow(true)
+    private val offlineMaps = FakeOfflineMaps()
+
+    private fun offlinePackage(format: TileFormat) = OfflinePackage("p1", "Сеул офлайн", null, "© Тестовые данные", format, 5, 14, null, 1_000, 0)
 
     private fun TestScope.createVm(): MapViewModel {
-        val vm = MapViewModel(settings, favorites, shortcuts, providers, style, location, online) { 1_700_000_000_000L }
+        val vm = MapViewModel(settings, favorites, shortcuts, providers, style, location, online, offlineMaps) { 1_700_000_000_000L }
         vm.setDarkTheme(false)
         advanceUntilIdle()
         return vm
@@ -257,5 +265,44 @@ class MapViewModelTest {
         vm.onCameraMoved(CameraPosition(GeoPoint(37.2, 127.2), 15.0), 1.0)
         assertEquals(GeoPoint(37.2, 127.2), vm.finishPickOnMap())
         assertFalse(vm.state.value.pickingOnMap)
+    }
+
+    @Test
+    fun `an offline raster package replaces the basemap only while offline by default`() = runTest(main.dispatcher) {
+        offlineMaps.state.value = OfflineMapsState(listOf(offlinePackage(TileFormat.PNG)), activeId = "p1", use = OfflineMapUse.WHEN_OFFLINE)
+        val vm = createVm()
+        assertIs<StyleState.Ready>(vm.state.value.style, "online: the regular map")
+        online.value = false
+        advanceUntilIdle()
+        val style = assertIs<StyleState.Package>(vm.state.value.style)
+        assertEquals("Сеул офлайн", style.pkg.name)
+        assertTrue(style.json.contains("mbtiles:///data/user/0/com.alex.rusmap/no_backup/offline-maps/p1.mbtiles"), style.json)
+        assertTrue(style.json.contains("\"type\":\"raster\""))
+        online.value = true
+        advanceUntilIdle()
+        assertIs<StyleState.Ready>(vm.state.value.style)
+        offlineMaps.select("p1", OfflineMapUse.ALWAYS)
+        advanceUntilIdle()
+        assertIs<StyleState.Package>(vm.state.value.style, "the user can prefer the package even online")
+        offlineMaps.remove("p1")
+        advanceUntilIdle()
+        assertIs<StyleState.Ready>(vm.state.value.style, "removing the package restores the online map")
+    }
+
+    @Test
+    fun `a vector package reuses the localised style, or a minimal one without it`() = runTest(main.dispatcher) {
+        style.json = """{"version":8,"sources":{"openmaptiles":{"type":"vector","url":"https://tiles.openfreemap.org/planet"}},"layers":[]}"""
+        offlineMaps.state.value = OfflineMapsState(listOf(offlinePackage(TileFormat.PBF)), activeId = "p1", use = OfflineMapUse.ALWAYS)
+        val vm = createVm()
+        val patched = assertIs<StyleState.Package>(vm.state.value.style)
+        assertTrue(patched.json.contains("mbtiles:///"), patched.json)
+        assertFalse(patched.json.contains("tiles.openfreemap.org/planet"), "tiles come from the package, not the network")
+
+        style.json = """{"version":8}"""
+        vm.retryStyle()
+        advanceUntilIdle()
+        val minimal = assertIs<StyleState.Package>(vm.state.value.style)
+        assertEquals("rusmap-offline", minimal.facts?.openMapTilesSourceId)
+        assertTrue(minimal.json.contains("\"source-layer\":\"transportation\""))
     }
 }

@@ -198,7 +198,9 @@ fun SearchOverlay(
                         }
                         item {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Text(stringResource(R.string.search_policy_note), style = MaterialTheme.typography.bodySmall)
+                                // With a user-configured autocomplete service typed text does leave the device: say so.
+                                val note = if (state.remote == RemoteSuggestions.Off) R.string.search_policy_note else R.string.search_remote_note
+                                Text(stringResource(note), style = MaterialTheme.typography.bodySmall)
                                 if (!state.saveHistory) {
                                     Text(stringResource(R.string.search_history_disabled), style = MaterialTheme.typography.bodySmall)
                                 }

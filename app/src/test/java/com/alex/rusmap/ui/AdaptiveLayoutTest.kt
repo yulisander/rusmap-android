@@ -20,6 +20,7 @@ import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
 import com.alex.rusmap.core.domain.testing.FakeShortcutsRepository
 import com.alex.rusmap.core.domain.testing.testPlace
 import com.alex.rusmap.testing.FakeLocationSource
+import com.alex.rusmap.testing.FakeOfflineMaps
 import com.alex.rusmap.testing.FakeProviderSource
 import com.alex.rusmap.testing.FakeStyleSource
 import com.alex.rusmap.ui.map.MapUiState
@@ -112,7 +113,7 @@ class AdaptiveLayoutTest {
     fun `the map pane holds search, categories and the place card`() {
         val vm = MapViewModel(
             FakeSettingsRepository(), FakeFavoritesRepository(), FakeShortcutsRepository(), FakeProviderSource(), FakeStyleSource(),
-            FakeLocationSource(), flowOf(true),
+            FakeLocationSource(), flowOf(true), FakeOfflineMaps(),
         ) { 1_700_000_000_000L }
         val place = testPlace("osm:N1", "서울역", 37.5547, 126.9707).copy(names = PlaceNames(local = "서울역", russian = "Сеульский вокзал"))
         var searchOpened = false

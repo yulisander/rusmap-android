@@ -13,6 +13,8 @@ import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.LabelLanguage
 import com.alex.rusmap.core.domain.model.LocationFix
 import com.alex.rusmap.core.domain.model.ProviderEndpoints
+import com.alex.rusmap.core.domain.offline.OfflineMapUse
+import com.alex.rusmap.core.domain.offline.OfflinePackage
 import com.alex.rusmap.core.domain.provider.AutocompleteProvider
 import com.alex.rusmap.core.domain.provider.Geocoder
 import com.alex.rusmap.core.domain.provider.PoiProvider
@@ -28,21 +30,27 @@ import com.alex.rusmap.core.domain.transfer.ImportSummary
 import com.alex.rusmap.core.domain.transfer.UserDataBundle
 import com.alex.rusmap.data.cache.CacheControl
 import com.alex.rusmap.data.location.LocationSource
+import com.alex.rusmap.data.offline.OfflineImportResult
+import com.alex.rusmap.data.offline.OfflineMapsState
+import com.alex.rusmap.data.offline.OfflinePackages
 import com.alex.rusmap.data.providers.ProviderSource
 import com.alex.rusmap.data.providers.Providers
 import com.alex.rusmap.platform.TextDocumentStore
+import java.io.File
+import java.io.IOException
+import java.io.InputStream
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.TestDispatcher
 import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.setMain
 import org.junit.rules.TestWatcher
 import org.junit.runner.Description
-import java.io.IOException
 
 /** Routes Dispatchers.Main (viewModelScope) to a test dispatcher sharing the runTest scheduler. */
 class MainDispatcherRule(val dispatcher: TestDispatcher = StandardTestDispatcher()) : TestWatcher() {
@@ -92,12 +100,12 @@ class FakeLocationSource(
 
 val TEST_STYLE_FACTS = StyleFacts(hasExtrusionLayer = false, openMapTilesSourceId = "openmaptiles", firstSymbolLayerId = "labels")
 
-class FakeStyleSource(var fail: AppError? = null) : StyleSource {
+class FakeStyleSource(var fail: AppError? = null, var json: String = """{"version":8}""") : StyleSource {
     val requests = mutableListOf<Pair<String, LabelLanguage>>()
     override suspend fun load(url: String, language: LabelLanguage): StyleLoad {
         requests += url to language
         val error = fail
-        return if (error != null) StyleLoad.Unavailable(url, error) else StyleLoad.Remote(url, """{"version":8}""", TEST_STYLE_FACTS, DataOrigin.LIVE)
+        return if (error != null) StyleLoad.Unavailable(url, error) else StyleLoad.Remote(url, json, TEST_STYLE_FACTS, DataOrigin.LIVE)
     }
 }
 
@@ -156,3 +164,25 @@ class FakeUserDataRepository(var bundle: UserDataBundle = UserDataBundle.EMPTY) 
         cleared++
     }
 }
+
+/** In-memory offline packages; [importResult] is what the next import returns. */
+class FakeOfflineMaps(initial: OfflineMapsState = OfflineMapsState()) : OfflinePackages {
+    override val state = MutableStateFlow(initial)
+    var importResult: OfflineImportResult = OfflineImportResult.Rejected(listOf("тест"))
+    val importedNames = mutableListOf<String>()
+    override fun fileOf(pkg: OfflinePackage) = File("/data/user/0/com.alex.rusmap/no_backup/offline-maps/${pkg.id}.mbtiles")
+    override suspend fun import(displayName: String, declaredSize: Long?, open: () -> InputStream, onProgress: (Long) -> Unit): OfflineImportResult {
+        importedNames += displayName
+        val bytes = open().use { it.readBytes() }
+        onProgress(bytes.size.toLong())
+        (importResult as? OfflineImportResult.Imported)?.let { imported ->
+            state.update { it.copy(packages = it.packages + imported.pkg, activeId = it.activeId ?: imported.pkg.id) }
+        }
+        return importResult
+    }
+    override suspend fun remove(id: String) = state.update { s ->
+        s.copy(packages = s.packages.filterNot { it.id == id }, activeId = s.activeId.takeUnless { it == id })
+    }
+    override suspend fun select(id: String?, use: OfflineMapUse) = state.update { it.copy(activeId = id, use = use) }
+}
+

@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -111,6 +112,7 @@ fun MapLayer(
         StyleState.Loading -> StyleSpec(null, null)
         is StyleState.Ready -> StyleSpec(s.json, s.facts)
         is StyleState.Fallback -> StyleSpec(s.json, null)
+        is StyleState.Package -> StyleSpec(s.json, s.facts)
     }
     val routeOverlay = if (navState.active && navState.route != null) {
         RouteOverlay(
@@ -194,6 +196,7 @@ private fun MapBanners(state: MapUiState, onRetryStyle: () -> Unit) {
                 onAction = onRetryStyle,
             )
             is StyleState.Ready -> if (style.origin == DataOrigin.CACHED) InfoBanner(stringResource(R.string.map_cached_style_banner), icon = Icons.Filled.CloudOff)
+            is StyleState.Package -> InfoBanner(stringResource(R.string.map_offline_package_banner, style.pkg.name), icon = Icons.Filled.Layers)
             StyleState.Loading -> Unit
         }
     }
@@ -208,7 +211,11 @@ private fun BottomCorner(
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.Bottom) {
         Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ScaleBar(state.metersPerPixel, state.settings.unitSystem)
-            AttributionLabel(onOpenLicenses, Modifier.widthIn(max = 260.dp))
+            // An offline package carries its own attribution (the user is responsible for the data's licence).
+            val packageAttribution = (state.style as? StyleState.Package)?.pkg?.let { pkg ->
+                stringResource(R.string.map_offline_package_attribution, pkg.name, pkg.attribution ?: stringResource(R.string.offline_no_attribution))
+            }
+            AttributionLabel(onOpenLicenses, Modifier.widthIn(max = 260.dp), text = packageAttribution)
         }
         Spacer(Modifier.weight(1f))
         controls()
@@ -277,19 +284,19 @@ fun MapTabOverlay(
 
 /** The measuring panel, place card or results list — floating over the map, or stacked in the tablet pane. */
 @Composable
-private fun MapPanels(state: MapUiState, vm: MapViewModel, placeActions: PlaceActions, panelModifier: Modifier, inPane: Boolean = false) {
+private fun MapPanels(state: MapUiState, vm: MapViewModel, placeActions: PlaceActions, modifier: Modifier, inPane: Boolean = false) {
     val sheet = state.sheet
     val results = state.results
     val measure = state.measure
     when {
-        measure != null -> MeasurePanel(measure, state.settings.unitSystem, vm::undoMeasurePoint, vm::stopMeasure, panelModifier)
+        measure != null -> MeasurePanel(measure, state.settings.unitSystem, vm::undoMeasurePoint, vm::stopMeasure, modifier)
         sheet != null -> PlaceCard(
             sheet = sheet,
             settings = state.settings,
             distanceMeters = GeoMath.distanceMeters(state.distanceReference, sheet.place.location),
             distanceFromMe = state.distanceFromMe,
             actions = placeActions,
-            modifier = panelModifier,
+            modifier = modifier,
             tall = inPane,
         )
         results != null -> ResultsPanel(
@@ -299,7 +306,7 @@ private fun MapPanels(state: MapUiState, vm: MapViewModel, placeActions: PlaceAc
             onSelect = { vm.selectPlace(it, moveCamera = true) },
             onRetry = vm::retryResults,
             onClose = vm::clearResults,
-            modifier = panelModifier,
+            modifier = modifier,
             listMaxHeight = if (inPane) PANE_LIST_MAX_HEIGHT else 260.dp,
         )
         inPane -> Text(
@@ -374,8 +381,11 @@ fun RouteTabOverlay(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            if (!panelsInPane) {
-                val panelModifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).widthIn(max = PANEL_MAX_WIDTH)
+            val panelModifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).widthIn(max = PANEL_MAX_WIDTH)
+            if (panelsInPane) {
+                // Confirm/cancel stay next to the crosshair they act on, also in the two-pane layout.
+                if (mapState.pickingOnMap) PickOnMapPanel(onConfirm = onConfirmPick, onCancel = mapVm::cancelPickOnMap, modifier = panelModifier)
+            } else {
                 if (mapState.pickingOnMap) {
                     PickOnMapPanel(onConfirm = onConfirmPick, onCancel = mapVm::cancelPickOnMap, modifier = panelModifier)
                 } else {
@@ -417,16 +427,14 @@ private fun routePlannerActions(routeVm: RouteViewModel, onPick: (PickTarget, In
     override fun toggleAvoid(avoidance: Avoidance) = routeVm.toggleAvoid(avoidance)
 }
 
-/** Tablet side pane of the route tab: the planner above the results, which take the remaining height. */
+/** Tablet side pane of the route tab: the planner above the results (picking a point on the map is confirmed there). */
 @Composable
 fun RoutePane(
     mapState: MapUiState,
     routeState: RouteUiState,
     units: UnitSystem,
-    mapVm: MapViewModel,
     routeVm: RouteViewModel,
     onPick: (PickTarget, Int?) -> Unit,
-    onConfirmPick: () -> Unit,
     onFitRoute: () -> Unit,
     onStartNavigation: (Route) -> Unit,
     onStartPreview: (Route) -> Unit,
@@ -437,10 +445,8 @@ fun RoutePane(
         Modifier.fillMaxSize().statusBarsPadding().padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        if (mapState.pickingOnMap) {
-            PickOnMapPanel(onConfirm = onConfirmPick, onCancel = mapVm::cancelPickOnMap, modifier = Modifier.fillMaxWidth())
-        } else {
-            RoutePlannerCard(state = routeState, actions = routePlannerActions(routeVm, onPick))
+        RoutePlannerCard(state = routeState, actions = routePlannerActions(routeVm, onPick))
+        if (!mapState.pickingOnMap) {
             RouteResultPanel(
                 state = routeState,
                 units = units,

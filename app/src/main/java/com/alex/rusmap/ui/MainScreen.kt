@@ -78,6 +78,7 @@ import com.alex.rusmap.ui.common.ConfirmDialog
 import com.alex.rusmap.ui.common.appContainer
 import com.alex.rusmap.ui.common.categoryLabelRes
 import com.alex.rusmap.ui.common.errorMessage
+import com.alex.rusmap.ui.common.modeLabelRes
 import com.alex.rusmap.ui.common.rusMapViewModel
 import com.alex.rusmap.ui.common.rusMapViewModelWithState
 import com.alex.rusmap.ui.common.shortcutLabelRes
@@ -113,10 +114,13 @@ import com.alex.rusmap.ui.search.SearchViewModel
 import com.alex.rusmap.ui.search.SuggestionLabels
 import com.alex.rusmap.ui.settings.CachePage
 import com.alex.rusmap.ui.settings.DataTransferViewModel
+import com.alex.rusmap.ui.settings.GpxLabels
 import com.alex.rusmap.ui.settings.LicensesPage
 import com.alex.rusmap.ui.settings.MorePage
 import com.alex.rusmap.ui.settings.MorePageScaffold
 import com.alex.rusmap.ui.settings.MoreRoot
+import com.alex.rusmap.ui.settings.OfflineMapsPage
+import com.alex.rusmap.ui.settings.OfflineMapsViewModel
 import com.alex.rusmap.ui.settings.PrivacyPage
 import com.alex.rusmap.ui.settings.ProvidersPage
 import com.alex.rusmap.ui.settings.SettingsMessage
@@ -143,6 +147,7 @@ class MainViewModels(
     val settings: SettingsViewModel,
     val history: HistoryViewModel,
     val transfer: DataTransferViewModel,
+    val offlineMaps: OfflineMapsViewModel,
 )
 
 @Composable
@@ -150,7 +155,7 @@ fun rememberMainViewModels(): MainViewModels = MainViewModels(
     map = rusMapViewModel { c ->
         MapViewModel(
             c.settingsRepository, c.favoritesRepository, c.shortcutsRepository, c.providerRegistry,
-            c.styleLoader, c.locationClient, c.connectivity.isOnline, c.wallClock,
+            c.styleLoader, c.locationClient, c.connectivity.isOnline, c.offlinePackages, c.wallClock,
         )
     },
     search = rusMapViewModel { c ->
@@ -169,7 +174,19 @@ fun rememberMainViewModels(): MainViewModels = MainViewModels(
     transit = rusMapViewModel { c -> TransitViewModel(c.providerRegistry, c.settingsRepository) },
     settings = rusMapViewModel { c -> SettingsViewModel(c.settingsRepository, c.historyRepository, c.userDataRepository, c.cacheManager) },
     history = rusMapViewModel { c -> HistoryViewModel(c.historyRepository) },
-    transfer = rusMapViewModel { c -> DataTransferViewModel(c.userDataRepository, c.documentStore, c.wallClock, BuildConfig.VERSION_NAME) },
+    transfer = rusMapViewModel { c ->
+        DataTransferViewModel(
+            c.userDataRepository, c.documentStore, c.wallClock, BuildConfig.VERSION_NAME,
+            GpxLabels(
+                groupName = c.string(R.string.gpx_group_name),
+                untitledPoint = c.string(R.string.gpx_untitled_point),
+                trackStart = c.string(R.string.gpx_track_start),
+                trackEnd = c.string(R.string.gpx_track_end),
+                modeLabel = { c.string(modeLabelRes(it)) },
+            ),
+        )
+    },
+    offlineMaps = rusMapViewModel { c -> OfflineMapsViewModel(c.offlinePackages, c.binaryDocuments) },
 )
 
 @Composable
@@ -186,6 +203,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     val settingsState by vms.settings.state.collectAsStateWithLifecycle()
     val historyState by vms.history.state.collectAsStateWithLifecycle()
     val transferState by vms.transfer.state.collectAsStateWithLifecycle()
+    val offlineMapsState by vms.offlineMaps.state.collectAsStateWithLifecycle()
     val pendingLink by appVm.pendingLink.collectAsStateWithLifecycle()
     val settings = mapState.settings
 
@@ -197,9 +215,10 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     var layersOpen by rememberSaveable { mutableStateOf(false) }
     var fullPage by remember { mutableStateOf<FullPage?>(null) }
     var favoriteEditorOpen by remember { mutableStateOf(false) }
-    var showLocationRationale by remember { mutableStateOf(false) }
-    var showNavigationRationale by remember { mutableStateOf(false) }
-    var pendingNavigation by remember { mutableStateOf<Route?>(null) }
+    // Saveable: a rotation or window resize while the permission dialog is open must not lose the user's intent.
+    var showLocationRationale by rememberSaveable { mutableStateOf(false) }
+    var showNavigationRationale by rememberSaveable { mutableStateOf(false) }
+    var pendingNavigationRouteId by rememberSaveable { mutableStateOf<String?>(null) }
     var confirmDemo by remember { mutableStateOf(false) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
@@ -239,11 +258,11 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         val destination = routeState.destination ?: return
         when {
             !container.locationClient.hasPermission() -> {
-                pendingNavigation = route
+                pendingNavigationRouteId = route.id
                 showNavigationRationale = true
             }
             !container.locationClient.isLocationEnabled() -> showLocationDisabled()
-            else -> vms.navigation.startLive(route, destination)
+            else -> vms.navigation.startLive(route, destination, routeState.via)
         }
     }
 
@@ -253,14 +272,15 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         val permanently = !granted && activity != null &&
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION) &&
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
-        val navigationRoute = pendingNavigation
-        pendingNavigation = null
-        vms.map.onLocationPermissionResult(granted, permanently, announce = navigationRoute == null)
-        if (navigationRoute != null) {
-            if (granted) {
-                startLiveNavigation(navigationRoute)
-            } else {
-                scope.launch { snackbar.showSnackbar(resources.getString(R.string.nav_permission_denied)) }
+        val navigationRouteId = pendingNavigationRouteId
+        pendingNavigationRouteId = null
+        vms.map.onLocationPermissionResult(granted, permanently, announce = navigationRouteId == null)
+        if (navigationRouteId != null) {
+            // The route itself lives in RouteViewModel (kept across recreation); start it only if it is still selected.
+            val route = routeState.selectedRoute?.takeIf { it.id == navigationRouteId }
+            when {
+                !granted -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.nav_permission_denied)) }
+                route != null -> startLiveNavigation(route)
             }
         }
     }
@@ -545,7 +565,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             applyPick(Waypoint(point, unnamed + " · " + CoordinateFormatter.decimal(point, 4)))
         }
         val fitRoute: () -> Unit = { routeBounds(routeState)?.let { vms.map.moveCamera(CameraAction.FitBounds(it, maxZoom = 17.0)) } }
-        val startPreview: (Route) -> Unit = { route -> routeState.destination?.let { vms.navigation.startSimulation(route, it) } }
+        val startPreview: (Route) -> Unit = { route -> routeState.destination?.let { vms.navigation.startSimulation(route, it, routeState.via) } }
         val shareRoute = {
             val destination = routeState.destination
             if (destination != null) {
@@ -639,10 +659,8 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                                 mapState = mapState,
                                 routeState = routeState,
                                 units = settings.unitSystem,
-                                mapVm = vms.map,
                                 routeVm = vms.route,
                                 onPick = pickRoutePoint,
-                                onConfirmPick = confirmPick,
                                 onFitRoute = fitRoute,
                                 onStartNavigation = ::startLiveNavigation,
                                 onStartPreview = startPreview,
@@ -735,6 +753,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                                 MorePage.LICENSES -> LicensesPage { morePage = MorePage.ROOT }
                                 MorePage.TRANSFER -> TransferPage(transferState, vms.transfer) { morePage = MorePage.ROOT }
                                 MorePage.CACHE -> CachePage(settingsState, vms.settings) { morePage = MorePage.ROOT }
+                                MorePage.OFFLINE -> OfflineMapsPage(offlineMapsState, vms.offlineMaps) { morePage = MorePage.ROOT }
                             }
                             else -> Unit
                         }
@@ -839,7 +858,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         AlertDialog(
             onDismissRequest = {
                 showNavigationRationale = false
-                pendingNavigation = null
+                pendingNavigationRouteId = null
             },
             title = { Text(stringResource(R.string.nav_permission_title)) },
             text = { Text(stringResource(R.string.nav_permission_text)) },
@@ -852,7 +871,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             dismissButton = {
                 TextButton(onClick = {
                     showNavigationRationale = false
-                    pendingNavigation = null
+                    pendingNavigationRouteId = null
                 }) { Text(stringResource(R.string.location_rationale_not_now)) }
             },
         )

@@ -23,6 +23,9 @@ class GuidanceAnnouncer(private val mode: TravelMode) {
     fun onProgress(progress: RouteProgress, nextIsFinal: Boolean = false): String? {
         val next = progress.nextStep ?: return null
         val stepIndex = progress.currentStepIndex + 1
+        // GPS jitter near a manoeuvre can move the match back across a step boundary for a moment; going back must not
+        // re-arm (and repeat) announcements that were already made.
+        if (stepIndex < announcedStep) return null
         if (stepIndex != announcedStep) {
             announcedStep = stepIndex
             announcedFar = false
