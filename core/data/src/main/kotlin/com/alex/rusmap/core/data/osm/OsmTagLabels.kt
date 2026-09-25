@@ -66,11 +66,19 @@ object OsmTagLabels {
         "railway" to "Железная дорога", "place" to "Населённый пункт", "natural" to "Природный объект",
     )
 
-    fun label(key: String?, value: String?): String? {
+    /** [tags] refine the label where the main tag is too broad (a subway station is tagged railway=station). */
+    fun label(key: String?, value: String?, tags: Map<String, String> = emptyMap()): String? {
         if (key.isNullOrBlank()) return null
+        if (("$key/$value" == "railway/station" || "$key/$value" == "public_transport/station") &&
+            (tags["station"] == "subway" || tags["subway"] == "yes")
+        ) {
+            return SUBWAY_STATION
+        }
         labels["$key/$value"]?.let { return it }
         return keyLabels[key]
     }
+
+    private const val SUBWAY_STATION = "Станция метро"
 
     fun category(key: String?, value: String?): PoiCategory? = when ("$key/$value") {
         "amenity/restaurant", "amenity/fast_food", "amenity/food_court" -> PoiCategory.FOOD

@@ -77,7 +77,7 @@ object NominatimParser {
             id = osmRef?.key ?: "nominatim:${placeId ?: "$latitude,$longitude"}",
             names = names,
             location = GeoPoint(latitude, longitude),
-            typeLabel = OsmTagLabels.label(category, type),
+            typeLabel = OsmTagLabels.label(category, type, tags),
             rawCategory = category,
             rawType = type,
             category = OsmTagLabels.category(category, type),

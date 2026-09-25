@@ -120,7 +120,7 @@ class OverpassPoiProvider(
                     latin = tags["name:ko-Latn"],
                 ),
                 location = GeoPoint(latitude, longitude),
-                typeLabel = OsmTagLabels.label(key, value),
+                typeLabel = OsmTagLabels.label(key, value, tags),
                 rawCategory = key,
                 rawType = value,
                 category = OsmTagLabels.category(key, value),

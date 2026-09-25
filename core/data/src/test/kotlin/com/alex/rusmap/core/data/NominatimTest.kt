@@ -53,6 +53,18 @@ class NominatimTest {
     }
 
     @Test
+    fun `subway stations are labelled as metro stations`() {
+        val body = """[{"osm_type":"node","osm_id":2,"lat":"37.566","lon":"126.982","category":"railway","type":"station",
+            "name":"을지로입구","extratags":{"station":"subway","subway":"yes"}},
+            {"osm_type":"node","osm_id":3,"lat":"37.555","lon":"126.972","category":"railway","type":"station",
+            "name":"서울역","extratags":{"station":"train"}}]"""
+        val (metro, train) = NominatimParser.parseSearch(body)
+        assertEquals("Станция метро", metro.typeLabel)
+        assertEquals(PoiCategory.TRANSIT, metro.category)
+        assertEquals("Железнодорожная станция", train.typeLabel)
+    }
+
+    @Test
     fun `reverse parsing handles empty names, null tags and errors`() {
         val place = NominatimParser.parseReverse(Fixtures.read("nominatim_reverse.json"))!!
         assertNull(place.names.primary)
