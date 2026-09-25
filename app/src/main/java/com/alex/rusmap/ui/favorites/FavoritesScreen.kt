@@ -235,7 +235,14 @@ private fun ShortcutsRow(shortcuts: Map<ShortcutKind, Shortcut>, actions: Favori
                     if (shortcut == null) {
                         Text(stringResource(R.string.shortcut_not_set), style = MaterialTheme.typography.bodySmall)
                     } else {
-                        Text(shortcut.address ?: shortcut.title, style = MaterialTheme.typography.bodySmall, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                        // The place and its address; older versions stored the label («Дом») as the title.
+                        val place = shortcut.title.takeIf { it.isNotBlank() && it != label }
+                        Text(
+                            listOfNotNull(place, shortcut.address).distinct().joinToString(" · ").ifEmpty { label },
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                         TextButton(onClick = { onClear(kind) }) { Text(stringResource(R.string.shortcut_clear)) }
                     }
                 }

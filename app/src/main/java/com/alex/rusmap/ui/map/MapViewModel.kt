@@ -418,10 +418,12 @@ class MapViewModel(
         }
     }
 
-    fun setShortcut(kind: ShortcutKind, title: String) {
+    /** Makes the open place Home/Work, remembering the place's own name ([fallbackTitle] only for unnamed points). */
+    fun setShortcut(kind: ShortcutKind, fallbackTitle: String) {
         val place = _state.value.sheet?.place ?: return
         viewModelScope.launch {
-            shortcutsRepository.setShortcut(Shortcut(kind, title, place.location, place.address?.shortLine(), wallClock.nowMillis()))
+            val shortcut = Shortcut(kind, place.title(fallbackTitle), place.location, place.address?.shortLine(), wallClock.nowMillis())
+            shortcutsRepository.setShortcut(shortcut)
             showMessage(MapMessage.ShortcutSaved(kind))
         }
     }

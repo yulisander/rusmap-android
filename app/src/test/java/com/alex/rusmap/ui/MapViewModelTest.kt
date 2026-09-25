@@ -191,6 +191,8 @@ class MapViewModelTest {
         vm.setShortcut(ShortcutKind.HOME, "Дом")
         advanceUntilIdle()
         assertEquals(ShortcutKind.HOME, shortcuts.shortcuts.value.single().kind)
+        // Emulator QA: Home showed «Дом / Дом» — the label was stored instead of the place, so nobody could tell which.
+        assertEquals("Кофейня", shortcuts.shortcuts.value.single().title)
         vm.removeFavorite()
         advanceUntilIdle()
         assertTrue(favorites.favorites.value.isEmpty())
