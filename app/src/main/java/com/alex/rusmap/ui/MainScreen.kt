@@ -75,6 +75,7 @@ import com.alex.rusmap.core.domain.model.ThemeMode
 import com.alex.rusmap.core.domain.model.Waypoint
 import com.alex.rusmap.platform.ExternalActions
 import com.alex.rusmap.ui.common.ConfirmDialog
+import com.alex.rusmap.ui.common.OneShotMessageEffect
 import com.alex.rusmap.ui.common.appContainer
 import com.alex.rusmap.ui.common.categoryLabelRes
 import com.alex.rusmap.ui.common.errorMessage
@@ -321,9 +322,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     }
 
     // --- One-shot messages ------------------------------------------------------------------------------
-    LaunchedEffect(mapState.message) {
-        val message = mapState.message ?: return@LaunchedEffect
-        vms.map.onMessageShown()
+    OneShotMessageEffect(mapState.message, onConsumed = vms.map::onMessageShown) { message ->
         when (message) {
             is MapMessage.Error -> snackbar.showSnackbar(errorMessage(resources, message.error))
             MapMessage.ZoomInForNearby -> snackbar.showSnackbar(resources.getString(R.string.map_zoom_in_for_nearby))
@@ -360,14 +359,10 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             }
         }
     }
-    LaunchedEffect(routeState.message) {
-        val message = routeState.message ?: return@LaunchedEffect
-        vms.route.onMessageShown()
+    OneShotMessageEffect(routeState.message, onConsumed = vms.route::onMessageShown) { message ->
         if (message == RouteMessage.MyLocationUnknown) snackbar.showSnackbar(resources.getString(R.string.route_my_location_unknown))
     }
-    LaunchedEffect(navState.message) {
-        val message = navState.message ?: return@LaunchedEffect
-        vms.navigation.onMessageShown()
+    OneShotMessageEffect(navState.message, onConsumed = vms.navigation::onMessageShown) { message ->
         when (message) {
             NavMessage.Rerouted -> snackbar.showSnackbar(resources.getString(R.string.nav_preview_rerouted))
             is NavMessage.RerouteFailed -> snackbar.showSnackbar(
@@ -379,9 +374,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             NavMessage.NoLocationFix -> snackbar.showSnackbar(resources.getString(R.string.nav_no_fix))
         }
     }
-    LaunchedEffect(settingsState.message) {
-        val message = settingsState.message ?: return@LaunchedEffect
-        vms.settings.onMessageShown()
+    OneShotMessageEffect(settingsState.message, onConsumed = vms.settings::onMessageShown) { message ->
         val text = when (message) {
             SettingsMessage.Cleared -> R.string.settings_cleared
             SettingsMessage.CacheCleared -> R.string.cache_cleared
@@ -440,7 +433,8 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                 searchPurpose = SearchPurpose.Explore
                 vms.search.runQuery(link.query, mapState.visibleArea)
             }
-            is DeepLink.Invalid -> snackbar.showSnackbar(resources.getString(R.string.error_deep_link, link.reason))
+            // onDeepLinkHandled() restarts this effect: the snackbar must outlive it.
+            is DeepLink.Invalid -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.error_deep_link, link.reason)) }
         }
     }
 

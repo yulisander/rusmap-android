@@ -1,8 +1,11 @@
 package com.alex.rusmap.ui
 
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -27,6 +30,7 @@ import com.alex.rusmap.core.domain.route.RouteProgressTracker
 import com.alex.rusmap.core.domain.testing.testLRoute
 import com.alex.rusmap.core.domain.testing.testPlace
 import com.alex.rusmap.core.domain.usecase.SearchScope
+import com.alex.rusmap.ui.common.OneShotMessageEffect
 import com.alex.rusmap.ui.map.PlaceSheet
 import com.alex.rusmap.ui.navigation.NavUiState
 import com.alex.rusmap.ui.navigation.NavigationActions
@@ -263,6 +267,32 @@ class ComposeScreensTest {
         compose.onNodeWithText("Найти").assertIsNotEnabled()
         compose.onNodeWithText("Подсказки берутся только из вашей истории и избранного", substring = true).assertIsDisplayed()
         assertEquals(0, submitted)
+    }
+
+    @Test
+    fun oneShotMessagesStayOnScreenAfterBeingConsumed() {
+        // Field QA: denying location showed no feedback — the consumed message restarted the effect showing it.
+        val snackbar = SnackbarHostState()
+        var message by mutableStateOf<String?>(null)
+        var consumed = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                OneShotMessageEffect(message, onConsumed = {
+                    consumed++
+                    message = null
+                }) { snackbar.showSnackbar(it) }
+                SnackbarHost(snackbar)
+            }
+        }
+        message = "Доступ к геолокации не предоставлен"
+        Snapshot.sendApplyNotifications()
+        repeat(5) { compose.mainClock.advanceTimeByFrame() }
+        compose.mainClock.advanceTimeBy(1_000)
+        compose.onNodeWithText("Доступ к геолокации не предоставлен").assertIsDisplayed()
+        assertEquals(1, consumed, "consumed once, so it is not repeated after recreation")
+        compose.mainClock.advanceTimeBy(10_000)
+        assertEquals(0, compose.onAllNodesWithText("Доступ к геолокации не предоставлен").fetchSemanticsNodes().size)
     }
 
     private class RecordingSearchActions : SearchActions {
