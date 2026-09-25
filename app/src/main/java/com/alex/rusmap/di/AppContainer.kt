@@ -1,0 +1,76 @@
+package com.alex.rusmap.di
+
+import android.app.Application
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.preferencesDataStoreFile
+import com.alex.rusmap.BuildConfig
+import com.alex.rusmap.core.data.http.HttpClients
+import com.alex.rusmap.core.data.http.HttpGateway
+import com.alex.rusmap.core.data.http.UserAgent
+import com.alex.rusmap.core.data.style.MapStyleLoader
+import com.alex.rusmap.core.domain.repository.FavoritesRepository
+import com.alex.rusmap.core.domain.repository.HistoryRepository
+import com.alex.rusmap.core.domain.repository.SettingsRepository
+import com.alex.rusmap.core.domain.repository.ShortcutsRepository
+import com.alex.rusmap.core.domain.repository.UserDataRepository
+import com.alex.rusmap.core.domain.route.VoiceGuide
+import com.alex.rusmap.core.domain.util.WallClock
+import com.alex.rusmap.data.cache.CacheManager
+import com.alex.rusmap.data.connectivity.ConnectivityObserver
+import com.alex.rusmap.data.local.RusMapDatabase
+import com.alex.rusmap.data.location.LocationClient
+import com.alex.rusmap.data.providers.ProviderRegistry
+import com.alex.rusmap.data.repository.DataStoreSettingsRepository
+import com.alex.rusmap.data.repository.RoomFavoritesRepository
+import com.alex.rusmap.data.repository.RoomHistoryRepository
+import com.alex.rusmap.data.repository.RoomShortcutsRepository
+import com.alex.rusmap.data.repository.RoomUserDataRepository
+import com.alex.rusmap.platform.AndroidVoiceGuide
+import com.alex.rusmap.platform.ContentResolverDocumentStore
+import com.alex.rusmap.platform.TextDocumentStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import okhttp3.OkHttpClient
+import java.io.File
+
+/**
+ * Small explicit dependency container (chosen over Hilt/Koin for build reliability and zero reflection).
+ * Everything is created lazily on first use.
+ */
+class AppContainer(private val app: Application) {
+    val appScope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    val wallClock: WallClock = WallClock.SYSTEM
+
+    val userAgent: String = UserAgent.build(BuildConfig.VERSION_NAME, BuildConfig.PROVIDER_CONTACT)
+
+    val apiHttpClient: OkHttpClient by lazy { HttpClients.create(userAgent, File(app.cacheDir, "provider-http")) }
+    val mapHttpClient: OkHttpClient by lazy { HttpClients.createForMap(userAgent) }
+    val httpGateway: HttpGateway by lazy { HttpGateway(apiHttpClient) }
+
+    private val database: RusMapDatabase by lazy { RusMapDatabase.build(app) }
+    private val dataStore: DataStore<Preferences> by lazy {
+        PreferenceDataStoreFactory.create(produceFile = { app.preferencesDataStoreFile("settings") })
+    }
+
+    val settingsRepository: SettingsRepository by lazy { DataStoreSettingsRepository(dataStore) }
+    val favoritesRepository: FavoritesRepository by lazy { RoomFavoritesRepository(database, wallClock) }
+    val shortcutsRepository: ShortcutsRepository by lazy { RoomShortcutsRepository(database) }
+    val historyRepository: HistoryRepository by lazy { RoomHistoryRepository(database, wallClock) }
+    val userDataRepository: UserDataRepository by lazy { RoomUserDataRepository(database) }
+
+    val providerRegistry: ProviderRegistry by lazy {
+        ProviderRegistry(settingsRepository.settings, httpGateway, appScope, wallClock)
+    }
+    val styleLoader: MapStyleLoader by lazy { MapStyleLoader(httpGateway) }
+    val locationClient: LocationClient by lazy { LocationClient(app) }
+    val connectivity: ConnectivityObserver by lazy { ConnectivityObserver(app) }
+    val voiceGuide: VoiceGuide by lazy { AndroidVoiceGuide(app) }
+    val documentStore: TextDocumentStore by lazy { ContentResolverDocumentStore(app.contentResolver) }
+    val cacheManager: CacheManager by lazy { CacheManager(app, apiHttpClient) }
+
+    /** App-language (Russian) string for view-model helpers that must not hold an Activity context. */
+    fun string(id: Int): String = app.getString(id)
+}

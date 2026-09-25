@@ -1,0 +1,342 @@
+package com.alex.rusmap.ui.map
+
+import android.Manifest
+import android.annotation.SuppressLint
+import android.content.Context
+import android.content.pm.PackageManager
+import android.location.Location
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLayoutDirection
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.alex.rusmap.core.data.style.StyleFacts
+import com.alex.rusmap.core.domain.geo.GeoMath
+import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.CameraPosition
+import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.LocationFix
+import org.maplibre.android.camera.CameraUpdateFactory
+import org.maplibre.android.geometry.LatLng
+import org.maplibre.android.geometry.LatLngBounds
+import org.maplibre.android.location.LocationComponentActivationOptions
+import org.maplibre.android.location.LocationComponentOptions
+import org.maplibre.android.location.OnCameraTrackingChangedListener
+import org.maplibre.android.location.modes.CameraMode
+import org.maplibre.android.location.modes.RenderMode
+import org.maplibre.android.maps.MapLibreMap
+import org.maplibre.android.maps.MapLibreMapOptions
+import org.maplibre.android.maps.MapView
+import org.maplibre.android.maps.Style
+import org.maplibre.android.camera.CameraPosition as MlCameraPosition
+
+/** Callbacks from the native map to the view models. */
+interface MapHostListener {
+    fun onMapClick(point: GeoPoint, featureId: String?)
+    fun onMapLongClick(point: GeoPoint)
+    fun onCameraMove(camera: CameraPosition, metersPerPixel: Double?)
+    fun onCameraIdle(camera: CameraPosition, visibleArea: BoundingBox?, metersPerPixel: Double?)
+    fun onTrackingDismissed()
+    fun onMapLoadFailed()
+}
+
+/** The style to render and the facts needed for 3D buildings; null json keeps the current style. */
+data class StyleSpec(val json: String?, val facts: StyleFacts?)
+
+/**
+ * MapLibre Native `MapView` embedded with [AndroidView]. Owns only rendering concerns: lifecycle,
+ * style/overlay installation, camera commands and the location puck. All state lives in view models.
+ */
+@SuppressLint("MissingPermission") // Location component is only enabled after an explicit permission check.
+@Composable
+fun MapLibreHost(
+    startCamera: CameraPosition,
+    style: StyleSpec,
+    render: MapRenderModel,
+    colors: OverlayColors,
+    command: CameraCommand?,
+    onCommandConsumed: (Long) -> Unit,
+    myLocation: LocationFix?,
+    locationPermission: Boolean,
+    followMode: FollowMode,
+    navigationCamera: GeoPoint?,
+    navigationBearing: Double?,
+    fitPadding: PaddingValues,
+    contentDescription: String,
+    listener: MapHostListener,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val density = LocalDensity.current
+    val layoutDirection = LocalLayoutDirection.current
+    val currentListener by rememberUpdatedState(listener)
+    val currentFollow by rememberUpdatedState(followMode)
+    val mapView = remember {
+        val options = MapLibreMapOptions.createFromAttributes(context)
+            .camera(startCamera.toMapLibre())
+            .compassEnabled(false)
+            .logoEnabled(false)
+            .attributionEnabled(false)
+            .maxPitchPreference(CameraPosition.MAX_TILT)
+            .minZoomPreference(1.0)
+        MapView(context, options).apply { onCreate(null) }
+    }
+    var map by remember { mutableStateOf<MapLibreMap?>(null) }
+    var loadedStyle by remember { mutableStateOf<Style?>(null) }
+
+    MapViewLifecycle(mapView)
+
+    LaunchedEffect(mapView) {
+        mapView.addOnDidFailLoadingMapListener { currentListener.onMapLoadFailed() }
+        mapView.getMapAsync { m ->
+            m.uiSettings.isCompassEnabled = false
+            m.uiSettings.isLogoEnabled = false
+            m.uiSettings.isAttributionEnabled = false
+            m.addOnMapClickListener { latLng ->
+                val screen = m.projection.toScreenLocation(latLng)
+                val feature = runCatching {
+                    m.queryRenderedFeatures(screen, MapOverlays.LAYER_RESULTS, MapOverlays.LAYER_FAVORITES)
+                }.getOrNull()?.firstOrNull { it.hasProperty(MapOverlays.PROP_ID) }
+                currentListener.onMapClick(latLng.toGeoPoint(), feature?.getStringProperty(MapOverlays.PROP_ID))
+                true
+            }
+            m.addOnMapLongClickListener { latLng ->
+                currentListener.onMapLongClick(latLng.toGeoPoint())
+                true
+            }
+            m.addOnCameraMoveListener { currentListener.onCameraMove(m.cameraPosition.toDomain(), m.metersPerPixel()) }
+            m.addOnCameraIdleListener {
+                currentListener.onCameraIdle(m.cameraPosition.toDomain(), m.visibleArea(), m.metersPerPixel())
+            }
+            map = m
+        }
+    }
+
+    LaunchedEffect(map, style.json) {
+        val m = map ?: return@LaunchedEffect
+        val json = style.json ?: return@LaunchedEffect
+        loadedStyle = null
+        m.setStyle(Style.Builder().fromJson(json)) { loaded ->
+            runCatching { MapOverlays.install(context, loaded, style.facts, colors) }
+            loadedStyle = loaded
+        }
+    }
+
+    LaunchedEffect(loadedStyle, render.results) { loadedStyle?.let { MapOverlays.setResults(it, render.results) } }
+    LaunchedEffect(loadedStyle, render.selected) { loadedStyle?.let { MapOverlays.setSelected(it, render.selected) } }
+    LaunchedEffect(loadedStyle, render.favorites) { loadedStyle?.let { MapOverlays.setFavorites(it, render.favorites) } }
+    LaunchedEffect(loadedStyle, render.route) { loadedStyle?.let { MapOverlays.setRoute(it, render.route) } }
+    LaunchedEffect(loadedStyle, render.measure) { loadedStyle?.let { MapOverlays.setMeasure(it, render.measure) } }
+    LaunchedEffect(loadedStyle, render.simulated) { loadedStyle?.let { MapOverlays.setSimulated(it, render.simulated) } }
+    LaunchedEffect(loadedStyle, render.buildings3d) { loadedStyle?.let { MapOverlays.setBuildings3d(it, render.buildings3d) } }
+
+    // Location puck: activated per style, enabled only with a granted permission.
+    LaunchedEffect(map, loadedStyle, locationPermission) {
+        val m = map ?: return@LaunchedEffect
+        val s = loadedStyle ?: return@LaunchedEffect
+        val component = m.locationComponent
+        if (!component.isLocationComponentActivated) {
+            component.activateLocationComponent(
+                LocationComponentActivationOptions.Builder(context, s)
+                    .useDefaultLocationEngine(false)
+                    .locationComponentOptions(LocationComponentOptions.builder(context).pulseEnabled(false).build())
+                    .build(),
+            )
+            component.addOnCameraTrackingChangedListener(object : OnCameraTrackingChangedListener {
+                override fun onCameraTrackingDismissed() {
+                    if (currentFollow != FollowMode.NONE) currentListener.onTrackingDismissed()
+                }
+
+                override fun onCameraTrackingChanged(currentMode: Int) = Unit
+            })
+        }
+        component.isLocationComponentEnabled = locationPermission && hasLocationPermission(context)
+        if (component.isLocationComponentEnabled) component.renderMode = RenderMode.COMPASS
+    }
+
+    LaunchedEffect(map, loadedStyle, myLocation) {
+        val component = map?.locationComponent ?: return@LaunchedEffect
+        val fix = myLocation ?: return@LaunchedEffect
+        if (loadedStyle == null || !component.isLocationComponentActivated || !component.isLocationComponentEnabled) {
+            return@LaunchedEffect
+        }
+        component.forceLocationUpdate(fix.toAndroidLocation())
+    }
+
+    LaunchedEffect(map, loadedStyle, followMode, locationPermission) {
+        val component = map?.locationComponent ?: return@LaunchedEffect
+        if (loadedStyle == null || !component.isLocationComponentActivated || !component.isLocationComponentEnabled) {
+            return@LaunchedEffect
+        }
+        component.cameraMode = when (followMode) {
+            FollowMode.NONE -> CameraMode.NONE
+            FollowMode.FOLLOW -> CameraMode.TRACKING_GPS_NORTH
+            FollowMode.FOLLOW_COMPASS -> CameraMode.TRACKING_COMPASS
+        }
+    }
+
+    // Navigation preview camera follows the simulated vehicle.
+    LaunchedEffect(map, navigationCamera, navigationBearing) {
+        val m = map ?: return@LaunchedEffect
+        val target = navigationCamera ?: return@LaunchedEffect
+        val position = MlCameraPosition.Builder()
+            .target(LatLng(target.latitude, target.longitude))
+            .zoom(maxOf(m.cameraPosition.zoom, 16.0))
+            .tilt(45.0)
+            .bearing(navigationBearing ?: m.cameraPosition.bearing)
+            .build()
+        m.easeCamera(CameraUpdateFactory.newCameraPosition(position), 900)
+    }
+
+    LaunchedEffect(map, command?.id) {
+        val m = map ?: return@LaunchedEffect
+        val cmd = command ?: return@LaunchedEffect
+        val padding = with(density) {
+            intArrayOf(
+                fitPadding.calculateLeftPadding(layoutDirection).roundToPx(),
+                fitPadding.calculateTopPadding().roundToPx(),
+                fitPadding.calculateRightPadding(layoutDirection).roundToPx(),
+                fitPadding.calculateBottomPadding().roundToPx(),
+            )
+        }
+        applyCommand(m, cmd.action, padding)
+        onCommandConsumed(cmd.id)
+    }
+
+    AndroidView(
+        factory = { mapView },
+        modifier = modifier.semantics { this.contentDescription = contentDescription },
+    )
+}
+
+private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArray) {
+    val current = map.cameraPosition
+    when (action) {
+        is CameraAction.MoveTo -> {
+            val position = MlCameraPosition.Builder(current)
+                .target(LatLng(action.target.latitude, action.target.longitude))
+                .zoom(action.zoom ?: current.zoom)
+                .build()
+            map.animateCamera(CameraUpdateFactory.newCameraPosition(position), ANIMATION_MS)
+        }
+        is CameraAction.FitBounds -> {
+            val box = action.box
+            if (box.north - box.south < 1e-5 && box.east - box.west < 1e-5) {
+                applyCommand(map, CameraAction.MoveTo(box.center, action.maxZoom), padding)
+                return
+            }
+            val bounds = LatLngBounds.from(box.north, box.east, box.south, box.west)
+            val fitted = runCatching { map.getCameraForLatLngBounds(bounds, padding) }.getOrNull()
+            if (fitted != null) {
+                val position = MlCameraPosition.Builder(fitted).zoom(minOf(fitted.zoom, action.maxZoom)).bearing(0.0).build()
+                map.animateCamera(CameraUpdateFactory.newCameraPosition(position), ANIMATION_MS)
+            }
+        }
+        CameraAction.ResetNorth -> map.animateCamera(
+            CameraUpdateFactory.newCameraPosition(MlCameraPosition.Builder(current).bearing(0.0).build()),
+            ANIMATION_MS,
+        )
+        is CameraAction.Tilt -> map.animateCamera(
+            CameraUpdateFactory.newCameraPosition(MlCameraPosition.Builder(current).tilt(action.degrees).build()),
+            ANIMATION_MS,
+        )
+        is CameraAction.ZoomBy -> map.animateCamera(CameraUpdateFactory.zoomBy(action.delta), ANIMATION_MS)
+    }
+}
+
+private const val ANIMATION_MS = 600
+
+@Composable
+private fun MapViewLifecycle(mapView: MapView) {
+    val lifecycle = LocalLifecycleOwner.current.lifecycle
+    DisposableEffect(lifecycle, mapView) {
+        var started = false
+        var resumed = false
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START -> if (!started) {
+                    mapView.onStart()
+                    started = true
+                }
+                Lifecycle.Event.ON_RESUME -> if (started && !resumed) {
+                    mapView.onResume()
+                    resumed = true
+                }
+                Lifecycle.Event.ON_PAUSE -> if (resumed) {
+                    mapView.onPause()
+                    resumed = false
+                }
+                Lifecycle.Event.ON_STOP -> if (started) {
+                    mapView.onStop()
+                    started = false
+                }
+                else -> Unit
+            }
+        }
+        lifecycle.addObserver(observer)
+        onDispose {
+            lifecycle.removeObserver(observer)
+            if (resumed) mapView.onPause()
+            if (started) mapView.onStop()
+            mapView.onDestroy()
+        }
+    }
+}
+
+private fun hasLocationPermission(context: Context): Boolean =
+    ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) == PackageManager.PERMISSION_GRANTED ||
+        ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION) == PackageManager.PERMISSION_GRANTED
+
+private fun LatLng.toGeoPoint() = GeoPoint(latitude.coerceIn(-90.0, 90.0), GeoMath.normalizeLongitude(longitude))
+
+private fun MlCameraPosition.toDomain(): CameraPosition {
+    val t = target ?: LatLng(CameraPosition.DEFAULT.target.latitude, CameraPosition.DEFAULT.target.longitude)
+    return CameraPosition(GeoPoint(t.latitude.coerceIn(-90.0, 90.0), GeoMath.normalizeLongitude(t.longitude)), zoom, bearing, tilt)
+        .sanitized()
+}
+
+private fun CameraPosition.toMapLibre(): MlCameraPosition = MlCameraPosition.Builder()
+    .target(LatLng(target.latitude, target.longitude))
+    .zoom(zoom)
+    .bearing(bearing)
+    .tilt(tilt)
+    .build()
+
+private fun MapLibreMap.metersPerPixel(): Double? {
+    val lat = cameraPosition.target?.latitude ?: return null
+    return runCatching { projection.getMetersPerPixelAtLatitude(lat) }.getOrNull()
+}
+
+private fun MapLibreMap.visibleArea(): BoundingBox? = runCatching {
+    val bounds = projection.visibleRegion.latLngBounds
+    BoundingBox(
+        south = bounds.latitudeSouth.coerceIn(-90.0, 90.0),
+        west = bounds.longitudeWest.coerceIn(-180.0, 180.0),
+        north = bounds.latitudeNorth.coerceIn(-90.0, 90.0),
+        east = bounds.longitudeEast.coerceIn(-180.0, 180.0),
+    )
+}.getOrNull()
+
+private fun LocationFix.toAndroidLocation(): Location = Location("rusmap").apply {
+    latitude = point.latitude
+    longitude = point.longitude
+    time = timeMillis
+    accuracyMeters?.let { accuracy = it }
+    bearingDegrees?.let { bearing = it }
+    speedMetersPerSecond?.let { speed = it }
+}

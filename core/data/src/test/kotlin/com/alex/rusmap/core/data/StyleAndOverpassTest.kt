@@ -102,3 +102,35 @@ class StyleAndOverpassTest {
         assertNull(OverpassPoiProvider.parse("""{"elements":[],"remark":"runtime error: Query timed out"}"""))
     }
 }
+
+class EndpointAndStyleLoaderTest {
+    @Test
+    fun `endpoint validation accepts https bases only`() {
+        assertEquals(
+            com.alex.rusmap.core.data.http.EndpointValidator.Result.Valid("https://nominatim.example.org/api/"),
+            com.alex.rusmap.core.data.http.EndpointValidator.validate("  https://nominatim.example.org/api "),
+        )
+        listOf("", "ftp://x.org/", "http://insecure.example.org/", "https://user:pw@x.org/", "https://x.org/?q=1", "not a url")
+            .forEach { assertTrue(com.alex.rusmap.core.data.http.EndpointValidator.validate(it) is com.alex.rusmap.core.data.http.EndpointValidator.Result.Invalid, it) }
+    }
+
+    @Test
+    fun `style loader localises remote styles and reports failures`() = kotlinx.coroutines.test.runTest {
+        val server = okhttp3.mockwebserver.MockWebServer()
+        server.start()
+        try {
+            server.enqueue(jsonResponse("""{"version":8,"sources":{},"layers":[{"id":"l","type":"symbol","layout":{"text-field":"{name}"}}]}"""))
+            val loader = com.alex.rusmap.core.data.style.MapStyleLoader(testGateway())
+            val ok = loader.load(server.url("/styles/liberty").toString(), LabelLanguage.RUSSIAN_WITH_LOCAL)
+            assertTrue(ok is com.alex.rusmap.core.data.style.StyleLoad.Remote && ok.json.contains("name:ru"), ok.toString())
+            server.enqueue(jsonResponse("gone", code = 404))
+            val missing = loader.load(server.url("/styles/none").toString(), LabelLanguage.LOCAL)
+            assertEquals(
+                com.alex.rusmap.core.data.style.StyleLoad.Unavailable(server.url("/styles/none").toString(), com.alex.rusmap.core.domain.error.AppError.Http(404)),
+                missing,
+            )
+        } finally {
+            server.shutdown()
+        }
+    }
+}

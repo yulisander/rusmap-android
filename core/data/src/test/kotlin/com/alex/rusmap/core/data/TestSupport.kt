@@ -20,7 +20,7 @@ internal fun jsonResponse(body: String, code: Int = 200) = MockResponse()
 internal const val TEST_UA = "RusMap-Android/test (com.alex.rusmap; open-data map client)"
 
 internal fun testClient(cacheDir: File? = null, ttlByHost: Map<String, Long> = emptyMap()): OkHttpClient =
-    HttpClients.create(TEST_UA, cacheDir, ttlByHost)
+    HttpClients.create(TEST_UA, cacheDir, { url -> ttlByHost[url.host] })
 
 internal fun testGateway(cacheDir: File? = null, ttlByHost: Map<String, Long> = emptyMap()) =
     HttpGateway(testClient(cacheDir, ttlByHost))

@@ -1,0 +1,105 @@
+package com.alex.rusmap.ui.map
+
+import com.alex.rusmap.core.data.style.StyleFacts
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.geo.GeoMath
+import com.alex.rusmap.core.domain.model.AppSettings
+import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.CameraPosition
+import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.model.FavoritePlace
+import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.LocationFix
+import com.alex.rusmap.core.domain.model.Place
+import com.alex.rusmap.core.domain.model.PoiCategory
+import com.alex.rusmap.core.domain.model.ShortcutKind
+
+enum class FollowMode { NONE, FOLLOW, FOLLOW_COMPASS }
+
+sealed interface StyleState {
+    data object Loading : StyleState
+    data class Ready(val json: String, val facts: StyleFacts, val origin: DataOrigin) : StyleState
+    /** Honest degraded mode: coordinate grid only (no basemap could be loaded). */
+    data class Fallback(val json: String, val error: AppError?) : StyleState
+}
+
+sealed interface CameraAction {
+    data class MoveTo(val target: GeoPoint, val zoom: Double? = null) : CameraAction
+    data class FitBounds(val box: BoundingBox, val maxZoom: Double = 16.0) : CameraAction
+    data object ResetNorth : CameraAction
+    data class Tilt(val degrees: Double) : CameraAction
+    data class ZoomBy(val delta: Double) : CameraAction
+}
+
+/** A camera command with a unique id so the map host applies each command exactly once. */
+data class CameraCommand(val id: Long, val action: CameraAction)
+
+sealed interface ReverseState {
+    data object Idle : ReverseState
+    data object Loading : ReverseState
+    data object NotFound : ReverseState
+    data class Failed(val error: AppError) : ReverseState
+}
+
+data class PlaceSheet(
+    val place: Place,
+    val isDroppedPin: Boolean,
+    val reverse: ReverseState = ReverseState.Idle,
+    val favorite: FavoritePlace? = null,
+    val origin: DataOrigin = DataOrigin.LIVE,
+)
+
+enum class ResultsKind { SEARCH, CATEGORY }
+
+data class ResultsState(
+    val kind: ResultsKind,
+    val query: String?,
+    val category: PoiCategory?,
+    val loading: Boolean = false,
+    val places: List<Place> = emptyList(),
+    val origin: DataOrigin = DataOrigin.LIVE,
+    val error: AppError? = null,
+)
+
+data class MeasureState(val points: List<GeoPoint> = emptyList()) {
+    val distanceMeters: Double get() = GeoMath.pathLengthMeters(points)
+    val areaSquareMeters: Double? get() = if (points.size >= 3) GeoMath.polygonAreaSquareMeters(points) else null
+}
+
+data class FavoriteMarker(val id: Long, val title: String, val point: GeoPoint, val colorArgb: Long)
+
+sealed interface MapMessage {
+    data class Error(val error: AppError) : MapMessage
+    data object ZoomInForNearby : MapMessage
+    data object NearbyEmpty : MapMessage
+    data object LocationDisabled : MapMessage
+    data class LocationDenied(val permanently: Boolean) : MapMessage
+    data object FavoriteSaved : MapMessage
+    data object FavoriteRemoved : MapMessage
+    data class ShortcutSaved(val kind: ShortcutKind) : MapMessage
+}
+
+data class MapUiState(
+    val settings: AppSettings = AppSettings(),
+    val style: StyleState = StyleState.Loading,
+    val initialCamera: CameraPosition? = null,
+    val camera: CameraPosition = CameraPosition.DEFAULT,
+    val visibleArea: BoundingBox? = null,
+    val metersPerPixel: Double? = null,
+    val online: Boolean = true,
+    val hasLocationPermission: Boolean = false,
+    val myLocation: LocationFix? = null,
+    val followMode: FollowMode = FollowMode.NONE,
+    val sheet: PlaceSheet? = null,
+    val results: ResultsState? = null,
+    val favoriteMarkers: List<FavoriteMarker> = emptyList(),
+    val measure: MeasureState? = null,
+    val pickingOnMap: Boolean = false,
+    val trafficLayer: Boolean = false,
+    val message: MapMessage? = null,
+    val cameraCommand: CameraCommand? = null,
+) {
+    /** Reference point for "distance to place": my location if known, otherwise the map centre. */
+    val distanceReference: GeoPoint get() = myLocation?.point ?: camera.target
+    val distanceFromMe: Boolean get() = myLocation != null
+}

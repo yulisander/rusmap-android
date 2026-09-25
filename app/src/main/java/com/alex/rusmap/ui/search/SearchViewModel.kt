@@ -1,0 +1,172 @@
+package com.alex.rusmap.ui.search
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.Place
+import com.alex.rusmap.core.domain.model.PoiCategory
+import com.alex.rusmap.core.domain.model.Shortcut
+import com.alex.rusmap.core.domain.model.ShortcutKind
+import com.alex.rusmap.core.domain.provider.SearchRequest
+import com.alex.rusmap.core.domain.repository.FavoritesRepository
+import com.alex.rusmap.core.domain.repository.HistoryRepository
+import com.alex.rusmap.core.domain.repository.SettingsRepository
+import com.alex.rusmap.core.domain.repository.ShortcutsRepository
+import com.alex.rusmap.core.domain.search.CoordinateParser
+import com.alex.rusmap.core.domain.search.LocalSuggestion
+import com.alex.rusmap.core.domain.search.LocalSuggestionEngine
+import com.alex.rusmap.core.domain.search.TextNormalizer
+import com.alex.rusmap.data.providers.ProviderSource
+import com.alex.rusmap.ui.common.toSnapshot
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+sealed interface SearchResults {
+    data object Idle : SearchResults
+    data object Loading : SearchResults
+    data class Success(val query: String, val places: List<Place>, val origin: DataOrigin) : SearchResults
+    data class Empty(val query: String) : SearchResults
+    data class Error(val error: AppError) : SearchResults
+}
+
+data class SearchUiState(
+    val query: String = "",
+    val suggestions: List<LocalSuggestion> = emptyList(),
+    val results: SearchResults = SearchResults.Idle,
+    val saveHistory: Boolean = true,
+)
+
+sealed interface SearchEvent {
+    data class ShowCoordinates(val point: GeoPoint, val label: String) : SearchEvent
+}
+
+/** Localised labels needed to rank suggestions (resolved from resources by the factory). */
+data class SuggestionLabels(val categoryTitle: (PoiCategory) -> String, val shortcutTitle: (ShortcutKind) -> String)
+
+/**
+ * Search box logic. While typing only local sources are consulted (debounced, no network): history,
+ * favourites, Home/Work, categories and typed coordinates. The remote geocoder is called on submit only,
+ * as required by the Nominatim usage policy.
+ */
+@OptIn(FlowPreview::class)
+class SearchViewModel(
+    private val historyRepository: HistoryRepository,
+    favoritesRepository: FavoritesRepository,
+    shortcutsRepository: ShortcutsRepository,
+    private val settingsRepository: SettingsRepository,
+    private val providerSource: ProviderSource,
+    private val labels: SuggestionLabels,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(SearchUiState())
+    val state: StateFlow<SearchUiState> = _state.asStateFlow()
+
+    private val query = MutableStateFlow("")
+    private val engine = LocalSuggestionEngine()
+    private val events = Channel<SearchEvent>(Channel.BUFFERED)
+    val eventFlow: Flow<SearchEvent> = events.receiveAsFlow()
+    private var searchJob: Job? = null
+
+    init {
+        viewModelScope.launch {
+            combine(
+                query.debounce(SUGGESTION_DEBOUNCE_MS),
+                historyRepository.observeSearchHistory(HISTORY_FOR_SUGGESTIONS),
+                favoritesRepository.observeFavorites(),
+                shortcutsRepository.observeShortcuts(),
+            ) { q, history, favorites, shortcuts ->
+                engine.suggest(q, history, favorites, shortcuts, labels.categoryTitle) { shortcut: Shortcut ->
+                    labels.shortcutTitle(shortcut.kind)
+                }
+            }.collect { suggestions -> _state.update { it.copy(suggestions = suggestions) } }
+        }
+        viewModelScope.launch {
+            settingsRepository.settings.collect { s -> _state.update { it.copy(saveHistory = s.saveSearchHistory) } }
+        }
+    }
+
+    fun onQueryChange(text: String) {
+        val limited = text.take(TextNormalizer.MAX_QUERY_LENGTH)
+        query.value = limited
+        _state.update {
+            it.copy(query = limited, results = if (limited.isBlank()) SearchResults.Idle else it.results)
+        }
+    }
+
+    /** Remote search, triggered only by an explicit user action (IME "search" / «Найти»). */
+    fun submit(focusArea: BoundingBox?) {
+        val q = TextNormalizer.sanitizeQuery(_state.value.query)
+        if (q.length < MIN_QUERY_LENGTH) {
+            _state.update { it.copy(results = SearchResults.Error(AppError.InvalidInput("query-too-short"))) }
+            return
+        }
+        CoordinateParser.parse(q)?.let { point ->
+            events.trySend(SearchEvent.ShowCoordinates(point, q))
+            return
+        }
+        searchJob?.cancel()
+        _state.update { it.copy(results = SearchResults.Loading) }
+        searchJob = viewModelScope.launch {
+            val result = providerSource.current().geocoder.search(SearchRequest(q, focusArea = focusArea))
+            val results = when (result) {
+                is Outcome.Success ->
+                    if (result.value.isEmpty()) SearchResults.Empty(q) else SearchResults.Success(q, result.value, result.origin)
+                is Outcome.Failure -> SearchResults.Error(result.error)
+            }
+            _state.update { it.copy(results = results) }
+            if (result is Outcome.Success && historyEnabled()) historyRepository.addSearch(q, null)
+        }
+    }
+
+    /** A result was opened: remember it (with a snapshot so history works offline). */
+    fun onPlaceChosen(place: Place, fallbackTitle: String) {
+        viewModelScope.launch {
+            if (!historyEnabled()) return@launch
+            val snapshot = place.toSnapshot(fallbackTitle)
+            historyRepository.addSearch(snapshot.title, snapshot)
+        }
+    }
+
+    /** Re-runs a query taken from history. */
+    fun runQuery(text: String, focusArea: BoundingBox?) {
+        onQueryChange(text)
+        submit(focusArea)
+    }
+
+    fun deleteHistoryEntry(id: Long) {
+        viewModelScope.launch { historyRepository.deleteSearch(id) }
+    }
+
+    fun clearHistory() {
+        viewModelScope.launch { historyRepository.clearSearchHistory() }
+    }
+
+    fun reset() {
+        searchJob?.cancel()
+        query.value = ""
+        _state.update { it.copy(query = "", results = SearchResults.Idle) }
+    }
+
+    private suspend fun historyEnabled(): Boolean = settingsRepository.settings.first().saveSearchHistory
+
+    companion object {
+        const val SUGGESTION_DEBOUNCE_MS = 250L
+        const val MIN_QUERY_LENGTH = 2
+        private const val HISTORY_FOR_SUGGESTIONS = 50
+    }
+}

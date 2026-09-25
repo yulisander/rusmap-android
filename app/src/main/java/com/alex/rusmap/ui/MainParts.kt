@@ -1,0 +1,500 @@
+package com.alex.rusmap.ui
+
+import android.content.Context
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CloudOff
+import androidx.compose.material.icons.filled.GridOn
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.unit.dp
+import com.alex.rusmap.R
+import com.alex.rusmap.core.domain.format.CoordinateFormatter
+import com.alex.rusmap.core.domain.geo.GeoMath
+import com.alex.rusmap.core.domain.link.ShareTextBuilder
+import com.alex.rusmap.core.domain.model.AppSettings
+import com.alex.rusmap.core.domain.model.Avoidance
+import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.CameraPosition
+import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.LabelLanguage
+import com.alex.rusmap.core.domain.model.MapStyleChoice
+import com.alex.rusmap.core.domain.model.Place
+import com.alex.rusmap.core.domain.model.Route
+import com.alex.rusmap.core.domain.model.ShortcutKind
+import com.alex.rusmap.core.domain.model.TravelMode
+import com.alex.rusmap.core.domain.model.UnitSystem
+import com.alex.rusmap.core.domain.model.Waypoint
+import com.alex.rusmap.core.domain.search.LocalSuggestion
+import com.alex.rusmap.platform.ExternalActions
+import com.alex.rusmap.ui.common.InfoBanner
+import com.alex.rusmap.ui.common.toPlace
+import com.alex.rusmap.ui.common.toWaypoint
+import com.alex.rusmap.ui.map.AttributionLabel
+import com.alex.rusmap.ui.map.CameraAction
+import com.alex.rusmap.ui.map.CategoryChips
+import com.alex.rusmap.ui.map.CenterCrosshair
+import com.alex.rusmap.ui.map.FloatingLabel
+import com.alex.rusmap.ui.map.FollowMode
+import com.alex.rusmap.ui.map.LayersActions
+import com.alex.rusmap.ui.map.LayersSheet
+import com.alex.rusmap.ui.map.MapControlColumn
+import com.alex.rusmap.ui.map.MapHostListener
+import com.alex.rusmap.ui.map.MapLibreHost
+import com.alex.rusmap.ui.map.MapRenderModel
+import com.alex.rusmap.ui.map.MapUiState
+import com.alex.rusmap.ui.map.MapViewModel
+import com.alex.rusmap.ui.map.MeasurePanel
+import com.alex.rusmap.ui.map.OverlayColors
+import com.alex.rusmap.ui.map.PickOnMapPanel
+import com.alex.rusmap.ui.map.ResultsPanel
+import com.alex.rusmap.ui.map.RouteOverlay
+import com.alex.rusmap.ui.map.ScaleBar
+import com.alex.rusmap.ui.map.SearchBarButton
+import com.alex.rusmap.ui.map.StyleSpec
+import com.alex.rusmap.ui.map.StyleState
+import com.alex.rusmap.ui.map.WaypointKind
+import com.alex.rusmap.ui.navigation.NavUiState
+import com.alex.rusmap.ui.navigation.NavigationActions
+import com.alex.rusmap.ui.navigation.NavigationOverlay
+import com.alex.rusmap.ui.navigation.NavigationViewModel
+import com.alex.rusmap.ui.place.PlaceActions
+import com.alex.rusmap.ui.place.PlaceCard
+import com.alex.rusmap.ui.route.RoutePlannerActions
+import com.alex.rusmap.ui.route.RoutePlannerCard
+import com.alex.rusmap.ui.route.RouteResult
+import com.alex.rusmap.ui.route.RouteResultActions
+import com.alex.rusmap.ui.route.RouteResultPanel
+import com.alex.rusmap.ui.route.RouteUiState
+import com.alex.rusmap.ui.route.RouteViewModel
+import com.alex.rusmap.ui.route.geometry
+import com.alex.rusmap.ui.search.PickTarget
+import com.alex.rusmap.ui.search.SearchActions
+import com.alex.rusmap.ui.search.SearchPurpose
+
+/** The always-present native map with every overlay derived from the view-model states. */
+@Composable
+fun MapLayer(
+    mapState: MapUiState,
+    routeState: RouteUiState,
+    navState: NavUiState,
+    colors: OverlayColors,
+    fitPadding: PaddingValues,
+    vm: MapViewModel,
+) {
+    if (mapState.initialCamera == null) return
+    val style = when (val s = mapState.style) {
+        StyleState.Loading -> StyleSpec(null, null)
+        is StyleState.Ready -> StyleSpec(s.json, s.facts)
+        is StyleState.Fallback -> StyleSpec(s.json, null)
+    }
+    val routeOverlay = if (navState.active && navState.route != null) {
+        RouteOverlay(
+            selected = navState.route.geometry,
+            waypoints = listOfNotNull(navState.destination?.let { it.point to WaypointKind.DESTINATION }),
+        )
+    } else {
+        val saved = (routeState.result as? RouteResult.SavedOffline)?.geometry().orEmpty()
+        RouteOverlay(
+            selected = routeState.selectedRoute?.geometry ?: saved,
+            alternatives = routeState.alternativeRoutes.map { it.geometry },
+            waypoints = listOfNotNull(routeState.origin?.let { it.point to WaypointKind.ORIGIN }) +
+                routeState.via.map { it.point to WaypointKind.VIA } +
+                listOfNotNull(routeState.destination?.let { it.point to WaypointKind.DESTINATION }),
+            traffic = routeState.traffic,
+        )
+    }
+    val render = MapRenderModel(
+        results = mapState.results?.places?.map { it.location }.orEmpty(),
+        selected = mapState.sheet?.place?.location,
+        favorites = mapState.favoriteMarkers,
+        route = routeOverlay,
+        measure = mapState.measure?.points.orEmpty(),
+        simulated = navState.position?.position,
+        buildings3d = mapState.settings.buildings3d,
+    )
+    MapLibreHost(
+        startCamera = mapState.camera,
+        style = style,
+        render = render,
+        colors = colors,
+        command = mapState.cameraCommand,
+        onCommandConsumed = vm::onCameraCommandApplied,
+        myLocation = mapState.myLocation,
+        locationPermission = mapState.hasLocationPermission,
+        followMode = if (navState.active) FollowMode.NONE else mapState.followMode,
+        navigationCamera = if (navState.active) navState.position?.position else null,
+        navigationBearing = if (navState.active) navState.position?.bearing else null,
+        fitPadding = fitPadding,
+        contentDescription = stringResource(R.string.map_content_description),
+        listener = object : MapHostListener {
+            override fun onMapClick(point: GeoPoint, featureId: String?) = vm.onMapClick(point, featureId)
+            override fun onMapLongClick(point: GeoPoint) = vm.onMapLongPress(point)
+            override fun onCameraMove(camera: CameraPosition, metersPerPixel: Double?) = vm.onCameraMoved(camera, metersPerPixel)
+            override fun onCameraIdle(camera: CameraPosition, visibleArea: BoundingBox?, metersPerPixel: Double?) =
+                vm.onCameraIdle(camera, visibleArea, metersPerPixel)
+            override fun onTrackingDismissed() = vm.onTrackingDismissed()
+            override fun onMapLoadFailed() = vm.onMapLoadFailed()
+        },
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+fun NavigationLayer(state: NavUiState, units: UnitSystem, vm: NavigationViewModel) {
+    NavigationOverlay(
+        state = state,
+        units = units,
+        actions = object : NavigationActions {
+            override fun pause() = vm.pause()
+            override fun resume() = vm.resume()
+            override fun setSpeed(multiplier: Int) = vm.setSpeed(multiplier)
+            override fun toggleVoice() = vm.toggleVoice()
+            override fun deviate() = vm.simulateDeviation()
+            override fun exit() = vm.stop()
+        },
+    )
+}
+
+/** Status banners over the map: offline, degraded basemap, cached style. */
+@Composable
+private fun MapBanners(state: MapUiState, onRetryStyle: () -> Unit) {
+    Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        if (!state.online) InfoBanner(stringResource(R.string.map_offline_banner), Icons.Filled.CloudOff)
+        when (val style = state.style) {
+            is StyleState.Fallback -> InfoBanner(
+                text = stringResource(R.string.map_fallback_banner),
+                icon = Icons.Filled.GridOn,
+                actionLabel = stringResource(R.string.action_retry),
+                onAction = onRetryStyle,
+            )
+            is StyleState.Ready -> if (style.origin == DataOrigin.CACHED) InfoBanner(stringResource(R.string.map_cached_style_banner), Icons.Filled.CloudOff)
+            StyleState.Loading -> Unit
+        }
+    }
+}
+
+@Composable
+private fun BottomCorner(
+    state: MapUiState,
+    onOpenLicenses: () -> Unit,
+    controls: @Composable () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.Bottom) {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            ScaleBar(state.metersPerPixel, state.settings.unitSystem)
+            AttributionLabel(onOpenLicenses, Modifier.widthIn(max = 260.dp))
+        }
+        Spacer(Modifier.weight(1f))
+        controls()
+    }
+}
+
+@Composable
+fun MapTabOverlay(
+    state: MapUiState,
+    vm: MapViewModel,
+    onSearch: () -> Unit,
+    onLayers: () -> Unit,
+    onOpenLicenses: () -> Unit,
+    placeActions: PlaceActions,
+) {
+    Box(Modifier.fillMaxSize()) {
+        Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            if (state.measure == null && !state.pickingOnMap) {
+                SearchBarButton(onClick = onSearch, modifier = Modifier.padding(horizontal = 12.dp))
+                CategoryChips(selected = state.results?.category, onSelect = vm::onCategorySelected)
+            }
+            MapBanners(state, vm::retryStyle)
+            if (state.style == StyleState.Loading) FloatingLabel(stringResource(R.string.map_loading), Modifier.padding(horizontal = 12.dp))
+        }
+        if (state.settings.showCenterCoordinates || state.pickingOnMap) {
+            Column(Modifier.align(Alignment.Center), horizontalAlignment = Alignment.CenterHorizontally) {
+                CenterCrosshair()
+                if (state.settings.showCenterCoordinates) {
+                    FloatingLabel(
+                        stringResource(
+                            R.string.map_center_coordinates,
+                            CoordinateFormatter.format(state.camera.target, state.settings.coordinateFormat),
+                        ),
+                    )
+                }
+            }
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            BottomCorner(state, onOpenLicenses) {
+                MapControlColumn(
+                    bearing = state.camera.bearing,
+                    tilted = state.camera.tilt > 1.0,
+                    followMode = state.followMode,
+                    onLayers = onLayers,
+                    onToggle3d = vm::toggleTilt,
+                    onResetNorth = vm::resetNorth,
+                    onZoomIn = { vm.moveCamera(CameraAction.ZoomBy(1.0)) },
+                    onZoomOut = { vm.moveCamera(CameraAction.ZoomBy(-1.0)) },
+                    onMyLocation = vm::onMyLocationPressed,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            val panelModifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)
+            val sheet = state.sheet
+            val results = state.results
+            val measure = state.measure
+            when {
+                measure != null -> MeasurePanel(measure, state.settings.unitSystem, vm::undoMeasurePoint, vm::stopMeasure, panelModifier)
+                sheet != null -> PlaceCard(
+                    sheet = sheet,
+                    settings = state.settings,
+                    distanceMeters = GeoMath.distanceMeters(state.distanceReference, sheet.place.location),
+                    distanceFromMe = state.distanceFromMe,
+                    actions = placeActions,
+                    modifier = panelModifier,
+                )
+                results != null -> ResultsPanel(
+                    results = results,
+                    reference = state.distanceReference,
+                    units = state.settings.unitSystem,
+                    onSelect = { vm.selectPlace(it, moveCamera = true) },
+                    onRetry = vm::retryResults,
+                    onClose = vm::clearResults,
+                    modifier = panelModifier,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun RouteTabOverlay(
+    mapState: MapUiState,
+    routeState: RouteUiState,
+    units: UnitSystem,
+    mapVm: MapViewModel,
+    routeVm: RouteViewModel,
+    onPick: (PickTarget, Int?) -> Unit,
+    onConfirmPick: () -> Unit,
+    onStartPreview: (Route) -> Unit,
+    onShare: () -> Unit,
+    onEnableDemo: () -> Unit,
+    onOpenLicenses: () -> Unit,
+) {
+    Box(Modifier.fillMaxSize()) {
+        if (!mapState.pickingOnMap) {
+            Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                RoutePlannerCard(
+                    state = routeState,
+                    actions = object : RoutePlannerActions {
+                        override fun pick(target: PickTarget, viaIndex: Int?) = onPick(target, viaIndex)
+                        override fun removeVia(index: Int) = routeVm.removeVia(index)
+                        override fun swap() = routeVm.swap()
+                        override fun clear() = routeVm.clear()
+                        override fun setMode(mode: TravelMode) = routeVm.setMode(mode)
+                        override fun toggleAvoid(avoidance: Avoidance) = routeVm.toggleAvoid(avoidance)
+                    },
+                )
+                MapBanners(mapState, mapVm::retryStyle)
+            }
+        } else {
+            Box(Modifier.align(Alignment.Center)) { CenterCrosshair() }
+        }
+        Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth()) {
+            BottomCorner(mapState, onOpenLicenses) {
+                MapControlColumn(
+                    bearing = mapState.camera.bearing,
+                    tilted = mapState.camera.tilt > 1.0,
+                    followMode = mapState.followMode,
+                    onLayers = {},
+                    onToggle3d = mapVm::toggleTilt,
+                    onResetNorth = mapVm::resetNorth,
+                    onZoomIn = { mapVm.moveCamera(CameraAction.ZoomBy(1.0)) },
+                    onZoomOut = { mapVm.moveCamera(CameraAction.ZoomBy(-1.0)) },
+                    onMyLocation = mapVm::onMyLocationPressed,
+                    showLayers = false,
+                )
+            }
+            Spacer(Modifier.height(8.dp))
+            val panelModifier = Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp)
+            if (mapState.pickingOnMap) {
+                PickOnMapPanel(onConfirm = onConfirmPick, onCancel = mapVm::cancelPickOnMap, modifier = panelModifier)
+            } else {
+                RouteResultPanel(
+                    state = routeState,
+                    units = units,
+                    actions = object : RouteResultActions {
+                        override fun select(index: Int) = routeVm.selectRoute(index)
+                        override fun startPreview(route: Route) = onStartPreview(route)
+                        override fun share() = onShare()
+                        override fun retry() = routeVm.retry()
+                        override fun enableDemo() = onEnableDemo()
+                    },
+                    modifier = panelModifier,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun LayersLayer(
+    settings: AppSettings,
+    trafficOn: Boolean,
+    hasRoute: Boolean,
+    vms: MainViewModels,
+    onDismiss: () -> Unit,
+    onPanorama: () -> Unit,
+    onIndoor: () -> Unit,
+    onTransit: () -> Unit,
+) {
+    LayersSheet(
+        settings = settings,
+        trafficOn = trafficOn,
+        hasRoute = hasRoute,
+        actions = object : LayersActions {
+            override fun setStyle(choice: MapStyleChoice) = vms.map.setMapStyle(choice)
+            override fun setLabels(language: LabelLanguage) = vms.map.setLabelLanguage(language)
+            override fun setBuildings3d(enabled: Boolean) = vms.map.setBuildings3d(enabled)
+            override fun setTraffic(enabled: Boolean) {
+                vms.map.setTrafficLayer(enabled)
+                vms.route.setTrafficEnabled(enabled && settings.demoMode)
+            }
+            override fun setCenterCoordinates(enabled: Boolean) = vms.map.setShowCenterCoordinates(enabled)
+            override fun openPanorama() = onPanorama()
+            override fun openIndoor() = onIndoor()
+            override fun openTransit() = onTransit()
+            override fun startMeasure() {
+                onDismiss()
+                vms.map.startMeasure()
+            }
+            override fun dismiss() = onDismiss()
+        },
+    )
+}
+
+/** Place-card actions: view-model calls plus intents to other apps (share, browser, dialer, e-mail). */
+fun placeActions(
+    context: Context,
+    vms: MainViewModels,
+    unnamed: String,
+    onRouteTo: (Place) -> Unit,
+    onRouteFrom: (Place) -> Unit,
+    onSave: () -> Unit,
+    onPanorama: (Place) -> Unit,
+    shortcutLabel: (ShortcutKind) -> String,
+): PlaceActions = object : PlaceActions {
+    override fun close() = vms.map.closeSheet()
+    override fun routeTo(place: Place) = onRouteTo(place)
+    override fun routeFrom(place: Place) = onRouteFrom(place)
+    override fun save() = onSave()
+    override fun removeFavorite() = vms.map.removeFavorite()
+    override fun share(place: Place) = ExternalActions.share(
+        context,
+        ShareTextBuilder.place(place.title(unnamed), place.address?.formatted ?: place.address?.shortLine(), place.location),
+        context.getString(R.string.place_share_title),
+    )
+    override fun copyCoordinates(text: String) {
+        ExternalActions.copy(context, context.getString(R.string.place_coordinates), text)
+        android.widget.Toast.makeText(context, R.string.place_copied, android.widget.Toast.LENGTH_SHORT).show()
+    }
+    override fun openWeb(url: String) {
+        ExternalActions.openWeb(context, url)
+    }
+    override fun dial(phone: String) {
+        ExternalActions.dial(context, phone)
+    }
+    override fun email(address: String) {
+        ExternalActions.email(context, address)
+    }
+    override fun setShortcut(kind: ShortcutKind) = vms.map.setShortcut(kind, shortcutLabel(kind))
+    override fun retryReverse() = vms.map.retryReverse()
+    override fun openPanorama(place: Place) = onPanorama(place)
+}
+
+/** Search-screen actions for exploring the map or picking a route point. */
+fun searchActions(
+    purpose: SearchPurpose,
+    vms: MainViewModels,
+    mapState: MapUiState,
+    unnamed: String,
+    myLocationLabel: String,
+    closeOverlay: () -> Unit,
+    applyPick: (Waypoint) -> Unit,
+    requestLocation: () -> Unit,
+    startPickOnMap: () -> Unit,
+    onLocationUnknown: () -> Unit,
+): SearchActions {
+    val picking = purpose is SearchPurpose.PickPoint
+    fun show(place: Place) {
+        if (picking) {
+            applyPick(place.toWaypoint(unnamed))
+        } else {
+            closeOverlay()
+            vms.map.selectPlace(place)
+        }
+    }
+    return object : SearchActions {
+        override fun close() {
+            closeOverlay()
+            vms.search.reset()
+        }
+
+        override fun submit() = vms.search.submit(mapState.visibleArea)
+
+        override fun placeChosen(place: Place) {
+            vms.search.onPlaceChosen(place, unnamed)
+            show(place)
+        }
+
+        override fun showAllOnMap(places: List<Place>, query: String) {
+            closeOverlay()
+            vms.map.showSearchResults(query, places, DataOrigin.LIVE)
+        }
+
+        override fun suggestionChosen(suggestion: LocalSuggestion) {
+            when (suggestion) {
+                is LocalSuggestion.Coordinates -> if (picking) {
+                    applyPick(Waypoint(suggestion.point, CoordinateFormatter.decimal(suggestion.point, 5)))
+                } else {
+                    closeOverlay()
+                    vms.map.showPoint(suggestion.point)
+                }
+                is LocalSuggestion.Category -> {
+                    closeOverlay()
+                    vms.map.onCategorySelected(suggestion.category)
+                }
+                is LocalSuggestion.ShortcutPlace -> show(suggestion.shortcut.toPlace(suggestion.title))
+                is LocalSuggestion.Favorite -> show(suggestion.favorite.toPlace())
+                is LocalSuggestion.History -> {
+                    val snapshot = suggestion.entry.place
+                    if (snapshot != null) show(snapshot.toPlace()) else vms.search.runQuery(suggestion.entry.query, mapState.visibleArea)
+                }
+            }
+        }
+
+        override fun pickMyLocation() {
+            val fix = mapState.myLocation
+            when {
+                fix != null -> applyPick(Waypoint(fix.point, myLocationLabel))
+                !mapState.hasLocationPermission -> requestLocation()
+                else -> onLocationUnknown()
+            }
+        }
+
+        override fun pickOnMap() = startPickOnMap()
+    }
+}

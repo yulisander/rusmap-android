@@ -1,0 +1,497 @@
+package com.alex.rusmap.ui.map
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.alex.rusmap.core.data.style.MapStyles
+import com.alex.rusmap.core.data.style.OfflineFallbackStyle
+import com.alex.rusmap.core.data.style.StyleLoad
+import com.alex.rusmap.core.data.style.StyleSource
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.model.AppSettings
+import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.CameraPosition
+import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.model.FavoritePlace
+import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.LabelLanguage
+import com.alex.rusmap.core.domain.model.MapStyleChoice
+import com.alex.rusmap.core.domain.model.Place
+import com.alex.rusmap.core.domain.model.PlaceNames
+import com.alex.rusmap.core.domain.model.PoiCategory
+import com.alex.rusmap.core.domain.model.Shortcut
+import com.alex.rusmap.core.domain.model.ShortcutKind
+import com.alex.rusmap.core.domain.repository.FavoritesRepository
+import com.alex.rusmap.core.domain.repository.SettingsRepository
+import com.alex.rusmap.core.domain.repository.ShortcutsRepository
+import com.alex.rusmap.core.domain.usecase.NearbySearchUseCase
+import com.alex.rusmap.core.domain.util.WallClock
+import com.alex.rusmap.data.location.LocationSource
+import com.alex.rusmap.data.providers.ProviderSource
+import com.alex.rusmap.ui.common.toPlace
+import kotlinx.coroutines.FlowPreview
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.receiveAsFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+
+/** One-shot requests from the map view model to the UI. */
+sealed interface MapEvent {
+    data object RequestLocationPermission : MapEvent
+}
+
+/**
+ * State holder for the map screen: style (with honest offline fallback), camera, location/follow modes,
+ * the place card (incl. reverse geocoding of dropped pins), category/search results, favourites markers,
+ * the measuring tool and point picking for the route planner.
+ */
+@OptIn(FlowPreview::class)
+class MapViewModel(
+    private val settingsRepository: SettingsRepository,
+    private val favoritesRepository: FavoritesRepository,
+    private val shortcutsRepository: ShortcutsRepository,
+    private val providerSource: ProviderSource,
+    private val styleSource: StyleSource,
+    private val locationSource: LocationSource,
+    connectivity: Flow<Boolean>,
+    private val wallClock: WallClock,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(MapUiState(hasLocationPermission = locationSource.hasPermission()))
+    val state: StateFlow<MapUiState> = _state.asStateFlow()
+
+    private val events = Channel<MapEvent>(Channel.BUFFERED)
+    val eventFlow: Flow<MapEvent> = events.receiveAsFlow()
+
+    private val darkTheme = MutableStateFlow<Boolean?>(null)
+    private val styleRetry = MutableStateFlow(0)
+    private val cameraToSave = MutableSharedFlow<CameraPosition>(extraBufferCapacity = 1)
+    private var commandId = 0L
+    private var reverseJob: Job? = null
+    private var resultsJob: Job? = null
+    private var locationJob: Job? = null
+    private var foreground = false
+
+    private data class StyleRequest(
+        val choice: MapStyleChoice,
+        val language: LabelLanguage,
+        val baseUrl: String,
+        val dark: Boolean,
+        val retry: Int,
+    )
+
+    init {
+        viewModelScope.launch {
+            val camera = settingsRepository.lastCamera() ?: CameraPosition.DEFAULT
+            _state.update { it.copy(initialCamera = camera, camera = camera) }
+        }
+        viewModelScope.launch {
+            settingsRepository.settings.collect { settings ->
+                _state.update { s ->
+                    s.copy(settings = settings, trafficLayer = s.trafficLayer && settings.demoMode)
+                }
+            }
+        }
+        viewModelScope.launch {
+            combine(
+                settingsRepository.settings,
+                darkTheme,
+                providerSource.providers.map { it.styleBaseUrl }.distinctUntilChanged(),
+                styleRetry,
+            ) { settings, dark, base, retry ->
+                dark?.let { StyleRequest(MapStyles.resolve(settings.mapStyle, it), settings.labelLanguage, base, it, retry) }
+            }.distinctUntilChanged().collectLatest { request -> request?.let { loadStyle(it) } }
+        }
+        viewModelScope.launch {
+            connectivity.collect { online ->
+                val wasOffline = !_state.value.online
+                _state.update { it.copy(online = online) }
+                if (online && wasOffline && _state.value.style is StyleState.Fallback) styleRetry.update { it + 1 }
+            }
+        }
+        viewModelScope.launch {
+            combine(favoritesRepository.observeFavorites(), favoritesRepository.observeGroups()) { favorites, groups ->
+                val colors = groups.associate { it.id to it.color.argb }
+                favorites.map { FavoriteMarker(it.id, it.title, it.location, colors[it.groupId] ?: DEFAULT_MARKER_COLOR) }
+            }.collect { markers -> _state.update { it.copy(favoriteMarkers = markers) } }
+        }
+        viewModelScope.launch {
+            cameraToSave.debounce(CAMERA_SAVE_DEBOUNCE_MS).collect { settingsRepository.saveCamera(it) }
+        }
+    }
+
+    // --- Style ---------------------------------------------------------------------------------
+
+    fun setDarkTheme(dark: Boolean) {
+        darkTheme.value = dark
+    }
+
+    private suspend fun loadStyle(request: StyleRequest) {
+        _state.update { it.copy(style = StyleState.Loading) }
+        val url = MapStyles.styleUrl(request.baseUrl, request.choice)
+        val style = when (val loaded = styleSource.load(url, request.language)) {
+            is StyleLoad.Remote -> StyleState.Ready(loaded.json, loaded.facts, loaded.origin)
+            is StyleLoad.Unavailable -> StyleState.Fallback(OfflineFallbackStyle.json(request.dark), loaded.error)
+        }
+        _state.update { it.copy(style = style) }
+    }
+
+    fun retryStyle() = styleRetry.update { it + 1 }
+
+    /** The renderer could not use the style (e.g. corrupt answer): degrade to the offline grid. */
+    fun onMapLoadFailed() {
+        val dark = darkTheme.value ?: false
+        _state.update { it.copy(style = StyleState.Fallback(OfflineFallbackStyle.json(dark), AppError.Parse)) }
+    }
+
+    fun setMapStyle(choice: MapStyleChoice) = updateSettings { it.copy(mapStyle = choice) }
+    fun setLabelLanguage(language: LabelLanguage) = updateSettings { it.copy(labelLanguage = language) }
+    fun setBuildings3d(enabled: Boolean) = updateSettings { it.copy(buildings3d = enabled) }
+    fun setShowCenterCoordinates(enabled: Boolean) = updateSettings { it.copy(showCenterCoordinates = enabled) }
+
+    fun setTrafficLayer(enabled: Boolean) {
+        _state.update { it.copy(trafficLayer = enabled && it.settings.demoMode) }
+    }
+
+    private fun updateSettings(transform: (AppSettings) -> AppSettings) {
+        viewModelScope.launch { settingsRepository.update(transform) }
+    }
+
+    // --- Camera ----------------------------------------------------------------------------------
+
+    fun onCameraMoved(camera: CameraPosition, metersPerPixel: Double?) {
+        _state.update { it.copy(camera = camera, metersPerPixel = metersPerPixel) }
+    }
+
+    fun onCameraIdle(camera: CameraPosition, visibleArea: BoundingBox?, metersPerPixel: Double?) {
+        _state.update { it.copy(camera = camera, visibleArea = visibleArea, metersPerPixel = metersPerPixel) }
+        cameraToSave.tryEmit(camera)
+    }
+
+    fun moveCamera(action: CameraAction) {
+        commandId += 1
+        _state.update { it.copy(cameraCommand = CameraCommand(commandId, action)) }
+    }
+
+    /** The map host applied [id]; forget it so a re-created map does not replay it. */
+    fun onCameraCommandApplied(id: Long) {
+        _state.update { if (it.cameraCommand?.id == id) it.copy(cameraCommand = null) else it }
+    }
+
+    fun resetNorth() = moveCamera(CameraAction.ResetNorth)
+
+    fun toggleTilt() = moveCamera(CameraAction.Tilt(if (_state.value.camera.tilt > 1.0) 0.0 else TILT_3D))
+
+    // --- Location ---------------------------------------------------------------------------------
+
+    fun onForeground() {
+        foreground = true
+        val granted = locationSource.hasPermission()
+        _state.update { it.copy(hasLocationPermission = granted, followMode = if (granted) it.followMode else FollowMode.NONE) }
+        if (granted) startLocationUpdates()
+    }
+
+    fun onBackground() {
+        foreground = false
+        locationJob?.cancel()
+        locationJob = null
+    }
+
+    fun onMyLocationPressed() {
+        if (!locationSource.hasPermission()) {
+            events.trySend(MapEvent.RequestLocationPermission)
+            return
+        }
+        if (!locationSource.isLocationEnabled()) {
+            showMessage(MapMessage.LocationDisabled)
+            return
+        }
+        startLocationUpdates()
+        val next = when (_state.value.followMode) {
+            FollowMode.NONE -> FollowMode.FOLLOW
+            FollowMode.FOLLOW -> FollowMode.FOLLOW_COMPASS
+            FollowMode.FOLLOW_COMPASS -> FollowMode.NONE
+        }
+        _state.update { it.copy(followMode = next, hasLocationPermission = true) }
+        if (next == FollowMode.FOLLOW) {
+            _state.value.myLocation?.let { moveCamera(CameraAction.MoveTo(it.point, maxOf(_state.value.camera.zoom, 15.0))) }
+        }
+        if (next == FollowMode.NONE) moveCamera(CameraAction.ResetNorth)
+    }
+
+    fun onLocationPermissionResult(granted: Boolean, permanentlyDenied: Boolean) {
+        _state.update { it.copy(hasLocationPermission = granted) }
+        if (!granted) {
+            showMessage(MapMessage.LocationDenied(permanentlyDenied))
+            return
+        }
+        if (!locationSource.isLocationEnabled()) {
+            showMessage(MapMessage.LocationDisabled)
+            return
+        }
+        startLocationUpdates()
+        _state.update { it.copy(followMode = FollowMode.FOLLOW) }
+    }
+
+    /** The user moved the map by hand: stop following. */
+    fun onTrackingDismissed() {
+        if (_state.value.followMode != FollowMode.NONE) _state.update { it.copy(followMode = FollowMode.NONE) }
+    }
+
+    private fun startLocationUpdates() {
+        if (!foreground || locationJob?.isActive == true || !locationSource.hasPermission()) return
+        locationJob = viewModelScope.launch {
+            var first = true
+            locationSource.updates().collect { fix ->
+                _state.update { it.copy(myLocation = fix) }
+                if (first && _state.value.followMode == FollowMode.FOLLOW) {
+                    moveCamera(CameraAction.MoveTo(fix.point, maxOf(_state.value.camera.zoom, 15.0)))
+                }
+                first = false
+            }
+        }
+    }
+
+    // --- Place card -------------------------------------------------------------------------------
+
+    fun selectPlace(place: Place, moveCamera: Boolean = true) {
+        reverseJob?.cancel()
+        _state.update { it.copy(sheet = PlaceSheet(place, isDroppedPin = false), measure = null) }
+        if (moveCamera) moveCamera(CameraAction.MoveTo(place.location, maxOf(_state.value.camera.zoom, PLACE_ZOOM)))
+        refreshFavoriteState(place)
+    }
+
+    fun showPoint(point: GeoPoint, name: String? = null, zoom: Double? = null) {
+        if (name.isNullOrBlank()) {
+            dropPin(point)
+        } else {
+            selectPlace(Place.droppedPin(point).copy(names = PlaceNames(local = name)), moveCamera = false)
+        }
+        moveCamera(CameraAction.MoveTo(point, zoom ?: maxOf(_state.value.camera.zoom, PLACE_ZOOM)))
+    }
+
+    fun onMapLongPress(point: GeoPoint) {
+        if (_state.value.measure != null || _state.value.pickingOnMap) return
+        dropPin(point)
+    }
+
+    private fun dropPin(point: GeoPoint) {
+        reverseJob?.cancel()
+        val pin = Place.droppedPin(point)
+        _state.update { it.copy(sheet = PlaceSheet(pin, isDroppedPin = true, reverse = ReverseState.Loading)) }
+        reverseJob = viewModelScope.launch {
+            val result = providerSource.current().geocoder.reverse(point)
+            _state.update { s ->
+                val sheet = s.sheet?.takeIf { it.place.id == pin.id } ?: return@update s
+                val updated = when (result) {
+                    is Outcome.Success -> {
+                        val found = result.value
+                        if (found == null) {
+                            sheet.copy(reverse = ReverseState.NotFound)
+                        } else {
+                            sheet.copy(
+                                place = pin.copy(
+                                    names = found.names,
+                                    address = found.address,
+                                    typeLabel = found.typeLabel,
+                                    contact = found.contact,
+                                    openingHours = found.openingHours,
+                                    osmRef = found.osmRef,
+                                    providerId = found.providerId,
+                                ),
+                                reverse = ReverseState.Idle,
+                                origin = result.origin,
+                            )
+                        }
+                    }
+                    is Outcome.Failure -> sheet.copy(reverse = ReverseState.Failed(result.error))
+                }
+                s.copy(sheet = updated)
+            }
+        }
+        refreshFavoriteState(pin)
+    }
+
+    fun retryReverse() {
+        val sheet = _state.value.sheet ?: return
+        if (sheet.isDroppedPin) dropPin(sheet.place.location)
+    }
+
+    fun closeSheet() {
+        reverseJob?.cancel()
+        _state.update { it.copy(sheet = null) }
+    }
+
+    private fun refreshFavoriteState(place: Place) {
+        viewModelScope.launch {
+            val favorite = favoritesRepository.findBySourceId(place.id)
+            _state.update { s -> if (s.sheet?.place?.id == place.id) s.copy(sheet = s.sheet.copy(favorite = favorite)) else s }
+        }
+    }
+
+    fun saveFavorite(title: String, note: String, groupId: Long?) {
+        val sheet = _state.value.sheet ?: return
+        viewModelScope.launch {
+            val existing = sheet.favorite
+            val now = wallClock.nowMillis()
+            val favorite = FavoritePlace(
+                id = existing?.id ?: 0,
+                groupId = groupId,
+                title = title,
+                note = note,
+                location = sheet.place.location,
+                address = sheet.place.address?.shortLine(),
+                typeLabel = sheet.place.typeLabel,
+                sourceId = sheet.place.id,
+                createdAt = existing?.createdAt ?: now,
+                updatedAt = now,
+            )
+            favoritesRepository.saveFavorite(favorite)
+            refreshFavoriteState(sheet.place)
+            showMessage(MapMessage.FavoriteSaved)
+        }
+    }
+
+    fun removeFavorite() {
+        val favorite = _state.value.sheet?.favorite ?: return
+        viewModelScope.launch {
+            favoritesRepository.deleteFavorite(favorite.id)
+            _state.update { s -> s.copy(sheet = s.sheet?.copy(favorite = null)) }
+            showMessage(MapMessage.FavoriteRemoved)
+        }
+    }
+
+    fun setShortcut(kind: ShortcutKind, title: String) {
+        val place = _state.value.sheet?.place ?: return
+        viewModelScope.launch {
+            shortcutsRepository.setShortcut(Shortcut(kind, title, place.location, place.address?.shortLine(), wallClock.nowMillis()))
+            showMessage(MapMessage.ShortcutSaved(kind))
+        }
+    }
+
+    // --- Map taps -----------------------------------------------------------------------------------
+
+    fun onMapClick(point: GeoPoint, featureId: String?) {
+        val s = _state.value
+        when {
+            s.measure != null -> _state.update { it.copy(measure = it.measure?.copy(points = it.measure.points + point)) }
+            s.pickingOnMap -> Unit
+            featureId != null && featureId.startsWith(FEATURE_RESULT) -> {
+                val index = featureId.removePrefix(FEATURE_RESULT).toIntOrNull()
+                s.results?.places?.getOrNull(index ?: -1)?.let { selectPlace(it, moveCamera = false) }
+            }
+            featureId != null && featureId.startsWith(FEATURE_FAVORITE) -> {
+                viewModelScope.launch {
+                    val id = featureId.removePrefix(FEATURE_FAVORITE).toLongOrNull() ?: return@launch
+                    val favorite = favoritesRepository.observeFavorites().first().firstOrNull { it.id == id } ?: return@launch
+                    selectPlace(favorite.toPlace(), moveCamera = false)
+                }
+            }
+            s.sheet != null -> closeSheet()
+        }
+    }
+
+    // --- Results ------------------------------------------------------------------------------------
+
+    fun onCategorySelected(category: PoiCategory) {
+        val area = _state.value.visibleArea
+        if (area == null) {
+            showMessage(MapMessage.ZoomInForNearby)
+            return
+        }
+        resultsJob?.cancel()
+        closeSheet()
+        _state.update { it.copy(results = ResultsState(ResultsKind.CATEGORY, null, category, loading = true)) }
+        resultsJob = viewModelScope.launch {
+            val result = NearbySearchUseCase { providerSource.current().poi }(category, area, _state.value.camera.target)
+            when (result) {
+                is Outcome.Success -> {
+                    _state.update { it.copy(results = it.results?.copy(loading = false, places = result.value, origin = result.origin)) }
+                    if (result.value.isEmpty()) showMessage(MapMessage.NearbyEmpty) else fitTo(result.value)
+                }
+                is Outcome.Failure -> {
+                    val error = result.error
+                    if (error == AppError.InvalidInput(NearbySearchUseCase.AREA_TOO_LARGE)) {
+                        _state.update { it.copy(results = null) }
+                        showMessage(MapMessage.ZoomInForNearby)
+                    } else {
+                        _state.update { it.copy(results = it.results?.copy(loading = false, error = error)) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun retryResults() {
+        val results = _state.value.results ?: return
+        results.category?.let { onCategorySelected(it) }
+    }
+
+    fun showSearchResults(query: String, places: List<Place>, origin: DataOrigin) {
+        resultsJob?.cancel()
+        closeSheet()
+        _state.update { it.copy(results = ResultsState(ResultsKind.SEARCH, query, null, places = places, origin = origin)) }
+        if (places.size == 1) selectPlace(places.single()) else fitTo(places)
+    }
+
+    fun clearResults() {
+        resultsJob?.cancel()
+        _state.update { it.copy(results = null) }
+    }
+
+    private fun fitTo(places: List<Place>) {
+        val box = BoundingBox.around(places.map { it.location }) ?: return
+        moveCamera(CameraAction.FitBounds(box))
+    }
+
+    // --- Measuring & picking ------------------------------------------------------------------------
+
+    fun startMeasure() {
+        closeSheet()
+        _state.update { it.copy(measure = MeasureState(), pickingOnMap = false) }
+    }
+
+    fun undoMeasurePoint() = _state.update { it.copy(measure = it.measure?.copy(points = it.measure.points.dropLast(1))) }
+
+    fun stopMeasure() = _state.update { it.copy(measure = null) }
+
+    fun startPickOnMap() {
+        closeSheet()
+        _state.update { it.copy(pickingOnMap = true, measure = null) }
+    }
+
+    /** Returns the point under the crosshair (the camera target) and leaves picking mode. */
+    fun finishPickOnMap(): GeoPoint {
+        _state.update { it.copy(pickingOnMap = false) }
+        return _state.value.camera.target
+    }
+
+    fun cancelPickOnMap() = _state.update { it.copy(pickingOnMap = false) }
+
+    // --- Messages -----------------------------------------------------------------------------------
+
+    private fun showMessage(message: MapMessage) = _state.update { it.copy(message = message) }
+
+    fun onMessageShown() = _state.update { it.copy(message = null) }
+
+    companion object {
+        const val FEATURE_RESULT = "res:"
+        const val FEATURE_FAVORITE = "fav:"
+        const val PLACE_ZOOM = 16.0
+        const val TILT_3D = 60.0
+        const val CAMERA_SAVE_DEBOUNCE_MS = 800L
+        const val DEFAULT_MARKER_COLOR = 0xFF00897B
+    }
+}

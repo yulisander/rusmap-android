@@ -1,0 +1,250 @@
+package com.alex.rusmap.ui.route
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.geo.PolylineCodec
+import com.alex.rusmap.core.domain.model.Avoidance
+import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.model.FeatureAvailability
+import com.alex.rusmap.core.domain.model.LocationFix
+import com.alex.rusmap.core.domain.model.Route
+import com.alex.rusmap.core.domain.model.RouteCapabilities
+import com.alex.rusmap.core.domain.model.RouteHistoryEntry
+import com.alex.rusmap.core.domain.model.RouteOptions
+import com.alex.rusmap.core.domain.model.RouteRequest
+import com.alex.rusmap.core.domain.model.TrafficSegment
+import com.alex.rusmap.core.domain.model.TransitItinerary
+import com.alex.rusmap.core.domain.model.TravelMode
+import com.alex.rusmap.core.domain.model.Waypoint
+import com.alex.rusmap.core.domain.repository.HistoryRepository
+import com.alex.rusmap.core.domain.repository.SettingsRepository
+import com.alex.rusmap.core.domain.usecase.PlanRouteUseCase
+import com.alex.rusmap.core.domain.util.WallClock
+import com.alex.rusmap.data.providers.ProviderSource
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.time.Instant
+
+sealed interface RouteResult {
+    data object Idle : RouteResult
+    data object Loading : RouteResult
+    data class Routes(val routes: List<Route>, val selected: Int, val origin: DataOrigin) : RouteResult {
+        val selectedRoute: Route get() = routes[selected]
+    }
+    data class Transit(val itineraries: List<TransitItinerary>, val origin: DataOrigin) : RouteResult
+
+    /** A route from history shown offline after a failed recalculation. */
+    data class SavedOffline(val entry: RouteHistoryEntry, val error: AppError) : RouteResult
+    data class Error(val error: AppError) : RouteResult
+}
+
+sealed interface RouteMessage {
+    data object MyLocationUnknown : RouteMessage
+}
+
+data class RouteUiState(
+    val origin: Waypoint? = null,
+    val destination: Waypoint? = null,
+    val via: List<Waypoint> = emptyList(),
+    val mode: TravelMode = TravelMode.CAR,
+    val avoid: Set<Avoidance> = emptySet(),
+    val capabilities: RouteCapabilities? = null,
+    val transitAvailability: FeatureAvailability = FeatureAvailability.ProviderRequired,
+    val result: RouteResult = RouteResult.Idle,
+    val traffic: List<TrafficSegment> = emptyList(),
+    val trafficEnabled: Boolean = false,
+    val message: RouteMessage? = null,
+) {
+    val ready: Boolean get() = origin != null && destination != null
+    val selectedRoute: Route? get() = (result as? RouteResult.Routes)?.selectedRoute
+    val alternativeRoutes: List<Route>
+        get() = (result as? RouteResult.Routes)?.let { r -> r.routes.filterIndexed { i, _ -> i != r.selected } }.orEmpty()
+}
+
+/**
+ * Route planner: origin/destination/via selection, travel modes, provider-capability-aware options,
+ * alternatives, public transport through the (demo or provider-required) transit provider, and history.
+ */
+class RouteViewModel(
+    private val providerSource: ProviderSource,
+    private val historyRepository: HistoryRepository,
+    private val settingsRepository: SettingsRepository,
+    private val wallClock: WallClock,
+) : ViewModel() {
+
+    private val _state = MutableStateFlow(RouteUiState())
+    val state: StateFlow<RouteUiState> = _state.asStateFlow()
+    private var computeJob: Job? = null
+    private var trafficJob: Job? = null
+    private var lastSavedKey: String? = null
+
+    init {
+        viewModelScope.launch {
+            providerSource.providers.collect { providers ->
+                _state.update {
+                    it.copy(
+                        capabilities = providers.routes.capabilities(it.mode),
+                        transitAvailability = providers.transit.availability,
+                    )
+                }
+                if (_state.value.mode == TravelMode.TRANSIT && _state.value.ready) compute()
+                refreshTraffic()
+            }
+        }
+    }
+
+    fun setOrigin(waypoint: Waypoint) = changePoints { it.copy(origin = waypoint) }
+
+    fun setDestination(waypoint: Waypoint) = changePoints { it.copy(destination = waypoint) }
+
+    /** Uses the current fix as origin; asks the UI to explain when the fix is not known yet. */
+    fun setOriginToMyLocation(fix: LocationFix?, label: String) {
+        if (fix == null) {
+            _state.update { it.copy(message = RouteMessage.MyLocationUnknown) }
+            return
+        }
+        setOrigin(Waypoint(fix.point, label))
+    }
+
+    fun addVia(waypoint: Waypoint) {
+        val max = _state.value.capabilities?.maxViaPoints ?: 0
+        if (_state.value.via.size >= max) return
+        changePoints { it.copy(via = it.via + waypoint) }
+    }
+
+    fun setVia(index: Int, waypoint: Waypoint) = changePoints { s ->
+        s.copy(via = s.via.mapIndexed { i, w -> if (i == index) waypoint else w })
+    }
+
+    fun removeVia(index: Int) = changePoints { s -> s.copy(via = s.via.filterIndexed { i, _ -> i != index }) }
+
+    fun swap() = changePoints { it.copy(origin = it.destination, destination = it.origin, via = it.via.reversed()) }
+
+    fun setMode(mode: TravelMode) {
+        val caps = providerSource.current().routes.capabilities(mode)
+        _state.update { s -> s.copy(mode = mode, capabilities = caps, avoid = s.avoid.intersect(caps.supportedAvoidances)) }
+        if (_state.value.ready) compute()
+    }
+
+    /** Only avoidances the provider declares are accepted; others stay visibly disabled in the UI. */
+    fun toggleAvoid(avoidance: Avoidance) {
+        val caps = _state.value.capabilities ?: return
+        if (avoidance !in caps.supportedAvoidances) return
+        _state.update { s -> s.copy(avoid = if (avoidance in s.avoid) s.avoid - avoidance else s.avoid + avoidance) }
+        if (_state.value.ready) compute()
+    }
+
+    fun selectRoute(index: Int) {
+        _state.update { s ->
+            val routes = s.result as? RouteResult.Routes ?: return@update s
+            if (index !in routes.routes.indices) s else s.copy(result = routes.copy(selected = index))
+        }
+        refreshTraffic()
+    }
+
+    fun clear() {
+        computeJob?.cancel()
+        _state.update { it.copy(origin = null, destination = null, via = emptyList(), result = RouteResult.Idle, traffic = emptyList()) }
+    }
+
+    fun onMessageShown() = _state.update { it.copy(message = null) }
+
+    fun setTrafficEnabled(enabled: Boolean) {
+        _state.update { it.copy(trafficEnabled = enabled) }
+        refreshTraffic()
+    }
+
+    /** Opens a route from history; if recalculation fails (e.g. offline) the saved summary is shown. */
+    fun openFromHistory(entry: RouteHistoryEntry) {
+        _state.update {
+            it.copy(
+                origin = entry.origin,
+                destination = entry.destination,
+                via = entry.via,
+                mode = entry.mode,
+                capabilities = providerSource.current().routes.capabilities(entry.mode),
+            )
+        }
+        compute(fallback = entry)
+    }
+
+    fun retry() = compute()
+
+    private fun changePoints(transform: (RouteUiState) -> RouteUiState) {
+        _state.update(transform)
+        if (_state.value.ready) compute() else _state.update { it.copy(result = RouteResult.Idle, traffic = emptyList()) }
+    }
+
+    private fun compute(fallback: RouteHistoryEntry? = null) {
+        val s = _state.value
+        val origin = s.origin ?: return
+        val destination = s.destination ?: return
+        computeJob?.cancel()
+        _state.update { it.copy(result = RouteResult.Loading, traffic = emptyList()) }
+        computeJob = viewModelScope.launch {
+            val providers = providerSource.current()
+            val result = if (s.mode == TravelMode.TRANSIT) {
+                when (val r = providers.transit.planItineraries(origin.point, destination.point, Instant.ofEpochMilli(wallClock.nowMillis()))) {
+                    is Outcome.Success -> RouteResult.Transit(r.value, r.origin)
+                    is Outcome.Failure -> RouteResult.Error(r.error)
+                }
+            } else {
+                val request = RouteRequest(origin, destination, s.via, s.mode, RouteOptions(avoid = s.avoid, alternatives = true))
+                when (val r = PlanRouteUseCase { providers.routes }(request)) {
+                    is Outcome.Success -> RouteResult.Routes(r.value, 0, r.origin)
+                    is Outcome.Failure -> if (fallback != null) RouteResult.SavedOffline(fallback, r.error) else RouteResult.Error(r.error)
+                }
+            }
+            _state.update { it.copy(result = result) }
+            if (result is RouteResult.Routes) {
+                saveHistory(origin, destination, s.via, s.mode, result.selectedRoute)
+                refreshTraffic()
+            }
+        }
+    }
+
+    private fun refreshTraffic() {
+        trafficJob?.cancel()
+        val s = _state.value
+        val route = s.selectedRoute
+        if (!s.trafficEnabled || route == null) {
+            _state.update { it.copy(traffic = emptyList()) }
+            return
+        }
+        trafficJob = viewModelScope.launch {
+            val segments = (providerSource.current().traffic.trafficAlong(route) as? Outcome.Success)?.value.orEmpty()
+            _state.update { it.copy(traffic = segments) }
+        }
+    }
+
+    private suspend fun saveHistory(origin: Waypoint, destination: Waypoint, via: List<Waypoint>, mode: TravelMode, route: Route) {
+        if (!settingsRepository.settings.first().saveRouteHistory) return
+        val key = listOf(origin.point, destination.point, via.map { it.point }, mode).toString()
+        if (key == lastSavedKey) return
+        lastSavedKey = key
+        historyRepository.addRoute(
+            RouteHistoryEntry(
+                id = 0,
+                origin = origin,
+                destination = destination,
+                via = via,
+                mode = mode,
+                distanceMeters = route.distanceMeters,
+                durationSeconds = route.durationSeconds,
+                geometryPolyline6 = PolylineCodec.encode(route.geometry, 6).takeIf { it.length <= MAX_SAVED_GEOMETRY },
+                createdAt = wallClock.nowMillis(),
+            ),
+        )
+    }
+
+    private companion object {
+        const val MAX_SAVED_GEOMETRY = 100_000
+    }
+}

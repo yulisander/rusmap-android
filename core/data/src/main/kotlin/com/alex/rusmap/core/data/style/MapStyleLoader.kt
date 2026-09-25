@@ -1,0 +1,39 @@
+package com.alex.rusmap.core.data.style
+
+import com.alex.rusmap.core.data.http.HttpGateway
+import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.model.LabelLanguage
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
+
+/** A style ready to hand to MapLibre. */
+sealed interface StyleLoad {
+    data class Remote(val url: String, val json: String, val facts: StyleFacts, val origin: DataOrigin) : StyleLoad
+    data class Unavailable(val url: String, val error: AppError) : StyleLoad
+}
+
+/** Source of map styles (the real loader, or a fake in view-model tests). */
+fun interface StyleSource {
+    suspend fun load(url: String, language: LabelLanguage): StyleLoad
+}
+
+/**
+ * Downloads a style JSON (through the cached API client, so it also works offline after the first
+ * start), localises its labels and extracts the facts the map layer needs.
+ */
+class MapStyleLoader(private val http: HttpGateway) : StyleSource {
+    override suspend fun load(url: String, language: LabelLanguage): StyleLoad {
+        val httpUrl = url.toHttpUrlOrNull() ?: return StyleLoad.Unavailable(url, AppError.InvalidInput("style-url"))
+        return when (val answer = http.get(httpUrl, limiter = null)) {
+            is Outcome.Failure -> StyleLoad.Unavailable(url, answer.error)
+            is Outcome.Success -> {
+                val response = answer.value
+                if (response.code !in 200..299) return StyleLoad.Unavailable(url, AppError.Http(response.code))
+                val facts = runCatching { StyleInspector.inspect(response.body) }.getOrNull()
+                    ?: return StyleLoad.Unavailable(url, AppError.Parse)
+                StyleLoad.Remote(url, StyleLocalizer.localize(response.body, language), facts, response.origin)
+            }
+        }
+    }
+}
