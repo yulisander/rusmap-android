@@ -221,16 +221,20 @@ fun MapLibreHost(
     LaunchedEffect(map, command?.id) {
         val m = map ?: return@LaunchedEffect
         val cmd = command ?: return@LaunchedEffect
-        // A panel that appears together with the command (a new route's results) is measured first, so the camera
-        // fits into the space the panels really leave free.
-        repeat(2) { withFrameNanos { } }
-        val padding = with(density) {
+        fun paddingPx() = with(density) {
             intArrayOf(
                 currentFitPadding.calculateLeftPadding(layoutDirection).roundToPx(),
                 currentFitPadding.calculateTopPadding().roundToPx(),
                 currentFitPadding.calculateRightPadding(layoutDirection).roundToPx(),
                 currentFitPadding.calculateBottomPadding().roundToPx(),
             )
+        }
+        // A panel that appears together with a fit (a new route's results) is measured and reported over several
+        // frames: fit only once the padding has settled, so the camera uses the space the panels really leave free.
+        val padding = if (cmd.action is CameraAction.FitBounds) {
+            settledValue(::paddingPx, awaitFrame = { withFrameNanos { } }, same = IntArray::contentEquals)
+        } else {
+            paddingPx()
         }
         applyCommand(m, cmd.action, fitIntoView(padding, m.width, m.height))
         onCommandConsumed(cmd.id)
@@ -259,7 +263,9 @@ private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArr
                 return
             }
             val bounds = LatLngBounds.from(box.north, box.east, box.south, box.west)
-            val fitted = runCatching { map.getCameraForLatLngBounds(bounds, padding) }.getOrNull()
+            // Fit for the north-up camera that is shown below: the two-argument overload fits for the current bearing,
+            // so on a rotated map the route or results ended up partly off-screen once turned north-up.
+            val fitted = runCatching { map.getCameraForLatLngBounds(bounds, padding, 0.0, current.tilt) }.getOrNull()
             if (fitted != null) {
                 val position = MlCameraPosition.Builder(fitted).zoom(minOf(fitted.zoom, action.maxZoom)).bearing(0.0).build()
                 map.animateCamera(CameraUpdateFactory.newCameraPosition(position), ANIMATION_MS)
@@ -282,6 +288,35 @@ private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArr
 }
 
 private const val ANIMATION_MS = 600
+
+/**
+ * Reads [current] once per frame for at least [minFrames] frames and until it returned the same value for
+ * [settledFrames] frames in a row (at most [maxFrames] frames), then returns that value.
+ */
+internal suspend fun <T> settledValue(
+    current: () -> T,
+    awaitFrame: suspend () -> Unit,
+    same: (T, T) -> Boolean,
+    minFrames: Int = 8,
+    settledFrames: Int = 3,
+    maxFrames: Int = 40,
+): T {
+    var value = current()
+    var stable = 0
+    var frames = 0
+    while (frames < maxFrames && (frames < minFrames || stable < settledFrames)) {
+        awaitFrame()
+        frames++
+        val next = current()
+        if (same(next, value)) {
+            stable++
+        } else {
+            value = next
+            stable = 0
+        }
+    }
+    return value
+}
 
 /** Share of the map that a camera fit always keeps, however large the overlays are. */
 internal const val MIN_FIT_FRACTION = 0.15f

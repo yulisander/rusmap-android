@@ -216,10 +216,12 @@ private fun MapBanners(state: MapUiState, onRetryStyle: () -> Unit) {
 private fun BottomCorner(
     state: MapUiState,
     onOpenLicenses: () -> Unit,
+    /** Top edge (in root coordinates) of the scale bar and attribution, to know how much map they cover. */
+    onChromeTop: (Float) -> Unit = {},
     controls: @Composable () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.Bottom) {
-        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Column(Modifier.onGloballyPositioned { onChromeTop(it.boundsInRoot().top) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             ScaleBar(state.metersPerPixel, state.settings.unitSystem)
             // An offline package carries its own attribution (the user is responsible for the data's licence).
             val packageAttribution = (state.style as? StyleState.Package)?.pkg?.let { pkg ->
@@ -366,10 +368,14 @@ fun RouteTabOverlay(
     var overlayBounds by remember { mutableStateOf(Rect.Zero) }
     var plannerBottom by remember { mutableStateOf<Float?>(null) }
     var panelTop by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(overlayBounds, plannerBottom, panelTop) {
+    // The scale bar and attribution sit on top of the results panel: a route end fitted right above the panel hid
+    // behind them.
+    var chromeTop by remember { mutableStateOf<Float?>(null) }
+    LaunchedEffect(overlayBounds, plannerBottom, panelTop, chromeTop) {
         if (overlayBounds.height <= 0f) return@LaunchedEffect
         val top = (plannerBottom?.minus(overlayBounds.top) ?: 0f).coerceAtLeast(0f)
-        val bottom = (panelTop?.let { overlayBounds.bottom - it } ?: 0f).coerceAtLeast(0f)
+        val coveredFrom = listOfNotNull(panelTop, chromeTop).minOrNull()
+        val bottom = (coveredFrom?.let { overlayBounds.bottom - it } ?: 0f).coerceAtLeast(0f)
         with(density) { onObscuredChange(top.toDp(), bottom.toDp()) }
     }
     Box(Modifier.fillMaxSize().onGloballyPositioned { overlayBounds = it.boundsInRoot() }) {
@@ -393,7 +399,7 @@ fun RouteTabOverlay(
             Box(Modifier.align(Alignment.Center)) { CenterCrosshair() }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            BottomCorner(mapState, onOpenLicenses) {
+            BottomCorner(mapState, onOpenLicenses, onChromeTop = { chromeTop = it }) {
                 MapControlColumn(
                     bearing = mapState.camera.bearing,
                     tilted = mapState.camera.tilt > 1.0,

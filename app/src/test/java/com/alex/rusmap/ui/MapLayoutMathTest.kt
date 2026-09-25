@@ -1,9 +1,10 @@
 package com.alex.rusmap.ui
 
 import com.alex.rusmap.core.domain.model.UnitSystem
-import com.alex.rusmap.ui.map.ScaleBarMath
 import com.alex.rusmap.ui.map.MIN_FIT_FRACTION
+import com.alex.rusmap.ui.map.ScaleBarMath
 import com.alex.rusmap.ui.map.fitIntoView
+import com.alex.rusmap.ui.map.settledValue
 import org.junit.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -20,6 +21,34 @@ class MapLayoutMathTest {
         assertTrue(scaled[1] < 600 && scaled[3] < 700)
         assertEquals(100, scaled[0])
         assertContentEquals(padding, fitIntoView(padding, 0f, 0f))
+    }
+
+    @Test
+    fun `a fit waits until the panel padding has settled`() = kotlinx.coroutines.test.runTest {
+        // Emulator QA: on route arrival the results panel was reported a few frames after the fit command, so the
+        // automatic fit still used the old padding and the route start ended under the panel.
+        // The old height is reported for four frames before the panel's real size arrives.
+        val reported = ArrayDeque(listOf(200, 200, 200, 200, 900, 1063, 1063, 1063, 1063, 1063, 1063))
+        var frames = 0
+        var value = reported.first()
+        val settled = settledValue(
+            current = { value },
+            awaitFrame = {
+                frames++
+                reported.removeFirstOrNull()?.let { value = it }
+            },
+            same = { a: Int, b: Int -> a == b },
+        )
+        assertEquals(1063, settled)
+        assertTrue(frames <= 11)
+
+        var endless = 0
+        val bounded = settledValue(current = { endless }, awaitFrame = { endless++ }, same = { a: Int, b: Int -> a == b }, maxFrames = 30)
+        // A padding that is already stable is still read for the minimum number of frames.
+        var calls = 0
+        settledValue(current = { 5 }, awaitFrame = { calls++ }, same = { a: Int, b: Int -> a == b })
+        assertEquals(8, calls)
+        assertEquals(30, bounded, "a padding that never settles is used after maxFrames")
     }
 
     @Test
