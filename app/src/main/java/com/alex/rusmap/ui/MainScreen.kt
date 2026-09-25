@@ -853,6 +853,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             favoriteEditorOpen = false
         } else {
             FavoriteEditorDialog(
+                isNew = sheet.favorite == null,
                 initialTitle = sheet.favorite?.title ?: sheet.place.title(unnamed),
                 initialNote = sheet.favorite?.note.orEmpty(),
                 initialGroupId = sheet.favorite?.groupId,

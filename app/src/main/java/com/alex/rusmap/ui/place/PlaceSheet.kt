@@ -289,9 +289,10 @@ private fun ActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/** Title/note/group editor used when saving a place and when editing a favourite. */
+/** Title/note/group editor used when saving a place ([isNew]) and when editing a favourite. */
 @Composable
 fun FavoriteEditorDialog(
+    isNew: Boolean,
     initialTitle: String,
     initialNote: String,
     initialGroupId: Long?,
@@ -305,7 +306,7 @@ fun FavoriteEditorDialog(
     val titleError = title.isBlank()
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.favorites_edit_place)) },
+        title = { Text(stringResource(if (isNew) R.string.favorites_save_place else R.string.favorites_edit_place)) },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
                 OutlinedTextField(

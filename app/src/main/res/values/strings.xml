@@ -156,6 +156,7 @@
     <string name="favorites_delete_group">Удалить группу</string>
     <string name="favorites_delete_group_confirm">Удалить группу «%1$s»? Места из неё останутся в избранном без группы.</string>
     <string name="favorites_edit_place">Изменить место</string>
+    <string name="favorites_save_place">Сохранить в избранное</string>
     <string name="favorites_place_title">Название</string>
     <string name="favorites_place_note">Заметка</string>
     <string name="favorites_place_group">Группа</string>

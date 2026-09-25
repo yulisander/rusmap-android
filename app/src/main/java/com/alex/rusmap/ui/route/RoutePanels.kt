@@ -188,14 +188,18 @@ private fun PointField(label: String, waypoint: Waypoint?, color: Color, onClick
 @Composable
 private fun AvoidOptions(state: RouteUiState, actions: RoutePlannerActions) {
     val caps = state.capabilities ?: return
+    // Cars see every option (unsupported ones disabled, with the reason); walking and cycling only list what the
+    // provider can really avoid — disabled toll/motorway chips mean nothing there and cost the map two rows.
+    val options = listOf(
+        Avoidance.TOLLS to R.string.route_avoid_tolls,
+        Avoidance.MOTORWAYS to R.string.route_avoid_motorways,
+        Avoidance.FERRIES to R.string.route_avoid_ferries,
+    ).filter { (avoidance, _) -> state.mode == TravelMode.CAR || avoidance in caps.supportedAvoidances }
+    if (options.isEmpty()) return
     val unsupported = stringResource(R.string.route_option_unsupported)
     Column(Modifier.padding(horizontal = 12.dp, vertical = 8.dp)) {
         FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            listOf(
-                Avoidance.TOLLS to R.string.route_avoid_tolls,
-                Avoidance.MOTORWAYS to R.string.route_avoid_motorways,
-                Avoidance.FERRIES to R.string.route_avoid_ferries,
-            ).forEach { (avoidance, label) ->
+            options.forEach { (avoidance, label) ->
                 val supported = avoidance in caps.supportedAvoidances
                 FilterChip(
                     selected = avoidance in state.avoid,

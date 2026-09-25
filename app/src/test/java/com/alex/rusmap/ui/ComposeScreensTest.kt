@@ -146,6 +146,40 @@ class ComposeScreensTest {
     }
 
     @Test
+    fun walkingAndCyclingListOnlyAvoidOptionsTheProviderSupports() {
+        var state by mutableStateOf(
+            RouteUiState(
+                origin = Waypoint(GeoPoint(37.55, 126.97), "Вокзал"),
+                destination = Waypoint(GeoPoint(37.57, 126.99), "Мэрия"),
+                mode = TravelMode.WALK,
+                capabilities = RouteCapabilities(TravelMode.WALK, true, true, 3, emptySet(), limitationNote = "без пробок"),
+            ),
+        )
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                RoutePlannerCard(state, object : RoutePlannerActions {
+                    override fun pick(target: PickTarget, viaIndex: Int?) = Unit
+                    override fun removeVia(index: Int) = Unit
+                    override fun swap() = Unit
+                    override fun clear() = Unit
+                    override fun setMode(mode: TravelMode) = Unit
+                    override fun toggleAvoid(avoidance: Avoidance) = Unit
+                })
+            }
+        }
+        compose.onNodeWithText("Вокзал").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Без платных дорог").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Недоступно у текущего поставщика маршрутов").fetchSemanticsNodes().size)
+
+        state = state.copy(
+            mode = TravelMode.BIKE,
+            capabilities = RouteCapabilities(TravelMode.BIKE, true, true, 3, setOf(Avoidance.FERRIES), limitationNote = null),
+        )
+        compose.onNodeWithText("Без паромов").assertIsEnabled()
+        assertEquals(0, compose.onAllNodesWithText("Без автомагистралей").fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun transitRouteWithoutProviderOffersDemoInsteadOfFakeData() {
         var demo = false
         val state = RouteUiState(mode = TravelMode.TRANSIT, result = RouteResult.Error(AppError.ProviderRequired("transit")))

@@ -185,6 +185,7 @@ fun FavoritesScreen(state: FavoritesUiState, vm: FavoritesViewModel, actions: Fa
     }
     editing?.let { favorite ->
         FavoriteEditorDialog(
+            isNew = false,
             initialTitle = favorite.title,
             initialNote = favorite.note,
             initialGroupId = favorite.groupId,
