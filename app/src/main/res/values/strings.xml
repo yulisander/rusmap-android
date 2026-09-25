@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">RusMap</string>
+    <string name="nav_map">Карта</string>
+    <string name="nav_route">Маршрут</string>
+    <string name="nav_transit">Транспорт</string>
+    <string name="nav_favorites">Избранное</string>
+    <string name="nav_more">Ещё</string>
+    <string name="map_content_description">Интерактивная карта</string>
+</resources>

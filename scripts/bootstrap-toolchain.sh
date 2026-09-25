@@ -9,7 +9,8 @@ PROJECT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 source "${PROJECT_DIR}/scripts/env.sh"
 
 DOWNLOADS="${RUSMAP_TOOLCHAIN_DIR}/downloads"
-mkdir -p "${DOWNLOADS}" "${RUSMAP_TOOLCHAIN_DIR}/jdk" "${ANDROID_HOME}" "${ANDROID_USER_HOME}" "${GRADLE_USER_HOME}"
+mkdir -p "${DOWNLOADS}" "${RUSMAP_TOOLCHAIN_DIR}/jdk" "${ANDROID_HOME}" "${ANDROID_USER_HOME}" "${GRADLE_USER_HOME}" \
+  "${RUSMAP_JAVA_PREFS_DIR}"
 
 log() { printf '[bootstrap] %s\n' "$*"; }
 

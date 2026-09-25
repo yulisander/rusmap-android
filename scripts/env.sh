@@ -11,8 +11,19 @@ export RUSMAP_TOOLCHAIN_DIR="${RUSMAP_TOOLCHAIN_DIR:-/mnt/storage500/hermes/andr
 export JAVA_HOME="${RUSMAP_TOOLCHAIN_DIR}/jdk/${RUSMAP_JDK_RELEASE}"
 export ANDROID_HOME="${RUSMAP_TOOLCHAIN_DIR}/android-sdk"
 export ANDROID_SDK_ROOT="${ANDROID_HOME}"
-export ANDROID_USER_HOME="${RUSMAP_TOOLCHAIN_DIR}/android-user-home"
+# Android user state (debug keystore, AVD/adb config, AGP analytics opt-out file). AGP's analytics code only
+# honours the legacy ANDROID_PREFS_ROOT (it would otherwise write ~/.android), so both are set consistently:
+# ANDROID_USER_HOME == $ANDROID_PREFS_ROOT/.android.
+export ANDROID_PREFS_ROOT="${RUSMAP_TOOLCHAIN_DIR}/android-prefs"
+export ANDROID_USER_HOME="${ANDROID_PREFS_ROOT}/.android"
 export GRADLE_USER_HOME="${RUSMAP_TOOLCHAIN_DIR}/gradle-home"
+# Java tools (sdkmanager, Gradle, tests) would otherwise create ~/.java/.userPrefs (incl. a Google tools
+# machine id). Keep Java preferences inside the toolchain dir as well.
+export RUSMAP_JAVA_PREFS_DIR="${RUSMAP_TOOLCHAIN_DIR}/java-prefs"
+case " ${JAVA_TOOL_OPTIONS:-} " in
+  *"-Djava.util.prefs.userRoot="*) ;;
+  *) export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+${JAVA_TOOL_OPTIONS} }-Djava.util.prefs.userRoot=${RUSMAP_JAVA_PREFS_DIR}" ;;
+esac
 
 _rusmap_path_prepend() {
   case ":${PATH}:" in
