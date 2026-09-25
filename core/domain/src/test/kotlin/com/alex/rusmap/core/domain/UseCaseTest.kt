@@ -109,6 +109,19 @@ class UseCaseTest {
     }
 
     @Test
+    fun `nearby places are listed from the user when the user is in the searched area`() = runTest {
+        // Emulator QA: distances are shown from the user; sorting from the map centre listed 410 м, 480 м, 430 м.
+        val user = GeoPoint(37.5712, 126.9768) // right next to cafeFurther, near the area's northern edge
+        val geocoder = FakeGeocoder(boundedSearchResults = Outcome.Success(listOf(cafeNearby, cafeFurther)))
+        val fromUser = assertIs<Outcome.Success<PlaceSearchResult>>(PlaceSearchUseCase { geocoder }("кафе", myeongdong, reference = user))
+        assertEquals(listOf("osm:N2", "osm:N1"), fromUser.value.places.map { it.id })
+
+        val farAway = GeoPoint(35.1796, 129.0756) // the user is in Busan, looking at Seoul: list from the map centre
+        val fromCentre = assertIs<Outcome.Success<PlaceSearchResult>>(PlaceSearchUseCase { geocoder }("кафе", myeongdong, reference = farAway))
+        assertEquals(listOf("osm:N1", "osm:N2"), fromCentre.value.places.map { it.id })
+    }
+
+    @Test
     fun `place search falls back to everywhere only when nothing is nearby`() = runTest {
         val moscow = testPlace("osm:R1", "Москва", 55.7558, 37.6173)
         val geocoder = FakeGeocoder(

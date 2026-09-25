@@ -589,7 +589,7 @@ fun searchActions(
             vms.search.reset()
         }
 
-        override fun submit() = vms.search.submit(mapState.visibleArea)
+        override fun submit() = vms.search.submit(mapState.visibleArea, reference = mapState.distanceReference)
 
         override fun searchEverywhere() = vms.search.submit(mapState.visibleArea, everywhere = true)
 
@@ -619,7 +619,11 @@ fun searchActions(
                 is LocalSuggestion.Favorite -> show(suggestion.favorite.toPlace())
                 is LocalSuggestion.History -> {
                     val snapshot = suggestion.entry.place
-                    if (snapshot != null) show(snapshot.toPlace()) else vms.search.runQuery(suggestion.entry.query, mapState.visibleArea)
+                    if (snapshot != null) {
+                        show(snapshot.toPlace())
+                    } else {
+                        vms.search.runQuery(suggestion.entry.query, mapState.visibleArea, mapState.distanceReference)
+                    }
                 }
             }
         }

@@ -44,8 +44,9 @@ class NominatimGeocoder(
     override suspend fun search(request: SearchRequest): Outcome<List<Place>> {
         val query = TextNormalizer.sanitizeQuery(request.query)
         if (query.length < MIN_QUERY_LENGTH) return Outcome.Failure(AppError.InvalidInput("query-too-short"))
+        val bounded = request.bounded && request.focusArea != null
         val url = endpoint("search")
-            .addQueryParameter("q", query)
+            .addQueryParameter("q", if (bounded) nearbyQuery(query) else query)
             .commonParams(request.languages)
             .addQueryParameter("limit", request.limit.coerceIn(1, MAX_LIMIT).toString())
             .apply {
@@ -128,6 +129,15 @@ class NominatimGeocoder(
             languages.filter { it.matches(Regex("[a-zA-Z-]{2,10}")) }.distinct().mapIndexed { index, lang ->
                 if (index == 0) lang else "$lang;q=${"%.1f".format(Locale.ROOT, (1.0 - index * 0.2).coerceAtLeast(0.1))}"
             }.joinToString(",").ifEmpty { "ru" }
+
+        /**
+         * Nominatim resolves «метро» (and «станция метро») to subway *track segments* — «2호선 · Железная дорога» —
+         * rather than stations; nearby, these words are asked as the station phrase used by the «Станции» chip.
+         */
+        private val METRO_WORDS = setOf("метро", "станция метро", "станции метро", "метрополитен", "metro station", "subway station", "지하철역")
+
+        internal fun nearbyQuery(query: String): String =
+            if (TextNormalizer.normalize(query) in METRO_WORDS) OsmTagLabels.nominatimPhrase(PoiCategory.TRANSIT) else query
 
         /** Rounded so small pans reuse cached answers; order: west,north,east,south. */
         fun BoundingBox.toViewbox(): String =

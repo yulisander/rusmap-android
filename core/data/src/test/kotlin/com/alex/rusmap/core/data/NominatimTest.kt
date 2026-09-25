@@ -119,6 +119,19 @@ class NominatimTest {
     }
 
     @Test
+    fun `metro nearby asks for stations, not subway track segments`() = runTest {
+        server.enqueue(jsonResponse("[]"))
+        server.enqueue(jsonResponse("[]"))
+        val g = geocoder()
+        val focus = BoundingBox(37.55, 126.96, 37.58, 127.0)
+        g.search(SearchRequest(" Метро ", focusArea = focus, bounded = true))
+        assertEquals("[railway station]", server.takeRequest().requestUrl!!.queryParameter("q"))
+        g.search(SearchRequest("метро", focusArea = focus))
+        assertEquals("метро", server.takeRequest().requestUrl!!.queryParameter("q"), "worldwide search keeps the user's words")
+        assertEquals("метро на карте", NominatimGeocoder.nearbyQuery("метро на карте"))
+    }
+
+    @Test
     fun `too short queries never reach the provider`() = runTest {
         assertEquals(Outcome.Failure(AppError.InvalidInput("query-too-short")), geocoder().search(SearchRequest(" a ")))
         assertEquals(0, server.requestCount)

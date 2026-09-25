@@ -484,7 +484,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                 searchPurpose = SearchPurpose.Explore
                 val near = link.near
                 if (near != null) vms.map.moveCamera(CameraAction.MoveTo(near, SEARCH_NEAR_ZOOM))
-                vms.search.runQuery(link.query, near?.let(PlaceSearchUseCase::nearbyArea) ?: mapState.visibleArea)
+                vms.search.runQuery(link.query, near?.let(PlaceSearchUseCase::nearbyArea) ?: mapState.visibleArea, mapState.distanceReference)
             }
             // onDeepLinkHandled() restarts this effect: the snackbar must outlive it.
             is DeepLink.Invalid -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.error_deep_link, link.reason)) }
@@ -789,7 +789,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                                             } else {
                                                 tab = MainTab.MAP
                                                 searchPurpose = SearchPurpose.Explore
-                                                vms.search.runQuery(entry.query, mapState.visibleArea)
+                                                vms.search.runQuery(entry.query, mapState.visibleArea, mapState.distanceReference)
                                             }
                                         },
                                         onOpenRoute = { entry ->

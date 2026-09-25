@@ -170,9 +170,10 @@ class SearchViewModel(
 
     /**
      * Remote search, triggered only by an explicit user action (IME "search" / «Найти» / «Искать везде»): around
-     * [focusArea] (the visible map) first, or anywhere when [everywhere] is set.
+     * [focusArea] (the visible map) first, or anywhere when [everywhere] is set. Nearby places are listed from
+     * [reference] (where distances are shown from) when it lies in that area.
      */
-    fun submit(focusArea: BoundingBox?, everywhere: Boolean = false) {
+    fun submit(focusArea: BoundingBox?, everywhere: Boolean = false, reference: GeoPoint? = null) {
         val q = TextNormalizer.sanitizeQuery(_state.value.query)
         if (q.length < MIN_QUERY_LENGTH) {
             _state.update { it.copy(results = SearchResults.Error(AppError.InvalidInput("query-too-short"))) }
@@ -185,7 +186,7 @@ class SearchViewModel(
         searchJob?.cancel()
         _state.update { it.copy(results = SearchResults.Loading) }
         searchJob = viewModelScope.launch {
-            val result = placeSearch(q, focusArea, everywhere)
+            val result = placeSearch(q, focusArea, everywhere, reference)
             val results = when (result) {
                 is Outcome.Success -> {
                     val found = result.value
@@ -211,10 +212,10 @@ class SearchViewModel(
         }
     }
 
-    /** Re-runs a query taken from history. */
-    fun runQuery(text: String, focusArea: BoundingBox?) {
+    /** Re-runs a query taken from history or a link. */
+    fun runQuery(text: String, focusArea: BoundingBox?, reference: GeoPoint? = null) {
         onQueryChange(text)
-        submit(focusArea)
+        submit(focusArea, reference = reference)
     }
 
     fun deleteHistoryEntry(id: Long) {

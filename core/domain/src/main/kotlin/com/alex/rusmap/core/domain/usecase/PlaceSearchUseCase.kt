@@ -32,21 +32,30 @@ data class PlaceSearchResult(
  * («кафе», «аптека», "cafe") are then matched as place *names* anywhere on Earth, so a user in Seoul got «Кафе» in
  * Belgrade and Vladivostok. Restricted to the area, the same query finds the cafés on screen (Nominatim resolves
  * category words only inside a bounded box). So the area around the visible map is searched first and its places are
- * sorted from the area's centre; only when it holds nothing does a second, worldwide request follow. [everywhere]
+ * listed nearest first; only when it holds nothing does a second, worldwide request follow. [everywhere]
  * skips the nearby step when the user asks for it. At most two requests per explicit search, both rate-limited by
  * the provider adapter.
  */
 class PlaceSearchUseCase(private val geocoder: () -> Geocoder) {
 
-    suspend operator fun invoke(query: String, visibleArea: BoundingBox?, everywhere: Boolean = false): Outcome<PlaceSearchResult> {
+    /**
+     * [reference] is where distances are shown from (the user, else the map centre): nearby places are listed from it
+     * when it lies in the searched area, otherwise from the area's centre.
+     */
+    suspend operator fun invoke(
+        query: String,
+        visibleArea: BoundingBox?,
+        everywhere: Boolean = false,
+        reference: GeoPoint? = null,
+    ): Outcome<PlaceSearchResult> {
         val provider = geocoder()
         val nearby = if (everywhere) null else visibleArea?.let(::nearbyArea)
         if (nearby != null) {
             when (val local = provider.search(SearchRequest(query, focusArea = nearby, bounded = true))) {
                 is Outcome.Failure -> return local
                 is Outcome.Success -> if (local.value.isNotEmpty()) {
-                    val centre = nearby.center
-                    val places = local.value.distinctBy { it.id }.sortedBy { GeoMath.distanceMeters(centre, it.location) }
+                    val from = reference?.takeIf { it in nearby } ?: nearby.center
+                    val places = local.value.distinctBy { it.id }.sortedBy { GeoMath.distanceMeters(from, it.location) }
                     return Outcome.Success(PlaceSearchResult(places, SearchScope.NEARBY), local.origin)
                 }
             }
