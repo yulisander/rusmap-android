@@ -51,6 +51,7 @@ RusMap **не является KakaoMap** и не заявляет парите�
 | Пешком и на велосипеде | implemented | FOSSGIS `routed-foot`/`routed-bike`; качество = данные OSM |
 | Промежуточные точки | implemented | до 3; альтернативы при них отключаются (ограничение OSRM); тест `UseCaseTest` |
 | Альтернативные маршруты, «быстрее/короче» | implemented | `RouteSelection`; тесты `RouteLogicTest`, `RouteViewModelTest`, `ComposeScreensTest` |
+| Показ маршрута целиком на карте | implemented | камера охватывает выбранный маршрут автоматически и по кнопке «Показать весь маршрут»; `fitIntoView`, тест `MapLayoutMathTest` |
 | Пошаговые указания на русском | implemented | `RussianInstructionBuilder`; тест `RouteLogicTest` |
 | Без платных дорог / магистралей / паромов | provider-required | FOSSGIS отвечает `InvalidValue` на `exclude` (проверено) → переключатели видимо выключены с пояснением; тест `ComposeScreensTest` |
 | Пошаговая навигация по GPS | partial | **только предпросмотр-симуляция** (карточка манёвра, прогресс, голос, перестроение при отклонении); живая GPS-навигация не заявляется; тесты `NavigationViewModelTest` |

@@ -8,12 +8,13 @@
 - [x] PLAN.md, FEATURE_MATRIX.md, скрипты, Git.
 - [x] Инструментарий: JDK 17.0.20.1, cmdline-tools 23.0, platform android-37.0, build-tools 36.0.0, Gradle 9.7.1.
 - [x] :core:domain, :core:data, :app реализованы; `assembleDebug` проходит.
-- [x] Тесты: 42 + 38 + 60 = 140 (JVM, MockWebServer, Robolectric API 35), все проходят.
+- [x] Тесты: 42 + 38 + 62 = 142 (JVM, MockWebServer, Robolectric API 35), все проходят.
 - [x] `lintDebug`: 0 ошибок, 0 предупреждений (1 подсказка: доступен Gradle 9.8.0, осознанно закреплён 9.7.1).
 - [x] Lock-файлы зависимостей.
 - [x] Независимые ревью (архитектура, приватность, политика поставщиков, доступность, UX) и исправления.
 - [x] Документы: README, ARCHITECTURE, FEATURE_MATRIX, PRIVACY, PROVIDERS.
-- [ ] Финальный прогон приёмки после правок ревью, проверка идемпотентности bootstrap, проверка чистого клона.
+- [x] Повторный запуск bootstrap идемпотентен (без загрузок); ранняя проверка чистого клона пройдена.
+- [ ] Финальный прогон приёмки с нуля (`clean`, `--no-build-cache`) и проверка чистого клона на итоговом коммите.
 - [ ] FINAL_REPORT.md, BUILD_COMPLETE.md, финальный коммит, пустой `git status`.
 
 ## Команды

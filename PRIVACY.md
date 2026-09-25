@@ -58,6 +58,9 @@ FOSSGIS — <https://www.fossgis.de/datenschutzerklärung>, OpenFreeMap — <htt
 
 `INTERNET`, `ACCESS_NETWORK_STATE` (баннер «Нет сети»), `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION`.
 Разрешение `ACCESS_WIFI_STATE`, которое добавляет библиотека MapLibre, удалено из итогового манифеста.
+Библиотека AndroidX Core дополнительно объявляет служебное разрешение уровня подписи
+`com.alex.rusmap.DYNAMIC_RECEIVER_NOT_EXPORTED_PERMISSION` — оно защищает внутренние приёмники событий
+приложения от других приложений и не даёт доступа ни к каким данным.
 
 ## Озвучивание
 
