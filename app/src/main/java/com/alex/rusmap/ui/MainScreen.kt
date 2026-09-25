@@ -277,6 +277,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     var confirmDemo by rememberSaveable { mutableStateOf(false) }
     // Map height covered by the route planner (top) and results panel (bottom), measured on phones for camera fits.
     var routeObscured by remember { mutableStateOf<Pair<Dp, Dp>?>(null) }
+    var mapObscured by remember { mutableStateOf<Pair<Dp, Dp>?>(null) }
     val snackbar = remember { SnackbarHostState() }
     val scope = rememberCoroutineScope()
 
@@ -742,7 +743,9 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                             tab == MainTab.ROUTE -> routeObscured?.let { (top, bottom) ->
                                 PaddingValues(start = 48.dp, top = top + FIT_MARGIN, end = 72.dp, bottom = bottom + FIT_MARGIN)
                             } ?: PaddingValues(start = 48.dp, top = 300.dp, end = 72.dp, bottom = 360.dp)
-                            else -> PaddingValues(start = 48.dp, top = 180.dp, end = 72.dp, bottom = 340.dp)
+                            else -> mapObscured?.let { (top, bottom) ->
+                                PaddingValues(start = 48.dp, top = top + FIT_MARGIN, end = 72.dp, bottom = bottom + FIT_MARGIN)
+                            } ?: PaddingValues(start = 48.dp, top = 180.dp, end = 72.dp, bottom = 340.dp)
                         },
                         vm = vms.map,
                     )
@@ -775,6 +778,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                             onOpenLicenses = openLicenses,
                             placeActions = mapPlaceActions,
                             panelsInPane = twoPane,
+                            onObscuredChange = { top, bottom -> mapObscured = top to bottom },
                         )
                     }
                 },

@@ -21,17 +21,11 @@ import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -73,8 +67,10 @@ import com.alex.rusmap.ui.map.MapRenderModel
 import com.alex.rusmap.ui.map.MapUiState
 import com.alex.rusmap.ui.map.MapViewModel
 import com.alex.rusmap.ui.map.MeasurePanel
+import com.alex.rusmap.ui.map.ObscuredTracker
 import com.alex.rusmap.ui.map.OverlayColors
 import com.alex.rusmap.ui.map.PickOnMapPanel
+import com.alex.rusmap.ui.map.ReportObscured
 import com.alex.rusmap.ui.map.ResultsPanel
 import com.alex.rusmap.ui.map.RouteOverlay
 import com.alex.rusmap.ui.map.ScaleBar
@@ -82,6 +78,9 @@ import com.alex.rusmap.ui.map.SearchBarButton
 import com.alex.rusmap.ui.map.StyleSpec
 import com.alex.rusmap.ui.map.StyleState
 import com.alex.rusmap.ui.map.WaypointKind
+import com.alex.rusmap.ui.map.obscuredArea
+import com.alex.rusmap.ui.map.obscuresBottom
+import com.alex.rusmap.ui.map.obscuresTop
 import com.alex.rusmap.ui.navigation.NavMode
 import com.alex.rusmap.ui.navigation.NavUiState
 import com.alex.rusmap.ui.navigation.NavigationActions
@@ -247,10 +246,16 @@ fun MapTabOverlay(
     onOpenLicenses: () -> Unit,
     placeActions: PlaceActions,
     panelsInPane: Boolean = false,
+    /** Heights of the map covered by the search bar/chips (top) and the card or results with the attribution (bottom). */
+    onObscuredChange: (top: Dp, bottom: Dp) -> Unit = { _, _ -> },
 ) {
-    Box(Modifier.fillMaxSize()) {
+    // Search results and category results are fitted between the search bar/chips and the panel below.
+    val tracker = remember { ObscuredTracker() }
+    val panelShown = !panelsInPane && (state.sheet != null || state.results != null || state.measure != null)
+    ReportObscured(tracker, topShown = true, panelShown = panelShown, onChange = onObscuredChange)
+    Box(Modifier.fillMaxSize().obscuredArea(tracker)) {
         Column(
-            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp),
+            Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 8.dp).obscuresTop(tracker),
             verticalArrangement = Arrangement.spacedBy(8.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
@@ -275,7 +280,7 @@ fun MapTabOverlay(
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            BottomCorner(state, onOpenLicenses) {
+            BottomCorner(state, onOpenLicenses, onChromeTop = tracker::onChromeTop) {
                 MapControlColumn(
                     bearing = state.camera.bearing,
                     tilted = state.camera.tilt > 1.0,
@@ -289,7 +294,14 @@ fun MapTabOverlay(
                 )
             }
             Spacer(Modifier.height(8.dp))
-            if (!panelsInPane) MapPanels(state, vm, placeActions, Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).widthIn(max = PANEL_MAX_WIDTH))
+            if (!panelsInPane) {
+                MapPanels(
+                    state,
+                    vm,
+                    placeActions,
+                    Modifier.padding(horizontal = 8.dp).padding(bottom = 8.dp).widthIn(max = PANEL_MAX_WIDTH).obscuresBottom(tracker),
+                )
+            }
         }
     }
 }
@@ -364,21 +376,11 @@ fun RouteTabOverlay(
     /** Heights of the map covered by the planner (top) and the results panel (bottom), for camera fits. */
     onObscuredChange: (top: Dp, bottom: Dp) -> Unit = { _, _ -> },
 ) {
-    val density = LocalDensity.current
-    var overlayBounds by remember { mutableStateOf(Rect.Zero) }
-    var plannerBottom by remember { mutableStateOf<Float?>(null) }
-    var panelTop by remember { mutableStateOf<Float?>(null) }
-    // The scale bar and attribution sit on top of the results panel: a route end fitted right above the panel hid
-    // behind them.
-    var chromeTop by remember { mutableStateOf<Float?>(null) }
-    LaunchedEffect(overlayBounds, plannerBottom, panelTop, chromeTop) {
-        if (overlayBounds.height <= 0f) return@LaunchedEffect
-        val top = (plannerBottom?.minus(overlayBounds.top) ?: 0f).coerceAtLeast(0f)
-        val coveredFrom = listOfNotNull(panelTop, chromeTop).minOrNull()
-        val bottom = (coveredFrom?.let { overlayBounds.bottom - it } ?: 0f).coerceAtLeast(0f)
-        with(density) { onObscuredChange(top.toDp(), bottom.toDp()) }
-    }
-    Box(Modifier.fillMaxSize().onGloballyPositioned { overlayBounds = it.boundsInRoot() }) {
+    // The planner, the results panel and the scale bar/attribution above it cover parts of the map: route fits avoid them.
+    val tracker = remember { ObscuredTracker() }
+    val cardsShown = !panelsInPane && !mapState.pickingOnMap
+    ReportObscured(tracker, topShown = cardsShown, panelShown = cardsShown, onChange = onObscuredChange)
+    Box(Modifier.fillMaxSize().obscuredArea(tracker)) {
         if (panelsInPane) {
             Column(Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(8.dp)) { MapBanners(mapState, mapVm::retryStyle) }
             if (mapState.pickingOnMap) Box(Modifier.align(Alignment.Center)) { CenterCrosshair() }
@@ -389,7 +391,7 @@ fun RouteTabOverlay(
                     .statusBarsPadding()
                     .padding(8.dp)
                     .widthIn(max = PANEL_MAX_WIDTH)
-                    .onGloballyPositioned { plannerBottom = it.boundsInRoot().bottom },
+                    .obscuresTop(tracker),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 RoutePlannerCard(state = routeState, actions = routePlannerActions(routeVm, onPick))
@@ -399,7 +401,7 @@ fun RouteTabOverlay(
             Box(Modifier.align(Alignment.Center)) { CenterCrosshair() }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            BottomCorner(mapState, onOpenLicenses, onChromeTop = { chromeTop = it }) {
+            BottomCorner(mapState, onOpenLicenses, onChromeTop = tracker::onChromeTop) {
                 MapControlColumn(
                     bearing = mapState.camera.bearing,
                     tilted = mapState.camera.tilt > 1.0,
@@ -426,7 +428,7 @@ fun RouteTabOverlay(
                         state = routeState,
                         units = units,
                         actions = routeResultActions(routeVm, onFitRoute, onStartNavigation, onStartPreview, onShare, onEnableDemo),
-                        modifier = panelModifier.onGloballyPositioned { panelTop = it.boundsInRoot().top },
+                        modifier = panelModifier.obscuresBottom(tracker),
                     )
                 }
             }

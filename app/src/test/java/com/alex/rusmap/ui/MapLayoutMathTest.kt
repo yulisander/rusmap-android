@@ -2,8 +2,10 @@ package com.alex.rusmap.ui
 
 import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.ui.map.MIN_FIT_FRACTION
+import com.alex.rusmap.ui.map.ObscuredPx
 import com.alex.rusmap.ui.map.ScaleBarMath
 import com.alex.rusmap.ui.map.fitIntoView
+import com.alex.rusmap.ui.map.obscured
 import com.alex.rusmap.ui.map.settledValue
 import org.junit.Test
 import kotlin.test.assertContentEquals
@@ -21,6 +23,18 @@ class MapLayoutMathTest {
         assertTrue(scaled[1] < 600 && scaled[3] < 700)
         assertEquals(100, scaled[0])
         assertContentEquals(padding, fitIntoView(padding, 0f, 0f))
+    }
+
+    @Test
+    fun `covered map heights come from the overlays around it`() {
+        // Phone map area 1080×2190 px: search bar and chips end at 282 px; results panel from 1254 px with the
+        // attribution strip above it from 1092 px (emulator QA: a constant 340 dp bottom padding hid the lowest results).
+        val area = androidx.compose.ui.geometry.Rect(0f, 0f, 1080f, 2190f)
+        assertEquals(ObscuredPx(282f, 1098f), obscured(area, 282f, listOf(1254f, 1092f)))
+        assertEquals(ObscuredPx(282f, 1098f), obscured(area, 282f, listOf(null, 1092f)), "no panel: the attribution strip still covers")
+        assertEquals(ObscuredPx(0f, 0f), obscured(area, null, listOf(null, null)))
+        assertEquals(ObscuredPx(2190f, 2190f), obscured(area, 5000f, listOf(-10f)), "clamped to the area")
+        assertEquals(ObscuredPx(0f, 0f), obscured(androidx.compose.ui.geometry.Rect.Zero, 282f, listOf(1254f)))
     }
 
     @Test
