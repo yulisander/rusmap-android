@@ -1,5 +1,6 @@
 package com.alex.rusmap.ui
 
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.dp
@@ -545,6 +547,40 @@ class ComposeScreensTest {
             }
         }
         compose.onNodeWithText("Требуется поставщик данных").assertIsDisplayed()
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w800dp-h380dp-land")
+    fun landscapeNavigationKeepsTheMapVisible() {
+        // Emulator QA: a landscape phone showed the guidance cards on top and the controls at the bottom, leaving a thin
+        // strip of map. In landscape both now share a side column on the left.
+        val route = testLRoute()
+        val progress = RouteProgressTracker(route).update(route.geometry[2])
+        compose.setContent {
+            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                RusMapTheme(darkTheme = false) {
+                    NavigationOverlay(
+                        NavUiState(active = true, route = route, progress = progress, playing = true),
+                        UnitSystem.METRIC,
+                        object : NavigationActions {
+                            override fun pause() = Unit
+                            override fun resume() = Unit
+                            override fun setSpeed(multiplier: Int) = Unit
+                            override fun toggleVoice() = Unit
+                            override fun deviate() = Unit
+                            override fun exit() = Unit
+                        },
+                    )
+                }
+            }
+        }
+        val width = compose.onRoot().fetchSemanticsNode().boundsInRoot.width
+        assertTrue(width > with(compose.density) { 700.dp.toPx() }, "the test needs a landscape screen, got $width px")
+        val sideColumnRight = width * 0.45f
+        val instruction = compose.onNodeWithText("Поверните налево").fetchSemanticsNode().boundsInRoot
+        val exit = compose.onNodeWithText("Завершить").fetchSemanticsNode().boundsInRoot
+        assertTrue(instruction.right <= sideColumnRight, "instruction $instruction should be in the side column")
+        assertTrue(exit.right <= sideColumnRight, "«Завершить» $exit should be in the side column, not across the map")
     }
 
     @Test
