@@ -1,5 +1,6 @@
 package com.alex.rusmap.ui
 
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.runtime.MutableState
@@ -17,6 +18,7 @@ import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.model.AppSettings
@@ -57,11 +59,12 @@ import com.alex.rusmap.ui.theme.RusMapTheme
 import com.alex.rusmap.ui.transit.StopWithArrivals
 import com.alex.rusmap.ui.transit.TransitScreen
 import com.alex.rusmap.ui.transit.TransitUiState
+import kotlin.test.assertEquals
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
-import kotlin.test.assertEquals
-import kotlin.test.assertTrue
 
 /** Key Russian screens rendered on the JVM (Robolectric); the native map itself is not part of these tests. */
 @RunWith(AndroidJUnit4::class)
@@ -364,6 +367,34 @@ class ComposeScreensTest {
         compose.runOnIdle {
             assertEquals(null, purpose!!.value)
             assertEquals(null, page!!.value)
+        }
+    }
+
+    @Test
+    fun tabLabelsStayOnOneLineWithALargeSystemFont() {
+        // Emulator QA at font scale 1.3: the bottom bar showed «Транспор/т» and «Избранно/е».
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, fontScale = 1.3f),
+            ) {
+                RusMapTheme(darkTheme = false) {
+                    androidx.compose.foundation.layout.Row {
+                        listOf("Транспорт", "Избранное").forEach { label ->
+                            androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(64.dp)) {
+                                com.alex.rusmap.ui.common.OneLineLabel(label)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        listOf("Транспорт", "Избранное").forEach { label ->
+            val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+            compose.onNodeWithText(label).fetchSemanticsNode()
+                .config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+            assertEquals(1, layouts.single().lineCount, "$label must not wrap")
+            assertFalse(layouts.single().hasVisualOverflow, "$label must fit")
         }
     }
 

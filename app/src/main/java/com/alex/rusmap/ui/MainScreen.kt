@@ -79,6 +79,7 @@ import com.alex.rusmap.core.domain.model.Waypoint
 import com.alex.rusmap.core.domain.usecase.PlaceSearchUseCase
 import com.alex.rusmap.platform.ExternalActions
 import com.alex.rusmap.ui.common.ConfirmDialog
+import com.alex.rusmap.ui.common.OneLineLabel
 import com.alex.rusmap.ui.common.OneShotMessageEffect
 import com.alex.rusmap.ui.common.appContainer
 import com.alex.rusmap.ui.common.categoryLabelRes
@@ -580,7 +581,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                         )
                     },
                     label = {
-                        Text(
+                        OneLineLabel(
                             stringResource(
                                 when (item) {
                                     MainTab.MAP -> R.string.nav_map
