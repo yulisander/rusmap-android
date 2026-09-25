@@ -163,7 +163,8 @@ fun SearchOverlay(
                 OutlinedTextField(
                     value = state.query,
                     onValueChange = onQueryChange,
-                    label = { Text(label) },
+                    // One line: with a large font the wrapped label climbed above the field to the screen edge.
+                    label = { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) },
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { actions.submit() }),
