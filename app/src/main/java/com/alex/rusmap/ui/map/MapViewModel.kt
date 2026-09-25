@@ -176,13 +176,12 @@ class MapViewModel(
         val pkg = offline.pkg
         if (!pkg.format.vector) return StyleState.Package(OfflineStyles.raster(pkg, offline.path, request.dark), null, pkg)
         val regular = styleSource.load(url, request.language) as? StyleLoad.Remote
-        val patched = regular?.let { r -> OfflineStyles.vectorFromStyle(r.json, r.facts.openMapTilesSourceId ?: return@let null, offline.path) }
-        return if (patched != null && regular != null) {
-            StyleState.Package(patched, regular.facts, pkg)
-        } else {
-            val facts = StyleFacts(hasExtrusionLayer = false, openMapTilesSourceId = OfflineStyles.SOURCE_ID, firstSymbolLayerId = null)
-            StyleState.Package(OfflineStyles.vectorMinimal(pkg, offline.path, request.dark), facts, pkg)
+        if (regular != null) {
+            val patched = regular.facts.openMapTilesSourceId?.let { OfflineStyles.vectorFromStyle(regular.json, it, offline.path) }
+            if (patched != null) return StyleState.Package(patched, regular.facts, pkg)
         }
+        val facts = StyleFacts(hasExtrusionLayer = false, openMapTilesSourceId = OfflineStyles.SOURCE_ID, firstSymbolLayerId = null)
+        return StyleState.Package(OfflineStyles.vectorMinimal(pkg, offline.path, request.dark), facts, pkg)
     }
 
     fun retryStyle() = styleRetry.update { it + 1 }
