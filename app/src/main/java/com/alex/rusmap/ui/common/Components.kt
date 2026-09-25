@@ -183,7 +183,8 @@ fun ErrorBlock(error: AppError, onRetry: (() -> Unit)?, modifier: Modifier = Mod
             Spacer(Modifier.width(8.dp))
             Text(errorText(error), style = MaterialTheme.typography.bodyMedium)
         }
-        if (onRetry != null) Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
+        // Repeating the same invalid input («Введите не меньше 2 символов», «Точки маршрута совпадают») cannot help.
+        if (onRetry != null && error !is AppError.InvalidInput) Button(onClick = onRetry) { Text(stringResource(R.string.action_retry)) }
     }
 }
 

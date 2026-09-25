@@ -453,6 +453,19 @@ class ComposeScreensTest {
     }
 
     @Test
+    fun invalidInputOffersNoPointlessRetry() {
+        // Emulator QA: «   » + search key → «Введите не меньше 2 символов.» with a «Повторить» that repeats the same input.
+        var error by mutableStateOf<AppError>(AppError.InvalidInput("query-too-short"))
+        compose.setContent {
+            RusMapTheme(darkTheme = false) { com.alex.rusmap.ui.common.ErrorBlock(error, onRetry = {}) }
+        }
+        compose.onNodeWithText("Введите не меньше 2 символов.").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Повторить").fetchSemanticsNodes().size)
+        error = AppError.Network
+        compose.onNodeWithText("Повторить").assertIsDisplayed()
+    }
+
+    @Test
     fun providerErrorsSayWhatToDo() {
         // Emulator QA: with a wrong geocoder address search only said «Сервис вернул ошибку (код 404).»
         val res = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>().resources
