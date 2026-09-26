@@ -112,6 +112,9 @@ class SearchViewModel(
     private var searchJob: Job? = null
     private var linkJob: Job? = null
 
+    /** The words the shown (or running) remote search is for. */
+    private var searchedQuery: String? = null
+
     init {
         viewModelScope.launch {
             combine(
@@ -164,8 +167,15 @@ class SearchViewModel(
     fun onQueryChange(text: String) {
         val limited = text.take(TextNormalizer.MAX_QUERY_LENGTH)
         query.value = limited
+        // Results for other words (or a search for them still running) give way to the suggestions for the new text:
+        // they would be read as the answer to it, and «Искать везде» would search the new words.
+        val otherWords = TextNormalizer.sanitizeQuery(limited) != searchedQuery
+        if (otherWords) {
+            searchJob?.cancel()
+            searchedQuery = null
+        }
         _state.update {
-            it.copy(query = limited, results = if (limited.isBlank()) SearchResults.Idle else it.results)
+            it.copy(query = limited, results = if (limited.isBlank() || otherWords) SearchResults.Idle else it.results)
         }
     }
 
@@ -190,6 +200,7 @@ class SearchViewModel(
             return
         }
         searchJob?.cancel()
+        searchedQuery = q
         _state.update { it.copy(results = SearchResults.Loading) }
         searchJob = viewModelScope.launch {
             val result = placeSearch(q, focusArea, everywhere, reference)
@@ -249,6 +260,7 @@ class SearchViewModel(
     fun reset() {
         linkJob?.cancel()
         searchJob?.cancel()
+        searchedQuery = null
         query.value = ""
         _state.update { it.copy(query = "", results = SearchResults.Idle) }
     }

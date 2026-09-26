@@ -281,5 +281,32 @@ class SearchViewModelTest {
         advanceUntilIdle()
         assertEquals(2, geocoder.searchCalls.size, "one search: the user's")
     }
+
+    @Test
+    fun `editing the text after a search drops results for the old words`() = runTest(main.dispatcher) {
+        // Emulator QA (qa5h2): after «аптека», editing the text kept the pharmacies on screen as if they answered the new
+        // words, and «Искать везде» under them then searched the edited text.
+        geocoder.boundedSearchResults = Outcome.Success(listOf(testPlace("osm:N1", "소아제일약국", 37.555, 126.972)))
+        val vm = createVm()
+        vm.onQueryChange("аптека")
+        vm.submit(area)
+        advanceUntilIdle()
+        assertIs<SearchResults.Success>(vm.state.value.results)
+        vm.onQueryChange("аптека ")
+        assertIs<SearchResults.Success>(vm.state.value.results, "the same words: the results stay")
+        vm.onQueryChange("аптека круглосуточная")
+        assertEquals(SearchResults.Idle, vm.state.value.results, "other words: suggestions for them, not the old results")
+        vm.onQueryChange("аптека")
+        assertEquals(SearchResults.Idle, vm.state.value.results, "a new search is needed")
+
+        // A search still running for the old words is dropped as well.
+        vm.onQueryChange("банк")
+        vm.submit(area)
+        assertEquals(SearchResults.Loading, vm.state.value.results)
+        vm.onQueryChange("банкомат")
+        advanceUntilIdle()
+        assertEquals(SearchResults.Idle, vm.state.value.results)
+        assertEquals(listOf("аптека"), geocoder.searchCalls.map { it.query }, "«банк» was never sent")
+    }
 }
 
