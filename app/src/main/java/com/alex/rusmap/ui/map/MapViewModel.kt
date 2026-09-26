@@ -17,6 +17,7 @@ import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.FavoritePlace
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.LabelLanguage
+import com.alex.rusmap.core.domain.model.LocationFix
 import com.alex.rusmap.core.domain.model.MapStyleChoice
 import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.PlaceNames
@@ -51,6 +52,8 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlin.math.cos
+import kotlin.math.log2
 
 /** One-shot requests from the map view model to the UI. */
 sealed interface MapEvent {
@@ -262,7 +265,7 @@ class MapViewModel(
         }
         _state.update { it.copy(followMode = next, hasLocationPermission = true) }
         if (next == FollowMode.FOLLOW) {
-            _state.value.myLocation?.let { moveCamera(CameraAction.MoveTo(it.point, maxOf(_state.value.camera.zoom, 15.0))) }
+            _state.value.myLocation?.let { moveCamera(CameraAction.MoveTo(it.point, locateZoom(_state.value.camera.zoom, it))) }
         }
         if (next == FollowMode.NONE) moveCamera(CameraAction.ResetNorth)
     }
@@ -294,7 +297,7 @@ class MapViewModel(
             locationSource.updates().collect { fix ->
                 _state.update { it.copy(myLocation = fix) }
                 if (first && _state.value.followMode == FollowMode.FOLLOW) {
-                    moveCamera(CameraAction.MoveTo(fix.point, maxOf(_state.value.camera.zoom, 15.0)))
+                    moveCamera(CameraAction.MoveTo(fix.point, locateZoom(_state.value.camera.zoom, fix)))
                 }
                 first = false
             }
@@ -540,5 +543,23 @@ class MapViewModel(
         const val TILT_3D = 60.0
         const val CAMERA_SAVE_DEBOUNCE_MS = 800L
         const val DEFAULT_MARKER_COLOR = 0xFF00897B
+        const val LOCATE_ZOOM = 15.0
+
+        /** Width (dp) the accuracy circle of a rough fix may take on screen: fits a phone next to the map controls. */
+        private const val ACCURACY_CIRCLE_DP = 280.0
+        private const val EARTH_CIRCUMFERENCE_M = 40_075_016.686
+
+        /**
+         * Zoom for showing the user: street level ([LOCATE_ZOOM] or closer) for a precise fix, but far enough out to show
+         * the whole accuracy circle of a rough one. Approximate location is ±2 km: at street level the circle covered the
+         * screen around a point kilometres away, and nothing told the user where they were.
+         */
+        fun locateZoom(currentZoom: Double, fix: LocationFix): Double {
+            val street = maxOf(currentZoom, LOCATE_ZOOM)
+            val accuracy = fix.accuracyMeters?.takeIf { it > 0f } ?: return street
+            // Web Mercator with 512-dp tiles: metres per dp at zoom 0 at this latitude.
+            val metersPerDpAtZoom0 = EARTH_CIRCUMFERENCE_M * cos(Math.toRadians(fix.point.latitude)) / 512
+            return minOf(street, log2(metersPerDpAtZoom0 * ACCURACY_CIRCLE_DP / (2 * accuracy)))
+        }
     }
 }

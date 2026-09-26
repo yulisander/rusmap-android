@@ -233,6 +233,26 @@ class MapViewModelTest {
     }
 
     @Test
+    fun `my location shows the whole circle of an approximate fix`() = runTest(main.dispatcher) {
+        // Emulator QA: with only approximate location granted (±2 km) «Моё местоположение» zoomed to street level on a
+        // point kilometres away; the accuracy circle covered the whole screen and nothing showed where the user was.
+        location.permission = true
+        val vm = createVm()
+        vm.onForeground()
+        location.fixes.emit(LocationFix(GeoPoint(37.5547, 126.9707), 2_000f, null, null, 0))
+        advanceUntilIdle()
+        vm.onMyLocationPressed()
+        val zoom = assertIs<CameraAction.MoveTo>(vm.state.value.cameraCommand?.action).zoom!!
+        assertTrue(zoom in 11.5..12.5, "a ±2 km circle fits the screen at about zoom 12, not $zoom")
+        vm.onBackground()
+
+        val precise = LocationFix(GeoPoint(37.5547, 126.9707), 8f, null, null, 0)
+        assertEquals(MapViewModel.LOCATE_ZOOM, MapViewModel.locateZoom(12.0, precise), "street level for a precise fix")
+        assertEquals(17.0, MapViewModel.locateZoom(17.0, precise), "a closer zoom is kept")
+        assertEquals(MapViewModel.LOCATE_ZOOM, MapViewModel.locateZoom(12.0, precise.copy(accuracyMeters = null)))
+    }
+
+    @Test
     fun `disabled location services are reported`() = runTest(main.dispatcher) {
         location.permission = true
         location.enabled = false
