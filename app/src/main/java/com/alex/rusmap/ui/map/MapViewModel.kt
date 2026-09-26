@@ -676,6 +676,10 @@ class MapViewModel(
         /** Width (dp) the accuracy circle of a rough fix may take on screen: fits a phone next to the map controls. */
         private const val ACCURACY_CIRCLE_DP = 280.0
         private const val EARTH_CIRCUMFERENCE_M = 40_075_016.686
+        private const val MAX_MERCATOR_LATITUDE = 85.05112878
+
+        /** The farthest «Моё местоположение» zooms out (about a continent), whatever the accuracy. */
+        const val MIN_LOCATE_ZOOM = 2.0
 
         /**
          * Zoom for showing the user: street level ([LOCATE_ZOOM] or closer) for a precise fix, but far enough out to show
@@ -685,9 +689,11 @@ class MapViewModel(
         fun locateZoom(currentZoom: Double, fix: LocationFix): Double {
             val street = maxOf(currentZoom, LOCATE_ZOOM)
             val accuracy = fix.accuracyMeters?.takeIf { it > 0f } ?: return street
-            // Web Mercator with 512-dp tiles: metres per dp at zoom 0 at this latitude.
-            val metersPerDpAtZoom0 = EARTH_CIRCUMFERENCE_M * cos(Math.toRadians(fix.point.latitude)) / 512
-            return minOf(street, log2(metersPerDpAtZoom0 * ACCURACY_CIRCLE_DP / (2 * accuracy)))
+            // Web Mercator with 512-dp tiles: metres per dp at zoom 0 at this latitude (the map ends at about ±85°).
+            val latitude = fix.point.latitude.coerceIn(-MAX_MERCATOR_LATITUDE, MAX_MERCATOR_LATITUDE)
+            val metersPerDpAtZoom0 = EARTH_CIRCUMFERENCE_M * cos(Math.toRadians(latitude)) / 512
+            // Near a pole cos(latitude) is almost 0, and a huge accuracy needs more than the whole map: stay in range.
+            return minOf(street, log2(metersPerDpAtZoom0 * ACCURACY_CIRCLE_DP / (2 * accuracy))).coerceAtLeast(MIN_LOCATE_ZOOM)
         }
     }
 }

@@ -586,5 +586,17 @@ class MapViewModelTest {
         assertNull(state(null).distanceUncertaintyMeters, "unknown accuracy")
         assertNull(MapUiState().distanceUncertaintyMeters, "distances from the map centre")
     }
+
+    @Test
+    fun `showing the user near a pole or with a huge accuracy stays within the map's zoom range`() {
+        // Read-only review (qa10h): locateZoom had no lower bound — at a pole cos(latitude) is ~0 and the zoom was about
+        // −34; an accuracy of thousands of kilometres gave 0.8, below the map's minimum.
+        fun zoom(latitude: Double, accuracy: Float) = MapViewModel.locateZoom(12.0, LocationFix(GeoPoint(latitude, 0.0), accuracy, null, null, 0))
+        listOf(90.0 to 10f, -90.0 to 2_000f, 89.99 to 10f, 37.5 to 5_000_000f).forEach { (latitude, accuracy) ->
+            val z = zoom(latitude, accuracy)
+            assertTrue(z.isFinite() && z in MapViewModel.MIN_LOCATE_ZOOM..MapViewModel.LOCATE_ZOOM, "latitude $latitude, ±$accuracy m → $z")
+        }
+        assertEquals(12.09, zoom(37.5, 2_000f), 0.05, "unchanged away from the poles")
+    }
 }
 
