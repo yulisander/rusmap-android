@@ -512,10 +512,20 @@ class NavigationViewModel(
         }
     }
 
-    /** Runs every [WATCHDOG_TICK_MS] while live guidance consumes location: detects a lost or disabled signal. */
+    /**
+     * Runs every [WATCHDOG_TICK_MS] while live guidance consumes location: detects a lost or disabled signal and a
+     * location permission reduced while the app is on screen.
+     */
     private fun checkSignal() {
         val s = _state.value
         if (!s.active || s.mode != NavMode.LIVE || !s.playing || s.arrived) return
+        if (!locationSource.hasPrecisePermission()) {
+            // Location access was reduced to approximate (or removed) while RusMap stayed on screen: approximate fixes
+            // come minutes apart and kilometres off. Pause and name the requirement instead of reporting a lost signal.
+            pause()
+            showMessage(missingLocationPermission())
+            return
+        }
         val now = clock.nowMillis()
         val last = lastAcceptedAt
         // The watchdog only escalates (lost/disabled) or clears "disabled"; fixes themselves report GOOD/WEAK.

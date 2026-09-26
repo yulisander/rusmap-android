@@ -411,6 +411,42 @@ class LiveNavigationViewModelTest {
     }
 
     @Test
+    fun `precise location lost while guidance is on screen pauses it instead of reporting a lost signal`() = liveTest {
+        // QA backlog: with RusMap still visible (split screen, a permission shortcut) the watchdog only checked that
+        // location was on. Once only rare approximate fixes came, it announced «Сигнал GPS потерян» although precise
+        // location was what was missing. (The Android 16 emulator kills the app on such a revoke; not every device does.)
+        val vm = createVm()
+        vm.startLive(route, destination)
+        runCurrent()
+        emitAt(100.0)
+        location.precise = false
+        advanceTimeBy(NavigationViewModel.SIGNAL_LOST_MS + 2 * NavigationViewModel.WATCHDOG_TICK_MS)
+        runCurrent()
+        with(vm.state.value) {
+            assertTrue(active)
+            assertFalse(playing, "paused with the requirement, not waiting for approximate fixes")
+            assertEquals(NavMessage.PreciseLocationRequired, message)
+            assertTrue(signal != GpsSignal.LOST, "not reported as a lost GPS signal")
+        }
+        assertFalse(voice.spoken.contains(NavigationViewModel.SIGNAL_LOST_SPEECH))
+        assertEquals(0, subscribers, "no location registration while paused")
+
+        location.precise = true
+        vm.onMessageShown()
+        vm.resume()
+        runCurrent()
+        assertTrue(vm.state.value.playing)
+        assertEquals(1, subscribers)
+
+        location.permission = false
+        advanceTimeBy(2 * NavigationViewModel.WATCHDOG_TICK_MS)
+        runCurrent()
+        assertFalse(vm.state.value.playing)
+        assertEquals(NavMessage.LocationPermissionRequired, vm.state.value.message)
+        assertEquals(0, subscribers)
+    }
+
+    @Test
     fun `background suspends live guidance honestly and foreground resumes it`() = liveTest {
         val vm = createVm()
         vm.startLive(route, destination)
