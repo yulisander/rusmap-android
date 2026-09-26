@@ -7,7 +7,11 @@ import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.provider.Geocoder
 import com.alex.rusmap.core.domain.provider.SearchRequest
+import kotlin.math.ceil
 import kotlin.math.cos
+import kotlin.math.log2
+import kotlin.math.pow
+import kotlin.math.round
 
 /** Where the places of a [PlaceSearchResult] were looked for. */
 enum class SearchScope {
@@ -50,11 +54,11 @@ class PlaceSearchUseCase(private val geocoder: () -> Geocoder) {
     ): Outcome<PlaceSearchResult> {
         val provider = geocoder()
         val nearby = if (everywhere) null else visibleArea?.let(::nearbyArea)
-        if (nearby != null) {
+        if (nearby != null && visibleArea != null) {
             when (val local = provider.search(SearchRequest(query, focusArea = nearby, bounded = true))) {
                 is Outcome.Failure -> return local
                 is Outcome.Success -> if (local.value.isNotEmpty()) {
-                    val from = reference?.takeIf { it in nearby } ?: nearby.center
+                    val from = reference?.takeIf { it in nearby } ?: visibleArea.center
                     val places = local.value.distinctBy { it.id }.sortedBy { GeoMath.distanceMeters(from, it.location) }
                     return Outcome.Success(PlaceSearchResult(places, SearchScope.NEARBY), local.origin)
                 }
@@ -82,20 +86,47 @@ class PlaceSearchUseCase(private val geocoder: () -> Geocoder) {
         fun nearbyArea(centre: GeoPoint): BoundingBox =
             nearbyArea(BoundingBox(centre.latitude, centre.longitude, centre.latitude, centre.longitude))
 
-        /** The visible area resized around its centre so that each side is within [MIN_NEARBY_SIDE_METERS]..[MAX_NEARBY_SIDE_METERS]. */
+        /** Each side is rounded up to 3 km × 2^(n / [SIDE_STEPS_PER_DOUBLING]), i.e. to steps about 19 % apart. */
+        const val SIDE_STEPS_PER_DOUBLING = 4
+
+        /** The centre is snapped to 1/[CENTRE_STEPS_PER_SIDE] of a side: at most 1/16 of a side away from the visible one. */
+        const val CENTRE_STEPS_PER_SIDE = 8
+
+        /**
+         * The visible area resized around its centre so that each side is within [MIN_NEARBY_SIDE_METERS]..
+         * [MAX_NEARBY_SIDE_METERS], then snapped to a grid: nearby maps (a small pan or zoom) give exactly the same area,
+         * so a repeated search is answered from the cache — also offline — instead of asking Nominatim again (its usage
+         * policy asks clients to cache). A side only grows (by less than a step) and the visible centre stays at least
+         * 7/16 of a side from every edge, so no other region is searched. Snapping an already snapped area changes nothing.
+         */
         fun nearbyArea(visible: BoundingBox): BoundingBox {
             val centre = visible.center
-            val metersPerDegreeLongitude = METERS_PER_DEGREE_LATITUDE * cos(Math.toRadians(centre.latitude)).coerceAtLeast(0.01)
-            val halfHeight = ((visible.north - visible.south) * METERS_PER_DEGREE_LATITUDE)
-                .coerceIn(MIN_NEARBY_SIDE_METERS, MAX_NEARBY_SIDE_METERS) / 2 / METERS_PER_DEGREE_LATITUDE
-            val halfWidth = ((visible.east - visible.west) * metersPerDegreeLongitude)
-                .coerceIn(MIN_NEARBY_SIDE_METERS, MAX_NEARBY_SIDE_METERS) / 2 / metersPerDegreeLongitude
+            val height = snapSide((visible.north - visible.south) * METERS_PER_DEGREE_LATITUDE)
+            val width = snapSide((visible.east - visible.west) * metersPerDegreeLongitude(centre.latitude))
+            val latitude = snap(centre.latitude, height / CENTRE_STEPS_PER_SIDE / METERS_PER_DEGREE_LATITUDE)
+            // The longitude grid follows the snapped latitude, so it does not shift with every pan.
+            val lonMeters = metersPerDegreeLongitude(latitude)
+            val longitude = snap(centre.longitude, width / CENTRE_STEPS_PER_SIDE / lonMeters)
+            val halfHeight = height / 2 / METERS_PER_DEGREE_LATITUDE
+            val halfWidth = width / 2 / lonMeters
             return BoundingBox(
-                south = (centre.latitude - halfHeight).coerceAtLeast(-90.0),
-                west = (centre.longitude - halfWidth).coerceAtLeast(-180.0),
-                north = (centre.latitude + halfHeight).coerceAtMost(90.0),
-                east = (centre.longitude + halfWidth).coerceAtMost(180.0),
+                south = (latitude - halfHeight).coerceAtLeast(-90.0),
+                west = (longitude - halfWidth).coerceAtLeast(-180.0),
+                north = (latitude + halfHeight).coerceAtMost(90.0),
+                east = (longitude + halfWidth).coerceAtMost(180.0),
             )
         }
+
+        private fun snapSide(meters: Double): Double {
+            if (meters <= MIN_NEARBY_SIDE_METERS) return MIN_NEARBY_SIDE_METERS
+            // The tolerance keeps an already snapped side (recomputed from degrees) on its own step.
+            val steps = ceil(SIDE_STEPS_PER_DOUBLING * log2(meters / MIN_NEARBY_SIDE_METERS) - 1e-6)
+            return minOf(MIN_NEARBY_SIDE_METERS * 2.0.pow(steps / SIDE_STEPS_PER_DOUBLING), MAX_NEARBY_SIDE_METERS)
+        }
+
+        private fun snap(value: Double, step: Double): Double = round(value / step) * step
+
+        private fun metersPerDegreeLongitude(latitude: Double): Double =
+            METERS_PER_DEGREE_LATITUDE * cos(Math.toRadians(latitude)).coerceAtLeast(0.01)
     }
 }

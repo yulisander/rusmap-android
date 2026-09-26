@@ -24,6 +24,8 @@ import com.alex.rusmap.core.domain.usecase.PlanRouteUseCase
 import com.alex.rusmap.core.domain.usecase.SearchScope
 import kotlinx.coroutines.test.runTest
 import org.junit.Test
+import kotlin.math.cos
+import kotlin.random.Random
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
@@ -164,30 +166,90 @@ class UseCaseTest {
         assertEquals(1, geocoder.searchCalls.size)
     }
 
+    private fun sides(box: BoundingBox): Pair<Double, Double> {
+        val mid = box.center.latitude
+        return GeoMath.distanceMeters(GeoPoint(box.south, box.west), GeoPoint(box.north, box.west)) to
+            GeoMath.distanceMeters(GeoPoint(mid, box.west), GeoPoint(mid, box.east))
+    }
+
+    /** Metres from [point] to the nearest edge of [box], as a share of that direction's side. */
+    private fun margin(box: BoundingBox, point: GeoPoint): Double {
+        val metersPerDegreeLon = 111_320.0 * cos(Math.toRadians(box.center.latitude))
+        val height = (box.north - box.south) * 111_320.0
+        val width = (box.east - box.west) * metersPerDegreeLon
+        return minOf(
+            (box.north - point.latitude) * 111_320.0 / height,
+            (point.latitude - box.south) * 111_320.0 / height,
+            (box.east - point.longitude) * metersPerDegreeLon / width,
+            (point.longitude - box.west) * metersPerDegreeLon / width,
+        )
+    }
+
     @Test
-    fun `nearby area keeps the centre and stays between 3 and 50 km per side`() {
-        fun sides(box: BoundingBox): Pair<Double, Double> {
-            val mid = box.center.latitude
-            return GeoMath.distanceMeters(GeoPoint(box.south, box.west), GeoPoint(box.north, box.west)) to
-                GeoMath.distanceMeters(GeoPoint(mid, box.west), GeoPoint(mid, box.east))
-        }
+    fun `nearby area stays around the centre and between 3 and 50 km per side`() {
         val zoomedIn = PlaceSearchUseCase.nearbyArea(BoundingBox(37.5630, 126.9820, 37.5640, 126.9830))
-        assertEquals(37.5635, zoomedIn.center.latitude, 1e-9)
-        assertEquals(126.9825, zoomedIn.center.longitude, 1e-9)
         sides(zoomedIn).toList().forEach { assertEquals(PlaceSearchUseCase.MIN_NEARBY_SIDE_METERS, it, 30.0) }
+        assertTrue(margin(zoomedIn, GeoPoint(37.5635, 126.9825)) >= 7.0 / 16 - 1e-6, "the centre moves by 1/16 of a side at most")
 
         val wholeCountry = PlaceSearchUseCase.nearbyArea(BoundingBox(33.0, 124.5, 38.7, 131.0))
         sides(wholeCountry).toList().forEach { assertEquals(PlaceSearchUseCase.MAX_NEARBY_SIDE_METERS, it, 500.0) }
 
-        val city = BoundingBox(37.50, 126.90, 37.60, 127.05) // ~11 × 13 km: already in range, unchanged
-        val kept = PlaceSearchUseCase.nearbyArea(city)
-        assertEquals(city.south, kept.south, 1e-9)
-        assertEquals(city.west, kept.west, 1e-9)
-        assertEquals(city.north, kept.north, 1e-9)
-        assertEquals(city.east, kept.east, 1e-9)
+        val city = BoundingBox(37.50, 126.90, 37.60, 127.05) // ~11 × 13 km: in range, only rounded up to the next step
+        val snapped = PlaceSearchUseCase.nearbyArea(city)
+        sides(snapped).toList().zip(sides(city).toList()).forEach { (area, visible) ->
+            assertTrue(area >= visible * 0.999 && area <= visible * 1.19, "side $area m for a visible $visible m")
+        }
+        assertTrue(margin(snapped, city.center) >= 7.0 / 16 - 1e-6)
 
         val nearPole = PlaceSearchUseCase.nearbyArea(BoundingBox(89.99, -10.0, 90.0, 10.0))
         assertEquals(90.0, nearPole.north)
         assertTrue(nearPole.west >= -180.0 && nearPole.east <= 180.0)
+    }
+
+    @Test
+    fun `nearby area stays the same after a small pan or zoom so a repeated search hits the cache`() {
+        // QA-002: the bounded search box followed every pan (viewbox rounded to ~11 m), so the same search a few metres
+        // away was never answered from the cache — offline it failed with «Нет соединения» instead.
+        val street = PlaceSearchUseCase.nearbyArea(BoundingBox(37.5620, 126.9810, 37.5650, 126.9840))
+        assertEquals(street, PlaceSearchUseCase.nearbyArea(street), "snapping a snapped area changes nothing (geo: links)")
+        val grid = street.center
+        val metersPerDegreeLon = 111_320.0 * cos(Math.toRadians(grid.latitude))
+        fun view(centre: GeoPoint, halfMeters: Double) = BoundingBox(
+            centre.latitude - halfMeters / 111_320.0,
+            centre.longitude - halfMeters / metersPerDegreeLon,
+            centre.latitude + halfMeters / 111_320.0,
+            centre.longitude + halfMeters / metersPerDegreeLon,
+        )
+        for (north in listOf(-50.0, 0.0, 50.0)) {
+            for (east in listOf(-50.0, 0.0, 50.0)) {
+                val panned = GeoPoint(grid.latitude + north / 111_320.0, grid.longitude + east / metersPerDegreeLon)
+                assertEquals(street, PlaceSearchUseCase.nearbyArea(view(panned, 150.0)), "a 50 m pan ($north, $east)")
+                assertEquals(street, PlaceSearchUseCase.nearbyArea(view(panned, 450.0)), "zoomed out, still street level")
+            }
+        }
+        // Zoomed out to ~4.4 and ~4.9 km: both round up to the same side.
+        assertEquals(PlaceSearchUseCase.nearbyArea(view(grid, 2_200.0)), PlaceSearchUseCase.nearbyArea(view(grid, 2_450.0)))
+
+        // A real move gives a new area around the new place.
+        val moved = GeoPoint(grid.latitude + 1_000.0 / 111_320.0, grid.longitude)
+        val there = PlaceSearchUseCase.nearbyArea(view(moved, 150.0))
+        assertTrue(there != street)
+        assertTrue(margin(there, moved) >= 7.0 / 16 - 1e-6)
+    }
+
+    @Test
+    fun `a snapped nearby area never searches another region`() {
+        val random = Random(33)
+        repeat(2_000) {
+            val latitude = random.nextDouble(-80.0, 80.0)
+            val longitude = random.nextDouble(-179.0, 179.0)
+            val halfLat = random.nextDouble(0.0005, 0.4)
+            val halfLon = random.nextDouble(0.0005, 0.4)
+            val visible = BoundingBox(latitude - halfLat, longitude - halfLon, latitude + halfLat, longitude + halfLon)
+            val area = PlaceSearchUseCase.nearbyArea(visible)
+            assertTrue(margin(area, visible.center) >= 7.0 / 16 - 1e-6, "$visible → $area")
+            val (height, width) = sides(area)
+            assertTrue(height in 2_990.0..50_010.0 && width in 2_990.0..50_010.0, "$visible → $area")
+        }
     }
 }
