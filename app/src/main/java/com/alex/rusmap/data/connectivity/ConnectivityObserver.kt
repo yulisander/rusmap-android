@@ -19,8 +19,6 @@ class ConnectivityObserver(private val context: Context) {
             awaitClose { }
             return@callbackFlow
         }
-        fun current(): Boolean = cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }
-            ?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         val callback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 trySend(true)
@@ -37,8 +35,14 @@ class ConnectivityObserver(private val context: Context) {
                 trySend(caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET))
             }
         }
-        trySend(current())
+        trySend(isOnlineNow())
         runCatching { cm.registerDefaultNetworkCallback(callback) }
         awaitClose { runCatching { cm.unregisterNetworkCallback(callback) } }
     }.distinctUntilChanged()
+
+    /** Whether the default network has internet access at this moment (for one-off decisions; the UI follows [isOnline]). */
+    fun isOnlineNow(): Boolean {
+        val cm = ContextCompat.getSystemService(context, ConnectivityManager::class.java) ?: return true
+        return cm.activeNetwork?.let { cm.getNetworkCapabilities(it) }?.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
+    }
 }

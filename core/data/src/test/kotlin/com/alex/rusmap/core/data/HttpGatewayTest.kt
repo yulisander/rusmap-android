@@ -62,6 +62,26 @@ class HttpGatewayTest {
     }
 
     @Test
+    fun `fresh cached answers are marked as cached while the device is offline`() = runTest {
+        // Emulator QA: offline, a repeated «аптека» came from the HTTP cache without «Результаты из кэша (нет сети)».
+        val url = server.url("/api")
+        var online = true
+        val gateway = HttpGateway(testClient(tmp.newFolder("cache"), mapOf(url.host to 3600L)), isOnline = { online })
+        server.enqueue(jsonResponse("""{"n":3}"""))
+        assertEquals(DataOrigin.LIVE, (gateway.get(url, null) as Outcome.Success).value.origin)
+        online = false
+        val offline = gateway.get(url, null) as Outcome.Success
+        assertEquals("""{"n":3}""", offline.value.body)
+        assertEquals(DataOrigin.CACHED, offline.value.origin)
+        assertEquals(DataOrigin.CACHED, gateway.cachedOrigin())
+        val style = gateway.get(url, null, markCachedWhileOffline = false) as Outcome.Success
+        assertEquals(DataOrigin.LIVE, style.value.origin, "opted out: the map has its own offline banner")
+        online = true
+        assertEquals(DataOrigin.LIVE, (gateway.get(url, null) as Outcome.Success).value.origin)
+        assertEquals(1, server.requestCount, "all but the first answer came from the cache")
+    }
+
+    @Test
     fun `stale cached answers are served offline and marked as cached`() = runTest {
         val url = server.url("/api")
         val gateway = testGateway(tmp.newFolder("cache"), mapOf(url.host to 0L))

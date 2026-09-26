@@ -31,14 +31,28 @@ data class HttpAnswer(val code: Int, val body: String, val origin: DataOrigin)
  *  2. otherwise waits for the provider's [RateLimiter] slot and calls the network;
  *  3. HTTP 429 → provider cool-down + [AppError.RateLimited];
  *  4. network failure → stale cached copy (marked [DataOrigin.CACHED]) or [AppError.Network]/[AppError.Timeout].
- * Cancellation of the coroutine cancels the OkHttp call.
+ * A fresh cached answer is marked [DataOrigin.CACHED] as well while [isOnline] says there is no network, so that it is
+ * not presented as live. Cancellation of the coroutine cancels the OkHttp call.
  */
-class HttpGateway(private val client: OkHttpClient) {
+class HttpGateway(
+    private val client: OkHttpClient,
+    /** Whether the device has a network now (on Android: the default network has internet access). */
+    private val isOnline: () -> Boolean = { true },
+) {
 
-    suspend fun get(url: HttpUrl, limiter: RateLimiter?, accept: String = "application/json"): Outcome<HttpAnswer> {
+    /**
+     * @param markCachedWhileOffline false where the screen already says that the device is offline (the map style: the map
+     *   shows its own offline banner).
+     */
+    suspend fun get(
+        url: HttpUrl,
+        limiter: RateLimiter?,
+        accept: String = "application/json",
+        markCachedWhileOffline: Boolean = true,
+    ): Outcome<HttpAnswer> {
         val request = Request.Builder().url(url).header("Accept", accept).get().build()
         val fresh = cacheOnly(request, allowStale = false)
-        if (fresh != null) return Outcome.Success(fresh)
+        if (fresh != null) return Outcome.Success(if (markCachedWhileOffline) fresh.copy(origin = cachedOrigin()) else fresh)
         return try {
             limiter?.acquire()
             val (answer, retryAfter) = client.newCall(request).await().use { it.read(DataOrigin.LIVE) }
@@ -62,6 +76,9 @@ class HttpGateway(private val client: OkHttpClient) {
             }
         }
     }
+
+    /** Origin of an answer served from a cache now: as good as live while online, [DataOrigin.CACHED] while offline. */
+    fun cachedOrigin(): DataOrigin = if (isOnline()) DataOrigin.LIVE else DataOrigin.CACHED
 
     private suspend fun cacheOnly(request: Request, allowStale: Boolean): HttpAnswer? {
         if (client.cache == null) return null

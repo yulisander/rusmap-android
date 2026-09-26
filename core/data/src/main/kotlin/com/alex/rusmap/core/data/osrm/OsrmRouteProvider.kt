@@ -4,6 +4,7 @@ import com.alex.rusmap.core.data.ProviderCatalog
 import com.alex.rusmap.core.data.http.HttpGateway
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.RouteCapabilities
 import com.alex.rusmap.core.domain.model.RouteRequest
@@ -64,7 +65,11 @@ class OsrmRouteProvider(
             .addQueryParameter("annotations", "false")
             .build()
         val key = url.toString()
-        cache.get(key)?.let { return Outcome.Success(it) }
+        // A copy kept from an earlier answer: not live while the device is offline.
+        cache.get(key)?.let { routes ->
+            val origin = http.cachedOrigin()
+            return Outcome.Success(routes.map { it.copy(origin = origin) }, origin)
+        }
         return when (val answer = http.get(url, limiter)) {
             is Outcome.Failure -> answer
             is Outcome.Success -> {
@@ -80,7 +85,7 @@ class OsrmRouteProvider(
                     is OsrmParseResult.Error -> Outcome.Failure(parsed.error)
                     is OsrmParseResult.Routes -> {
                         if (response.code !in 200..299) return Outcome.Failure(AppError.Http(response.code))
-                        cache.put(key, parsed.routes)
+                        if (response.origin == DataOrigin.LIVE) cache.put(key, parsed.routes) // a stale copy is not kept as fresh
                         Outcome.Success(parsed.routes.map { it.copy(origin = response.origin) }, response.origin)
                     }
                 }

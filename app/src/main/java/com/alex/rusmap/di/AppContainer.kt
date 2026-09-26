@@ -58,7 +58,7 @@ class AppContainer(private val app: Application) {
 
     val apiHttpClient: OkHttpClient by lazy { HttpClients.create(userAgent, File(app.cacheDir, "provider-http")) }
     val mapHttpClient: OkHttpClient by lazy { HttpClients.createForMap(userAgent) }
-    val httpGateway: HttpGateway by lazy { HttpGateway(apiHttpClient) }
+    val httpGateway: HttpGateway by lazy { HttpGateway(apiHttpClient, isOnline = { connectivity.isOnlineNow() }) }
 
     private val database: RusMapDatabase by lazy { RusMapDatabase.build(app) }
     private val dataStore: DataStore<Preferences> by lazy {

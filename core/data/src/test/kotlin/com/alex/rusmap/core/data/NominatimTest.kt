@@ -1,10 +1,12 @@
 package com.alex.rusmap.core.data
 
+import com.alex.rusmap.core.data.http.HttpGateway
 import com.alex.rusmap.core.data.nominatim.NominatimGeocoder
 import com.alex.rusmap.core.data.nominatim.NominatimParser
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.OsmType
 import com.alex.rusmap.core.domain.model.Place
@@ -12,7 +14,9 @@ import com.alex.rusmap.core.domain.model.PoiCategory
 import com.alex.rusmap.core.domain.provider.SearchRequest
 import com.alex.rusmap.core.domain.util.RateLimiter
 import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -190,4 +194,35 @@ class NominatimTest {
         server.enqueue(jsonResponse("{not json"))
         assertEquals(Outcome.Failure(AppError.Parse), geocoder().search(SearchRequest("аптека")))
     }
+
+    @Test
+    fun `remembered answers say they are cached while offline and stale copies are not remembered`() = runTest {
+        // Emulator QA: offline, a repeated «аптека» came from the provider memory without «Результаты из кэша (нет сети)».
+        var online = true
+        val cacheDir = kotlin.io.path.createTempDirectory("nominatim-cache").toFile()
+        val url = server.url("/")
+        // One HTTP cache for all geocoders below (each keeps its own memory); answers are stale at once (max-age 0).
+        val gateway = HttpGateway(testClient(cacheDir, mapOf(url.host to 0L)), isOnline = { online })
+        val g = NominatimGeocoder(url, gateway, unlimited)
+        val request = SearchRequest("서울역")
+        server.enqueue(jsonResponse(Fixtures.read("nominatim_search_seoul_station.json")))
+        assertEquals(DataOrigin.LIVE, assertIs<Outcome.Success<List<Place>>>(g.search(request)).origin)
+        online = false
+        assertEquals(DataOrigin.CACHED, assertIs<Outcome.Success<List<Place>>>(g.search(request)).origin, "from memory, offline")
+        assertEquals(1, server.requestCount)
+
+        // A stale copy served after a network failure is not remembered as if it were fresh.
+        val other = SearchRequest("남대문")
+        server.enqueue(jsonResponse(Fixtures.read("nominatim_search_seoul_station.json")))
+        val fresh = NominatimGeocoder(url, gateway, unlimited)
+        online = true
+        assertEquals(DataOrigin.LIVE, assertIs<Outcome.Success<List<Place>>>(fresh.search(other)).origin)
+        val stale = NominatimGeocoder(url, gateway, unlimited)
+        // The server drops every request (also on the kept-alive connection; spares: OkHttp retries failed connections).
+        repeat(6) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
+        assertEquals(DataOrigin.CACHED, assertIs<Outcome.Success<List<Place>>>(stale.search(other)).origin, "stale disk copy")
+        assertEquals(DataOrigin.CACHED, assertIs<Outcome.Success<List<Place>>>(stale.search(other)).origin, "not from memory as live")
+        cacheDir.deleteRecursively()
+    }
 }
+

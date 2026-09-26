@@ -31,7 +31,8 @@ class MapStyleLoader(private val http: HttpGateway) : StyleSource {
     override suspend fun load(url: String, language: LabelLanguage): StyleLoad {
         val httpUrl = url.toHttpUrlOrNull() ?: return StyleLoad.Unavailable(url, AppError.InvalidInput("style-url"))
         val limiter = limiters.getOrPut(httpUrl.host) { RateLimiter(MIN_INTERVAL_MS) }
-        return when (val answer = http.get(httpUrl, limiter)) {
+        // The map shows its own offline banner: a fresh style from the cache is not marked as cached offline.
+        return when (val answer = http.get(httpUrl, limiter, markCachedWhileOffline = false)) {
             is Outcome.Failure -> StyleLoad.Unavailable(url, answer.error)
             is Outcome.Success -> {
                 val response = answer.value
