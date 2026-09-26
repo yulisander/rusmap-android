@@ -1,5 +1,6 @@
 package com.alex.rusmap.core.domain
 
+import com.alex.rusmap.core.domain.format.CoordinateFormatter
 import com.alex.rusmap.core.domain.link.DeepLink
 import com.alex.rusmap.core.domain.link.DeepLinkBuilder
 import com.alex.rusmap.core.domain.link.DeepLinkParser
@@ -75,6 +76,28 @@ class SearchAndLinksTest {
         assertNull(CoordinateParser.parse("55°75′ с. ш. 37° в. д."), "75 minutes")
         assertNull(CoordinateParser.parse("37°37′ в. д. 55°45′ в. д."), "two longitudes")
         assertNull(CoordinateParser.parse("95° с. ш. 37° в. д."))
+        // Cyrillic single-letter hemispheres in either case (Kotlin's IGNORE_CASE includes Unicode case folding).
+        assertEquals(GeoPoint(-56.0, -37.0), CoordinateParser.parse("56° ю 37° з"))
+        assertEquals(GeoPoint(-56.0, -37.0), CoordinateParser.parse("56° Ю 37° З"))
+    }
+
+    @Test
+    fun `coordinates shown in degrees, minutes and seconds can be searched again`() {
+        // «Формат координат: Градусы, минуты, секунды» shows «37°33′58,7″ с. ш., 126°58′40,4″ в. д.»; pasted into the
+        // search box, the app's own text found nothing.
+        listOf(
+            GeoPoint(37.566306, 126.977889),
+            GeoPoint(-33.859722, 151.211111),
+            GeoPoint(51.507222, -0.1275),
+            GeoPoint(-22.9068, -43.1729),
+            GeoPoint(0.0, 0.0),
+        ).forEach { point ->
+            val text = CoordinateFormatter.dms(point)
+            val parsed = CoordinateParser.parse(text)
+            // Seconds are shown to 0.1″: at most 0.05″ ≈ 1.4e-5° off.
+            assertEquals(point.latitude, parsed?.latitude ?: Double.NaN, 2e-5, text)
+            assertEquals(point.longitude, parsed?.longitude ?: Double.NaN, 2e-5, text)
+        }
     }
 
     private val history = listOf(
