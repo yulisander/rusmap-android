@@ -795,6 +795,32 @@ class ComposeScreensTest {
     }
 
     @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @org.robolectric.annotation.Config(qualifiers = "w411dp-h891dp")
+    fun searchResultsTitleStaysWholeWithALargeFont() {
+        // Emulator QA at font scale 2.0: «Показать все на карте» took the header row and «Результаты поиска» broke into
+        // «Рез/уль/тат/ы/пои/ска».
+        val pharmacy = testPlace("osm:N2", "소아제일약국", 37.5560, 126.9720)
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                RusMapTheme(darkTheme = false) {
+                    SearchOverlay(
+                        SearchPurpose.Explore,
+                        SearchUiState(query = "аптека", results = SearchResults.Success("аптека", listOf(pharmacy), DataOrigin.LIVE, SearchScope.NEARBY)),
+                        GeoPoint(37.5547, 126.9707), UnitSystem.METRIC, {}, {}, {}, RecordingSearchActions(),
+                    )
+                }
+            }
+        }
+        val layouts = mutableListOf<androidx.compose.ui.text.TextLayoutResult>()
+        compose.onNodeWithText("Результаты поиска").fetchSemanticsNode()
+            .config[androidx.compose.ui.semantics.SemanticsActions.GetTextLayoutResult].action!!.invoke(layouts)
+        assertEquals(1, layouts.single().lineCount, "the title must not break inside its words")
+        compose.onNodeWithText("Показать все на карте").assertIsDisplayed()
+    }
+
+    @Test
     fun tabLabelsStayOnOneLineWithALargeSystemFont() {
         // Emulator QA at font scale 1.3: the bottom bar showed «Транспор/т» and «Избранно/е».
         compose.setContent {

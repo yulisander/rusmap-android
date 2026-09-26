@@ -4,6 +4,8 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -124,6 +126,7 @@ interface SearchActions {
     fun pickOnMap()
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun SearchOverlay(
     purpose: SearchPurpose,
@@ -255,12 +258,14 @@ fun SearchOverlay(
                     is SearchResults.Error -> item { ErrorBlock(results.error, onRetry = actions::submit) }
                     is SearchResults.Success -> {
                         item {
-                            Row(Modifier.padding(horizontal = 16.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                                Text(
-                                    stringResource(R.string.search_results),
-                                    style = MaterialTheme.typography.titleSmall,
-                                    modifier = Modifier.weight(1f),
-                                )
+                            // Wraps instead of squeezing: with a large font «Показать все на карте» took the row and the
+                            // title broke inside its words («Рез/уль/тат/ы…»).
+                            FlowRow(
+                                Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                itemVerticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(stringResource(R.string.search_results), style = MaterialTheme.typography.titleSmall)
                                 if (purpose == SearchPurpose.Explore) {
                                     TextButton(onClick = { actions.showAllOnMap(results.places, results.query, results.origin) }) {
                                         Icon(Icons.Filled.Map, contentDescription = null)
