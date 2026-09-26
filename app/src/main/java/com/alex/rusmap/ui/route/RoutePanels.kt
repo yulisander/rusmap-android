@@ -340,6 +340,7 @@ private fun RoutesContent(result: RouteResult.Routes, units: UnitSystem, actions
     )
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun RouteOptionCard(route: Route, all: List<Route>, selected: Boolean, units: UnitSystem, onClick: () -> Unit) {
     val badges = RouteSelection.badges(all, route)
@@ -356,20 +357,27 @@ private fun RouteOptionCard(route: Route, all: List<Route>, selected: Boolean, u
             .semantics { if (selected) stateDescription = selectedLabel },
     ) {
         Column(Modifier.padding(12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+            // Where time, distance and badges do not fit on one line (320 dp, large fonts) the badges move below as a
+            // whole instead of breaking «Короче» into «Короч» / «е».
+            FlowRow(verticalArrangement = Arrangement.spacedBy(4.dp), itemVerticalAlignment = Alignment.CenterVertically) {
                 Text(formatDuration(route.durationSeconds), style = MaterialTheme.typography.titleLarge, fontWeight = FontWeight.Bold)
                 Spacer(Modifier.width(12.dp))
                 Text(formatDistance(route.distanceMeters, units), style = MaterialTheme.typography.bodyLarge)
                 Spacer(Modifier.weight(1f))
-                badges.forEach { badge ->
-                    Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
-                        Text(
-                            stringResource(if (badge == RouteSelection.Badge.FASTEST) R.string.route_fastest else R.string.route_shortest),
-                            style = MaterialTheme.typography.labelMedium,
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
-                        )
+                if (badges.isNotEmpty()) {
+                    Row {
+                        badges.forEach { badge ->
+                            Surface(color = MaterialTheme.colorScheme.secondaryContainer, shape = MaterialTheme.shapes.small) {
+                                Text(
+                                    stringResource(if (badge == RouteSelection.Badge.FASTEST) R.string.route_fastest else R.string.route_shortest),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    maxLines = 1,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+                                )
+                            }
+                            Spacer(Modifier.width(4.dp))
+                        }
                     }
-                    Spacer(Modifier.width(4.dp))
                 }
             }
             val arrival = Instant.now().plusSeconds(route.durationSeconds.toLong())

@@ -4,11 +4,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
@@ -23,6 +25,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alex.rusmap.core.domain.error.AppError
@@ -646,6 +649,42 @@ class ComposeScreensTest {
         assertTrue(attribution.top >= plannerBottom, "attribution $attribution lies on the planner (bottom $plannerBottom)")
         assertTrue(location.top >= plannerBottom, "location button $location lies on the planner (bottom $plannerBottom)")
         compose.onNodeWithText("Начать навигацию").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w320dp-h640dp")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun routeBadgesNeverBreakMidWord() {
+        // Emulator QA (320 dp): next to «12 мин 920 м» and «Быстрее» the «Короче» badge broke into «Короч» / «е». The
+        // badges now move below time and distance as a whole. Native graphics for real text widths; the card is squeezed
+        // a little harder than on the phone (300 dp, the largest font scale).
+        val routes = listOf(testLRoute("fast", 720.0), testLRoute("slow", 780.0))
+        val state = RouteUiState(result = RouteResult.Routes(routes, 0, DataOrigin.LIVE))
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 2f)) {
+                RusMapTheme(darkTheme = false) {
+                    androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(300.dp)) {
+                        RouteResultPanel(state, UnitSystem.METRIC, object : RouteResultActions {
+                            override fun select(index: Int) = Unit
+                            override fun fitRoute() = Unit
+                            override fun startNavigation(route: com.alex.rusmap.core.domain.model.Route) = Unit
+                            override fun startPreview(route: com.alex.rusmap.core.domain.model.Route) = Unit
+                            override fun share() = Unit
+                            override fun retry() = Unit
+                            override fun enableDemo() = Unit
+                        })
+                    }
+                }
+            }
+        }
+        // Unmerged: in the merged tree the badge texts belong to the selectable route card.
+        val badges = listOf("Быстрее", "Короче")
+            .flatMap { compose.onAllNodesWithText(it, useUnmergedTree = true).fetchSemanticsNodes() }
+            .map { it.boundsInRoot }
+        assertEquals(3, badges.size, "the faster route is also the shortest; the other is as short")
+        val heights = badges.map { it.height }
+        assertEquals(heights.min(), heights.max(), 0.5f, "every badge stays on one line: $badges")
     }
 
     @Test
