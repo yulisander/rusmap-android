@@ -36,6 +36,8 @@ import com.alex.rusmap.data.offline.OfflinePackages
 import com.alex.rusmap.data.providers.ProviderSource
 import com.alex.rusmap.data.providers.Providers
 import com.alex.rusmap.platform.TextDocumentStore
+import com.alex.rusmap.ui.navigation.InterruptedSession
+import com.alex.rusmap.ui.navigation.LiveSessionStore
 import java.io.File
 import java.io.IOException
 import java.io.InputStream
@@ -125,6 +127,21 @@ class FakeVoiceGuide(ready: Boolean = true) : VoiceGuide {
     }
     override fun stop() = Unit
     override fun release() = Unit
+}
+
+/**
+ * In-memory [LiveSessionStore]. [interruptedOnScreen] stands for a record left by an earlier process that Android ended
+ * on screen for a reason the user did not choose; it is handed out once.
+ */
+class FakeLiveSessionStore(var interruptedOnScreen: InterruptedSession? = null) : LiveSessionStore {
+    var saved: InterruptedSession? = null
+    override fun save(session: InterruptedSession) {
+        saved = session
+    }
+    override fun clear() {
+        saved = null
+    }
+    override fun takeInterruptedOnScreen(): InterruptedSession? = interruptedOnScreen.also { interruptedOnScreen = null }
 }
 
 class FakeCacheControl : CacheControl {

@@ -213,7 +213,8 @@ fun rememberMainViewModels(): MainViewModels = MainViewModels(
     },
     navigation = rusMapViewModelWithState { c, savedState ->
         NavigationViewModel(
-            c.providerRegistry, c.voiceGuide, c.settingsRepository, c.locationClient, savedState, c.elapsedRealtimeClock, c.wallClock,
+            c.providerRegistry, c.voiceGuide, c.settingsRepository, c.locationClient, savedState, c.liveSessionStore,
+            c.elapsedRealtimeClock, c.wallClock,
         )
     },
     favorites = rusMapViewModel { c -> FavoritesViewModel(c.favoritesRepository, c.shortcutsRepository) },

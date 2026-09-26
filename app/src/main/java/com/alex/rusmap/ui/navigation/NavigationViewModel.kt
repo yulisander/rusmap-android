@@ -116,7 +116,9 @@ data class NavUiState(
  * - [NavMode.SIMULATION]: a simulated vehicle for previewing a route, including a "simulate deviation" hook.
  *
  * A running live session survives process death as a small [SavedStateHandle] record (destination, remaining stops
- * and mode only) and can be resumed: the route is then requested again from the current position.
+ * and mode only) and can be resumed: the route is then requested again from the current position. The saved state is
+ * only written once RusMap leaves the screen, so [sessionStore] keeps the same record on disk for a process that Android
+ * ends while RusMap is on screen (a revoked permission, a crash).
  */
 class NavigationViewModel(
     private val providerSource: ProviderSource,
@@ -124,6 +126,7 @@ class NavigationViewModel(
     private val settingsRepository: SettingsRepository,
     private val locationSource: LocationSource,
     private val savedState: SavedStateHandle,
+    private val sessionStore: LiveSessionStore,
     /**
      * Must share its time base with [LocationFix.elapsedRealtimeMillis] (Android: `SystemClock.elapsedRealtime`). No default:
      * [MonotonicClock.SYSTEM] stops during deep sleep and would misjudge the age of every fix.
@@ -132,7 +135,7 @@ class NavigationViewModel(
     private val wallClock: WallClock = WallClock.SYSTEM,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(NavUiState(interrupted = restoreInterrupted()))
+    private val _state = MutableStateFlow(NavUiState(interrupted = interruptedSession()))
     val state: StateFlow<NavUiState> = _state.asStateFlow()
 
     private var engine: GuidanceEngine? = null
@@ -376,6 +379,8 @@ class NavigationViewModel(
 
     override fun onCleared() {
         voiceGuide.stop()
+        // The activity was finished for good (not recreated): nothing is left to continue.
+        sessionStore.clear()
     }
 
     // --- Internals ------------------------------------------------------------------------------------
@@ -641,22 +646,42 @@ class NavigationViewModel(
         return via.drop(passed.coerceAtMost(via.size))
     }
 
+    /**
+     * A live session to offer again: from the saved state when Android ended RusMap after it left the screen, else from
+     * [sessionStore] when Android ended it on screen for a reason the user did not choose. It is kept in both again.
+     */
+    private fun interruptedSession(): InterruptedSession? {
+        // Always asked: it also forgets the record of a session that must not come back (e.g. a swipe from recents).
+        val onScreen = sessionStore.takeInterruptedOnScreen()
+        val session = restoreInterrupted() ?: onScreen?.let(::sanitized) ?: return null
+        saveSession(session.destination, session.via, session.mode)
+        return session
+    }
+
     private fun restoreInterrupted(): InterruptedSession? {
         val lat = savedState.get<Double>(KEY_LAT) ?: return null
         val lon = savedState.get<Double>(KEY_LON) ?: return null
         val label = savedState.get<String>(KEY_LABEL) ?: return null
         val mode = savedState.get<String>(KEY_MODE)?.let { name -> TravelMode.entries.firstOrNull { it.name == name } } ?: return null
-        if (!GeoPoint.isValid(lat, lon) || mode == TravelMode.TRANSIT) return null
+        if (!GeoPoint.isValid(lat, lon)) return null
         val viaLat = savedState.get<DoubleArray>(KEY_VIA_LAT) ?: DoubleArray(0)
         val viaLon = savedState.get<DoubleArray>(KEY_VIA_LON) ?: DoubleArray(0)
         val viaLabels = savedState.get<ArrayList<String>>(KEY_VIA_LABELS) ?: arrayListOf()
-        if (viaLat.size != viaLon.size || viaLat.size != viaLabels.size || viaLat.size > MAX_VIA) return null
+        if (viaLat.size != viaLon.size || viaLat.size != viaLabels.size) return null
         val via = viaLat.indices.map { i ->
             if (!GeoPoint.isValid(viaLat[i], viaLon[i])) return null
-            Waypoint(GeoPoint(viaLat[i], viaLon[i]), viaLabels[i].take(MAX_LABEL_LENGTH))
+            Waypoint(GeoPoint(viaLat[i], viaLon[i]), viaLabels[i])
         }
-        return InterruptedSession(Waypoint(GeoPoint(lat, lon), label.take(MAX_LABEL_LENGTH)), mode, via)
+        return sanitized(InterruptedSession(Waypoint(GeoPoint(lat, lon), label), mode, via))
     }
+
+    /** Only what a live session can be: not transit, at most [MAX_VIA] stops, labels of bounded length. */
+    private fun sanitized(session: InterruptedSession): InterruptedSession? {
+        if (session.mode == TravelMode.TRANSIT || session.via.size > MAX_VIA) return null
+        return InterruptedSession(session.destination.bounded(), session.mode, session.via.map { it.bounded() })
+    }
+
+    private fun Waypoint.bounded() = Waypoint(point, label.take(MAX_LABEL_LENGTH))
 
     private fun saveSession(destination: Waypoint, via: List<Waypoint>, mode: TravelMode) {
         savedState[KEY_LAT] = destination.point.latitude
@@ -666,10 +691,12 @@ class NavigationViewModel(
         savedState[KEY_VIA_LAT] = via.map { it.point.latitude }.toDoubleArray()
         savedState[KEY_VIA_LON] = via.map { it.point.longitude }.toDoubleArray()
         savedState[KEY_VIA_LABELS] = ArrayList(via.map { it.label.take(MAX_LABEL_LENGTH) })
+        sessionStore.save(InterruptedSession(destination.bounded(), mode, via.map { it.bounded() }))
     }
 
     private fun clearSavedSession() {
         listOf(KEY_LAT, KEY_LON, KEY_LABEL, KEY_MODE, KEY_VIA_LAT, KEY_VIA_LON, KEY_VIA_LABELS).forEach { savedState.remove<Any>(it) }
+        sessionStore.clear()
     }
 
     companion object {

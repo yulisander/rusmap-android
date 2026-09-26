@@ -15,6 +15,7 @@ import com.alex.rusmap.core.domain.testing.FakeHistoryRepository
 import com.alex.rusmap.core.domain.testing.FakeRouteProvider
 import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
 import com.alex.rusmap.core.domain.testing.testLRoute
+import com.alex.rusmap.testing.FakeLiveSessionStore
 import com.alex.rusmap.testing.FakeLocationSource
 import com.alex.rusmap.testing.FakeProviderSource
 import com.alex.rusmap.testing.FakeVoiceGuide
@@ -229,7 +230,7 @@ class NavigationViewModelTest {
 
     private fun TestScope.createVm() = NavigationViewModel(
         FakeProviderSource(testProviders(routes = reroutes)), voice, FakeSettingsRepository(), FakeLocationSource(), SavedStateHandle(),
-        clock = { testScheduler.currentTime },
+        FakeLiveSessionStore(), clock = { testScheduler.currentTime },
     ).also { advanceUntilIdle() }
 
     @Test

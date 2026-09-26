@@ -23,6 +23,7 @@ import com.alex.rusmap.data.cache.CacheManager
 import com.alex.rusmap.data.connectivity.ConnectivityObserver
 import com.alex.rusmap.data.local.RusMapDatabase
 import com.alex.rusmap.data.location.LocationClient
+import com.alex.rusmap.data.navigation.DiskLiveSessionStore
 import com.alex.rusmap.data.offline.OfflinePackageStore
 import com.alex.rusmap.data.providers.ProviderRegistry
 import com.alex.rusmap.data.repository.DataStoreSettingsRepository
@@ -35,6 +36,7 @@ import com.alex.rusmap.platform.BinaryDocumentSource
 import com.alex.rusmap.platform.ContentResolverBinarySource
 import com.alex.rusmap.platform.ContentResolverDocumentStore
 import com.alex.rusmap.platform.TextDocumentStore
+import com.alex.rusmap.ui.navigation.LiveSessionStore
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -76,6 +78,7 @@ class AppContainer(private val app: Application) {
     val locationClient: LocationClient by lazy { LocationClient(app) }
     val connectivity: ConnectivityObserver by lazy { ConnectivityObserver(app) }
     val voiceGuide: VoiceGuide by lazy { AndroidVoiceGuide(app) }
+    val liveSessionStore: LiveSessionStore by lazy { DiskLiveSessionStore(app, wallClock) }
     val documentStore: TextDocumentStore by lazy { ContentResolverDocumentStore(app.contentResolver) }
     val binaryDocuments: BinaryDocumentSource by lazy { ContentResolverBinarySource(app.contentResolver) }
 

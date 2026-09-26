@@ -18,6 +18,7 @@ import com.alex.rusmap.core.domain.route.RouteSimulator
 import com.alex.rusmap.core.domain.testing.FakeRouteProvider
 import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
 import com.alex.rusmap.core.domain.testing.testLRoute
+import com.alex.rusmap.testing.FakeLiveSessionStore
 import com.alex.rusmap.testing.FakeLocationSource
 import com.alex.rusmap.testing.FakeProviderSource
 import com.alex.rusmap.testing.FakeVoiceGuide
@@ -86,7 +87,10 @@ class LiveNavigationViewModelTest {
         }
     }
 
-    private fun TestScope.createVm(savedState: SavedStateHandle = SavedStateHandle()): NavigationViewModel {
+    private fun TestScope.createVm(
+        savedState: SavedStateHandle = SavedStateHandle(),
+        sessionStore: FakeLiveSessionStore = FakeLiveSessionStore(),
+    ): NavigationViewModel {
         routes.clock = { testScheduler.currentTime }
         return NavigationViewModel(
             FakeProviderSource(testProviders(routes = routes)),
@@ -94,6 +98,7 @@ class LiveNavigationViewModelTest {
             FakeSettingsRepository(),
             location,
             savedState,
+            sessionStore,
             clock = { testScheduler.currentTime },
             wallClock = { WALL_EPOCH + testScheduler.currentTime },
         ).also {
@@ -685,5 +690,84 @@ class LiveNavigationViewModelTest {
         assertEquals(listOf(stop), routes.requests.single().via)
         assertEquals(listOf(stop), vm.state.value.via)
         vm.stop()
+    }
+
+    @Test
+    fun `a session Android ended on screen is offered again although no saved state was written`() = liveTest {
+        // Emulator QA: live guidance on screen → precise location revoked → Android 16 killed RusMap at once (adj 0), and
+        // the relaunch showed the plain map: the saved instance state is only written when RusMap leaves the screen.
+        val disk = FakeLiveSessionStore()
+        val first = createVm(sessionStore = disk)
+        first.startLive(routeWithStop(), destination, listOf(stop))
+        runCurrent()
+        val recorded = assertNotNull(disk.saved, "the running session is kept on disk")
+        assertEquals(InterruptedSession(destination, TravelMode.CAR, listOf(stop)), recorded)
+        first.stop() // Only ends the old view model's jobs; its process is gone in the real case.
+
+        val store = FakeLiveSessionStore(interruptedOnScreen = recorded)
+        val handle = SavedStateHandle()
+        val vm = createVm(handle, store)
+        assertEquals(recorded, vm.state.value.interrupted)
+        // Kept in both again: a later background kill, or another crash while the offer is shown, still has it.
+        assertEquals(recorded, store.saved)
+        assertEquals(recorded, createVm(SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) })).state.value.interrupted)
+
+        vm.resumeInterrupted()
+        runCurrent()
+        advanceTimeBy(1_000)
+        location.fixes.emit(fixAt(along.fixAt(20.0).position))
+        runCurrent()
+        assertTrue(vm.state.value.active)
+        assertEquals(NavMode.LIVE, vm.state.value.mode)
+        assertEquals(listOf(stop), routes.requests.single().via)
+        vm.stop()
+        assertNull(store.saved, "a finished session leaves nothing on disk")
+    }
+
+    @Test
+    fun `sessions the user ended or finished leave nothing on disk`() = liveTest {
+        val store = FakeLiveSessionStore()
+        val vm = createVm(sessionStore = store)
+        vm.startLive(route, destination)
+        runCurrent()
+        assertNotNull(store.saved)
+        vm.stop() // «Завершить»
+        assertNull(store.saved)
+
+        vm.startLive(route, destination)
+        runCurrent()
+        vm.startSimulation(route, destination) // A preview replaces the live session.
+        assertNull(store.saved)
+        vm.stop()
+
+        vm.startLive(route, destination)
+        runCurrent()
+        var meters = 0.0
+        while (!vm.state.value.arrived && meters <= 2_100.0) {
+            emitAt(meters)
+            meters += 10.0
+        }
+        assertTrue(vm.state.value.arrived)
+        assertNull(store.saved, "arrived: nothing to continue")
+
+        val offered = FakeLiveSessionStore(interruptedOnScreen = InterruptedSession(destination, TravelMode.CAR))
+        val next = createVm(sessionStore = offered)
+        assertNotNull(next.state.value.interrupted)
+        next.dismissInterrupted() // «Не нужно»
+        assertNull(offered.saved)
+
+        // The activity finished for good (not recreated): the view model is cleared and forgets the session.
+        val cleared = FakeLiveSessionStore()
+        val last = createVm(sessionStore = cleared)
+        last.startLive(route, destination)
+        runCurrent()
+        val owner = androidx.lifecycle.ViewModelStore()
+        val factory = object : androidx.lifecycle.ViewModelProvider.Factory {
+            @Suppress("UNCHECKED_CAST")
+            override fun <T : androidx.lifecycle.ViewModel> create(modelClass: Class<T>): T = last as T
+        }
+        androidx.lifecycle.ViewModelProvider(owner, factory)[NavigationViewModel::class.java]
+        owner.clear()
+        assertNull(cleared.saved)
     }
 }
