@@ -272,7 +272,8 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     var pickViaIndex by rememberSaveable { mutableStateOf<Int?>(null) }
     var layersOpen by rememberSaveable { mutableStateOf(false) }
     var fullPage by rememberFullPage()
-    var favoriteEditorOpen by remember { mutableStateOf(false) }
+    // Saveable like the other dialogs: a rotation closed «Сохранить в избранное» and lost what was typed.
+    var favoriteEditorOpen by rememberSaveable { mutableStateOf(false) }
     // Saveable: a rotation or window resize while the permission dialog is open must not lose the user's intent.
     var showLocationRationale by rememberSaveable { mutableStateOf(false) }
     var showNavigationRationale by rememberSaveable { mutableStateOf(false) }
