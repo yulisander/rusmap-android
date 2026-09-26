@@ -2,7 +2,10 @@ package com.alex.rusmap.data.location
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.location.Location
 import android.location.LocationManager
@@ -50,7 +53,8 @@ class LocationClient(private val context: Context) : LocationSource {
 
     /**
      * Emits the most recent known fix first (it may be old: consumers that need fresh fixes check its age), then
-     * updates from every enabled provider, keeping the better of interleaved fixes. Completes without permission.
+     * updates from every enabled provider (also those enabled later), keeping the better of interleaved fixes. Completes
+     * without permission.
      */
     @SuppressLint("MissingPermission") // Checked by hasPermission() before any request.
     override fun updates(intervalMillis: Long, highAccuracy: Boolean): Flow<LocationFix> = callbackFlow {
@@ -76,11 +80,25 @@ class LocationClient(private val context: Context) : LocationSource {
             )
             .setMinUpdateIntervalMillis(intervalMillis / 2)
             .build()
-        val active = providers(lm)
-        active.forEach { provider ->
-            runCatching { LocationManagerCompat.requestLocationUpdates(lm, provider, request, listener, Looper.getMainLooper()) }
+        fun register() {
+            LocationManagerCompat.removeUpdates(lm, listener)
+            providers(lm).forEach { provider ->
+                runCatching { LocationManagerCompat.requestLocationUpdates(lm, provider, request, listener, Looper.getMainLooper()) }
+            }
         }
-        awaitClose { LocationManagerCompat.removeUpdates(lm, listener) }
+        register()
+        // Only enabled providers deliver: on an Android 16 emulator even a registration made while location was off stayed
+        // inactive after it was switched on. So a change of the enabled providers registers again; without it an app started
+        // with location off got no position after the user switched location on from quick settings, until it was reopened.
+        val providersChanged = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) = register()
+        }
+        val filter = IntentFilter(LocationManager.PROVIDERS_CHANGED_ACTION).apply { addAction(LocationManager.MODE_CHANGED_ACTION) }
+        ContextCompat.registerReceiver(context, providersChanged, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+        awaitClose {
+            context.unregisterReceiver(providersChanged)
+            LocationManagerCompat.removeUpdates(lm, listener)
+        }
     }.conflate()
 
     private fun providers(lm: LocationManager): List<String> {
