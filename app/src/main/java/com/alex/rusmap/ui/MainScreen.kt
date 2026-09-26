@@ -621,6 +621,14 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                 item(
                     selected = item == tab,
                     onClick = {
+                        // Wide screens keep the tabs next to the search in the pane, where the search covered every
+                        // tab's content: choosing a tab leaves it, like its back arrow (phones hide the tabs while
+                        // searching).
+                        if (searchPurpose != null) {
+                            searchPurpose = null
+                            pickTarget = null
+                            pickViaIndex = null
+                        }
                         tab = item
                         if (item == MainTab.MORE) morePage = MorePage.ROOT
                     },
