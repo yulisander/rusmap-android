@@ -23,6 +23,7 @@ import com.alex.rusmap.testing.MainDispatcherRule
 import com.alex.rusmap.testing.testProviders
 import com.alex.rusmap.ui.navigation.NavMessage
 import com.alex.rusmap.ui.navigation.NavigationViewModel
+import com.alex.rusmap.ui.route.MyLocationPoint
 import com.alex.rusmap.ui.route.RouteMessage
 import com.alex.rusmap.ui.route.RouteResult
 import com.alex.rusmap.ui.route.RouteViewModel
@@ -218,6 +219,20 @@ class RouteViewModelTest {
         advanceUntilIdle()
         assertTrue(vm.state.value.traffic.isNotEmpty())
         assertTrue(vm.state.value.traffic.all { it.origin == DataOrigin.DEMO })
+    }
+}
+
+class MyLocationPointTest {
+    @Test
+    fun `my location is recognised by its tag, or by its label on points without a place id`() {
+        // Review (qa15h3 pass 3): the label alone also matched a favourite that someone named «Моё местоположение».
+        val label = "Моё местоположение"
+        val here = GeoPoint(37.55, 126.97)
+        assertTrue(MyLocationPoint.matches(MyLocationPoint.waypoint(here, label), label))
+        assertTrue(MyLocationPoint.matches(Waypoint(here, label), label), "a route history entry keeps no place id")
+        assertFalse(MyLocationPoint.matches(Waypoint(here, label, "fav:12"), label), "a favourite of that name is a fixed point")
+        assertFalse(MyLocationPoint.matches(Waypoint(here, "Seoul"), label))
+        assertFalse(MyLocationPoint.matches(null, label))
     }
 }
 

@@ -361,10 +361,12 @@ class RouteViewModel(
 
 /** «Моё местоположение» as a route point, tagged so that it is recognised later (e.g. when guidance starts). */
 object MyLocationPoint {
-    /** Kept with the plan across process death; route history keeps no place ids, so the label counts as well. */
+    /** Kept with the plan across process death; route history keeps no place ids, so there the label counts. */
     const val PLACE_ID = "my-location"
 
     fun waypoint(point: GeoPoint, label: String) = Waypoint(point, label, PLACE_ID)
 
-    fun matches(waypoint: Waypoint?, label: String): Boolean = waypoint != null && (waypoint.placeId == PLACE_ID || waypoint.label == label)
+    /** A place of that name (e.g. a favourite called «Моё местоположение») has an id of its own and is a fixed point. */
+    fun matches(waypoint: Waypoint?, label: String): Boolean =
+        waypoint != null && (waypoint.placeId == PLACE_ID || (waypoint.placeId == null && waypoint.label == label))
 }
