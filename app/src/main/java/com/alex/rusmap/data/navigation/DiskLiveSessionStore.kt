@@ -27,14 +27,15 @@ class DiskLiveSessionStore(
 ) : LiveSessionStore {
     private val prefs by lazy { context.getSharedPreferences(FILE_NAME, Context.MODE_PRIVATE) }
 
-    override fun save(session: InterruptedSession) = prefs.edit {
+    // Both written at once (a tiny file, written when guidance starts or passes a stop): a kill a moment later must
+    // still find the running session, and must not find one the user has ended.
+    override fun save(session: InterruptedSession) = prefs.edit(commit = true) {
         putInt(KEY_PID, myPid())
         putLong(KEY_RECORDED_AT, wallClock.nowMillis())
         putString(KEY_SESSION, encode(session))
     }
 
     override fun clear() {
-        // Written at once: a session the user ended must be gone even if the process dies right after.
         if (prefs.all.isNotEmpty()) prefs.edit(commit = true) { clear() }
     }
 
