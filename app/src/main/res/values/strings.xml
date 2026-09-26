@@ -258,6 +258,7 @@
     <string name="nav_routed_from_here">Маршрут построен от вашего текущего местоположения</string>
     <string name="nav_preview_reroute_failed">Не удалось перестроить маршрут</string>
     <string name="nav_preview_arrived">Вы прибыли в пункт назначения</string>
+    <string name="nav_arrived_short">Конец маршрута: до точки назначения %1$s</string>
     <string name="nav_preview_exit">Завершить</string>
     <string name="pane_map_title">Карта: поиск и места</string>
     <string name="pane_map_hint">Найдите место или адрес, выберите категорию рядом или нажмите на карту и удерживайте, чтобы поставить метку.</string>

@@ -157,7 +157,15 @@ private fun GuidanceCards(state: NavUiState, units: UnitSystem, actions: Navigat
                 state.arrived -> {
                     Icon(Icons.Filled.SportsScore, contentDescription = null, modifier = Modifier.size(40.dp))
                     Spacer(Modifier.width(12.dp))
-                    Text(stringResource(R.string.nav_preview_arrived), style = MaterialTheme.typography.titleLarge)
+                    val shortOf = state.arrivedShortOfMeters
+                    Text(
+                        if (shortOf != null) {
+                            stringResource(R.string.nav_arrived_short, formatDistance(shortOf, units))
+                        } else {
+                            stringResource(R.string.nav_preview_arrived)
+                        },
+                        style = MaterialTheme.typography.titleLarge,
+                    )
                 }
                 state.rerouting -> {
                     CircularProgressIndicator(color = MaterialTheme.colorScheme.onPrimary, modifier = Modifier.size(32.dp))

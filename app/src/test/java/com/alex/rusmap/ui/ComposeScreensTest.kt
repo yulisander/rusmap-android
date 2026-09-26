@@ -1165,6 +1165,41 @@ class ComposeScreensTest {
     }
 
     @Test
+    fun guidanceSaysHowFarTheRouteAndTheDestinationAre() {
+        // Emulator QA: started 1,1 km from the nearest road, guidance said «Вы отклонились от маршрута»; at the end of a
+        // route that stops short of the destination it said «Вы прибыли в пункт назначения».
+        val route = testLRoute()
+        val progress = RouteProgressTracker(route).update(route.geometry[2])
+        var state by mutableStateOf(NavUiState(active = true, route = route, progress = progress, playing = true, deviating = true, toRouteMeters = 1_100.0))
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                NavigationOverlay(
+                    state,
+                    UnitSystem.METRIC,
+                    object : NavigationActions {
+                        override fun pause() = Unit
+                        override fun resume() = Unit
+                        override fun setSpeed(multiplier: Int) = Unit
+                        override fun toggleVoice() = Unit
+                        override fun deviate() = Unit
+                        override fun exit() = Unit
+                    },
+                )
+            }
+        }
+        compose.onNodeWithText("До маршрута 1,1 км: ближе дорог нет").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Вы отклонились от маршрута").fetchSemanticsNodes().size)
+        state = state.copy(toRouteMeters = null)
+        compose.onNodeWithText("Вы отклонились от маршрута").assertIsDisplayed()
+
+        state = state.copy(deviating = false, arrived = true, playing = false, arrivedShortOfMeters = 1_100.0)
+        compose.onNodeWithText("Конец маршрута: до точки назначения 1,1 км").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Вы прибыли в пункт назначения").fetchSemanticsNodes().size)
+        state = state.copy(arrivedShortOfMeters = null)
+        compose.onNodeWithText("Вы прибыли в пункт назначения").assertIsDisplayed()
+    }
+
+    @Test
     fun navigationPreviewIsClearlyASimulation() {
         val route = testLRoute()
         val progress = RouteProgressTracker(route).update(route.geometry[2])

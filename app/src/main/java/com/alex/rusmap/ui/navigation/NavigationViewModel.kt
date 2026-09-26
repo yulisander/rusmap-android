@@ -33,6 +33,7 @@ import com.alex.rusmap.core.domain.util.MonotonicClock
 import com.alex.rusmap.core.domain.util.WallClock
 import com.alex.rusmap.data.location.LocationSource
 import com.alex.rusmap.data.providers.ProviderSource
+import com.alex.rusmap.ui.route.RouteUiState
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -105,6 +106,11 @@ data class NavUiState(
     val rerouting: Boolean = false,
     val rerouteCount: Int = 0,
     val arrived: Boolean = false,
+    /**
+     * The route ended this far (metres) from the chosen destination: no road goes nearer (a point in the sea or the
+     * taiga), so this is not «Вы прибыли в пункт назначения». Null when the route ends at the destination.
+     */
+    val arrivedShortOfMeters: Double? = null,
     val signal: GpsSignal = GpsSignal.GOOD,
     /** Guidance stopped because the app is not visible (there is no background navigation). */
     val suspendedInBackground: Boolean = false,
@@ -608,17 +614,25 @@ class NavigationViewModel(
         val via = remainingVia(before.route, update.progress, before.via)
         _state.update { it.copy(position = position, progress = update.progress, deviating = update.deviating, signal = signal, via = via) }
         if (via != before.via && before.mode == NavMode.LIVE) before.destination?.let { saveSession(it, via, before.route?.mode ?: TravelMode.CAR) }
-        update.speech.forEach(::speak)
+        val shortOf = if (update.arrivedNow) before.shortOfDestinationMeters() else null
+        update.speech.forEach { speak(if (shortOf != null && it == ARRIVED_SPEECH) endOfRouteSpeech(shortOf) else it) }
         if (update.requestReroute) {
             requestReroute(position.point)
             return
         }
         if (update.arrivedNow) {
-            _state.update { it.copy(arrived = true, playing = false) }
+            _state.update { it.copy(arrived = true, playing = false, arrivedShortOfMeters = shortOf) }
             stopSimulation()
             stopLocation()
             clearSavedSession()
         }
+    }
+
+    /** How far the destination lies beyond the end of the route, when that is worth telling (see [arrivedShortOfMeters]). */
+    private fun NavUiState.shortOfDestinationMeters(): Double? {
+        val end = route?.geometry?.lastOrNull() ?: return null
+        val target = destination ?: return null
+        return GeoMath.distanceMeters(end, target.point).takeIf { it >= RouteUiState.FAR_FROM_ROUTE_METERS }
     }
 
     /** [fromHere]: the first route of a session planned from «Моё местоположение», not a departure from the route. */
@@ -777,6 +791,10 @@ class NavigationViewModel(
         const val START_SPEECH = "Начинаем симуляцию маршрута."
         const val START_LIVE_SPEECH = "Начинаем навигацию."
         const val ARRIVED_SPEECH = GuidanceEngine.ARRIVED_SPEECH
+
+        /** Instead of [ARRIVED_SPEECH] at the end of a route that stops short of the destination. */
+        fun endOfRouteSpeech(shortOfMeters: Double) =
+            "Маршрут закончился: ближе дорог нет. До точки назначения ${GuidanceAnnouncer.spokenDistance(shortOfMeters)}."
         const val REROUTED_SPEECH = "Маршрут перестроен."
         const val ROUTED_FROM_HERE_SPEECH = "Маршрут построен от вашего местоположения."
         const val SIGNAL_LOST_SPEECH = "Сигнал GPS потерян."

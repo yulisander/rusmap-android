@@ -265,6 +265,24 @@ class NavigationViewModelTest {
     }
 
     @Test
+    fun `a route that stops short of the destination does not end in it`() = runTest(main.dispatcher) {
+        // Emulator QA: a destination in the sea was «reached» at the end of a road 43 km away, with «Вы прибыли в пункт
+        // назначения» (the planner already says «Маршрут заканчивается в 43 км от точки назначения»).
+        val vm = createVm()
+        val route = testLRoute()
+        val offshore = Waypoint(GeoMath.destination(route.geometry.last(), 0.0, 1_100.0), "Море")
+        vm.start(route, offshore)
+        vm.setSpeed(8)
+        advanceUntilIdle()
+        with(vm.state.value) {
+            assertTrue(arrived)
+            assertEquals(1_100.0, arrivedShortOfMeters!!, 1.0)
+        }
+        assertEquals("Маршрут закончился: ближе дорог нет. До точки назначения 1,1 километра.", voice.spoken.last())
+        assertFalse(NavigationViewModel.ARRIVED_SPEECH in voice.spoken)
+    }
+
+    @Test
     fun `pause keeps position and resume continues`() = runTest(main.dispatcher) {
         val vm = createVm()
         vm.start(testLRoute(), destination)
