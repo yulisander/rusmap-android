@@ -358,6 +358,33 @@ class MapViewModelTest {
     }
 
     @Test
+    fun `the remark answers a permission granted for my location, not one granted for navigation`() = runTest(main.dispatcher) {
+        // Live navigation asks for the permission itself (announce = false) and shows its own GPS status: an old first
+        // fix must not add «Текущее местоположение ещё не определено…» on top of the starting guidance.
+        val now = testScheduler.currentTime
+        val old = LocationFix(GeoPoint(37.5547, 126.9707), 5f, null, null, timeMillis = 1_700_000_000_000L + now - 26 * 60_000L, elapsedRealtimeMillis = now - 26 * 60_000L)
+        location.permission = false
+        val forNavigation = createVm(clocksFollowTestTime = true)
+        forNavigation.onForeground() // no permission yet: no location updates
+        location.permission = true
+        forNavigation.onLocationPermissionResult(granted = true, permanentlyDenied = false, announce = false)
+        location.fixes.emit(old)
+        runCurrent()
+        assertEquals(old.point, forNavigation.state.value.myLocation?.point, "the old fix did arrive")
+        assertNull(forNavigation.state.value.message)
+        forNavigation.onBackground()
+
+        location.permission = false
+        val forLocate = createVm(clocksFollowTestTime = true)
+        forLocate.onForeground()
+        location.permission = true
+        forLocate.onLocationPermissionResult(granted = true, permanentlyDenied = false) // from «Моё местоположение»
+        runCurrent() // the old fix is the first one delivered
+        assertEquals(MapMessage.LocationNotCurrent, forLocate.state.value.message)
+        forLocate.onBackground()
+    }
+
+    @Test
     fun `approximate location stays current between the platform's rare updates`() = runTest(main.dispatcher) {
         // Emulator QA: with approximate location only, Android throttles RusMap to one fix per 10 minutes
         // («(COARSE) Request[@+10m0s0ms]»); a one-minute limit showed «от центра карты» for good.

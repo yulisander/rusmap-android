@@ -302,7 +302,8 @@ class MapViewModel(
             return
         }
         startLocationUpdates()
-        locateAwaitingFix = _state.value.myLocation == null
+        // Granted for «Моё местоположение» (not for live navigation, which reports its own signal): the first fix answers it.
+        locateAwaitingFix = announce && _state.value.myLocation == null
         _state.update { it.copy(followMode = FollowMode.FOLLOW) }
     }
 
