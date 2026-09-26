@@ -40,6 +40,8 @@ import com.alex.rusmap.core.domain.model.FeatureAvailability
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.PlaceNames
 import com.alex.rusmap.core.domain.model.RouteCapabilities
+import com.alex.rusmap.core.domain.model.RouteHistoryEntry
+import com.alex.rusmap.core.domain.model.SearchHistoryEntry
 import com.alex.rusmap.core.domain.model.TravelMode
 import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.core.domain.model.Waypoint
@@ -57,6 +59,9 @@ import com.alex.rusmap.testing.FakeOfflineMaps
 import com.alex.rusmap.testing.FakeProviderSource
 import com.alex.rusmap.testing.FakeStyleSource
 import com.alex.rusmap.ui.common.OneShotMessageEffect
+import com.alex.rusmap.ui.history.HistoryScreen
+import com.alex.rusmap.ui.history.HistoryUiState
+import com.alex.rusmap.ui.history.HistoryViewModel
 import com.alex.rusmap.ui.map.MapUiState
 import com.alex.rusmap.ui.map.MapViewModel
 import com.alex.rusmap.ui.map.PlaceSheet
@@ -446,6 +451,28 @@ class ComposeScreensTest {
         settle()
         compose.onNodeWithText("Навигация была прервана").assertIsDisplayed()
         assertEquals(0, dismissed)
+    }
+
+    @Test
+    fun historyRoutesOpenAtTheNewestEntry() {
+        // Emulator QA (QA-038): History → «Маршруты» opened at an older route, the newest ones were above the top edge.
+        // Both tabs keyed their rows by id in one list, so it kept the position of the first search entry's id.
+        val searches = (13L downTo 1L).map { SearchHistoryEntry(it, "запрос $it", null, 1_700_000_000_000L + it) }
+        val routes = (16L downTo 1L).map { id ->
+            RouteHistoryEntry(
+                id, Waypoint(GeoPoint(37.55, 126.97), "Откуда $id"), Waypoint(GeoPoint(37.56, 126.98), "Куда $id"), emptyList(),
+                TravelMode.WALK, 900.0, 600.0, null, 1_700_000_000_000L + id,
+            )
+        }
+        val vm = HistoryViewModel(FakeHistoryRepository())
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                HistoryScreen(HistoryUiState(searches, routes, loaded = true), UnitSystem.METRIC, vm, {}, {})
+            }
+        }
+        compose.onNodeWithText("запрос 13").assertIsDisplayed()
+        compose.onNodeWithText("Маршруты").performClick()
+        compose.onNodeWithText("Откуда 16 → Куда 16").assertIsDisplayed()
     }
 
     @Test

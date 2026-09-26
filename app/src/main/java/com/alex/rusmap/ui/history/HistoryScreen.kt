@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.History
@@ -59,6 +60,10 @@ fun HistoryScreen(
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
     var confirmClear by remember { mutableStateOf(false) }
+    // A list and keys per tab: search and route ids overlap, so one shared list kept a search entry's position after
+    // switching and opened the routes scrolled past the newest ones.
+    val searchList = rememberLazyListState()
+    val routeList = rememberLazyListState()
     Column(Modifier.fillMaxSize()) {
         PrimaryTabRow(selectedTabIndex = tab) {
             Tab(selected = tab == 0, onClick = { tab = 0 }, text = { Text(stringResource(R.string.history_tab_search)) })
@@ -70,7 +75,7 @@ fun HistoryScreen(
                 Text(stringResource(R.string.history_clear_all))
             }
         }
-        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
+        LazyColumn(Modifier.fillMaxSize(), state = if (tab == 0) searchList else routeList, contentPadding = PaddingValues(bottom = 24.dp)) {
             if (state.loaded && empty) {
                 item {
                     EmptyState(
@@ -81,7 +86,7 @@ fun HistoryScreen(
                 }
             }
             if (tab == 0) {
-                items(state.searches, key = { it.id }) { entry ->
+                items(state.searches, key = { "search-${it.id}" }) { entry ->
                     HistoryRow(
                         icon = { Icon(if (entry.place != null) Icons.Filled.Place else Icons.Filled.History, contentDescription = null) },
                         title = entry.place?.title ?: entry.query,
@@ -92,7 +97,7 @@ fun HistoryScreen(
                     HorizontalDivider()
                 }
             } else {
-                items(state.routes, key = { it.id }) { entry ->
+                items(state.routes, key = { "route-${it.id}" }) { entry ->
                     HistoryRow(
                         icon = { Icon(entry.mode.icon(), contentDescription = modeLabel(entry.mode)) },
                         title = "${entry.origin.label} → ${entry.destination.label}",
