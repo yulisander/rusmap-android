@@ -1,10 +1,14 @@
 package com.alex.rusmap.ui
 
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.ui.map.MIN_FIT_FRACTION
+import com.alex.rusmap.ui.map.MapControlSet
 import com.alex.rusmap.ui.map.ObscuredPx
 import com.alex.rusmap.ui.map.ScaleBarMath
 import com.alex.rusmap.ui.map.fitIntoView
+import com.alex.rusmap.ui.map.mapControlsFitting
 import com.alex.rusmap.ui.map.obscured
 import com.alex.rusmap.ui.map.settledValue
 import org.junit.Test
@@ -23,6 +27,19 @@ class MapLayoutMathTest {
         assertTrue(scaled[1] < 600 && scaled[3] < 700)
         assertEquals(100, scaled[0])
         assertContentEquals(padding, fitIntoView(padding, 0f, 0f))
+    }
+
+    @Test
+    fun `map controls drop 3D, then zoom, then layers to fit a short map`() {
+        // 3D, zoom in, zoom out (48 dp each with 8 dp spacing) and the 56 dp location button need 224 dp.
+        assertEquals(MapControlSet(layers = false, tilt = true, zoom = true), mapControlsFitting(Dp.Infinity, layers = false, compass = false))
+        assertEquals(MapControlSet(layers = false, tilt = true, zoom = true), mapControlsFitting(224.dp, layers = false, compass = false))
+        assertEquals(MapControlSet(layers = false, tilt = false, zoom = true), mapControlsFitting(223.dp, layers = false, compass = false))
+        // Emulator QA, 360 dp phone: ~92 dp between the route planner and the results — only «Моё местоположение» fits.
+        assertEquals(MapControlSet(layers = false, tilt = false, zoom = false), mapControlsFitting(92.dp, layers = false, compass = false))
+        assertEquals(MapControlSet(layers = true, tilt = false, zoom = false), mapControlsFitting(112.dp, layers = true, compass = false))
+        assertEquals(MapControlSet(layers = false, tilt = false, zoom = false), mapControlsFitting(112.dp, layers = true, compass = true), "the compass stays")
+        assertEquals(MapControlSet(layers = false, tilt = false, zoom = false), mapControlsFitting((-10).dp, layers = true, compass = false))
     }
 
     @Test

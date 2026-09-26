@@ -13,10 +13,12 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
+import androidx.compose.ui.test.hasContentDescription
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
@@ -26,6 +28,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.model.AppSettings
 import com.alex.rusmap.core.domain.model.Avoidance
+import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.FeatureAvailability
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.PlaceNames
@@ -34,11 +37,21 @@ import com.alex.rusmap.core.domain.model.TravelMode
 import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.core.domain.model.Waypoint
 import com.alex.rusmap.core.domain.route.RouteProgressTracker
+import com.alex.rusmap.core.domain.testing.FakeFavoritesRepository
+import com.alex.rusmap.core.domain.testing.FakeHistoryRepository
+import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
+import com.alex.rusmap.core.domain.testing.FakeShortcutsRepository
 import com.alex.rusmap.core.domain.testing.testLRoute
 import com.alex.rusmap.core.domain.testing.testPlace
 import com.alex.rusmap.core.domain.usecase.SearchScope
 import com.alex.rusmap.platform.launchPicker
+import com.alex.rusmap.testing.FakeLocationSource
+import com.alex.rusmap.testing.FakeOfflineMaps
+import com.alex.rusmap.testing.FakeProviderSource
+import com.alex.rusmap.testing.FakeStyleSource
 import com.alex.rusmap.ui.common.OneShotMessageEffect
+import com.alex.rusmap.ui.map.MapUiState
+import com.alex.rusmap.ui.map.MapViewModel
 import com.alex.rusmap.ui.map.PlaceSheet
 import com.alex.rusmap.ui.navigation.NavUiState
 import com.alex.rusmap.ui.navigation.NavigationActions
@@ -52,6 +65,7 @@ import com.alex.rusmap.ui.route.RouteResult
 import com.alex.rusmap.ui.route.RouteResultActions
 import com.alex.rusmap.ui.route.RouteResultPanel
 import com.alex.rusmap.ui.route.RouteUiState
+import com.alex.rusmap.ui.route.RouteViewModel
 import com.alex.rusmap.ui.search.PickTarget
 import com.alex.rusmap.ui.search.SearchActions
 import com.alex.rusmap.ui.search.SearchOverlay
@@ -66,6 +80,7 @@ import com.alex.rusmap.ui.transit.TransitUiState
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlinx.coroutines.flow.flowOf
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -560,6 +575,55 @@ class ComposeScreensTest {
             }
         }
         compose.onNodeWithText("Требуется поставщик данных").assertIsDisplayed()
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w360dp-h720dp")
+    fun routeMapControlsStayOffThePlannerOnASmallPhone() {
+        // Emulator QA (360 dp wide, e.g. display size «large»): the 3D, zoom and location buttons stacked on the route
+        // results grew over the planner and covered «Очистить маршрут» and the «Транспорт» mode.
+        val mapVm = MapViewModel(
+            FakeSettingsRepository(), FakeFavoritesRepository(), FakeShortcutsRepository(), FakeProviderSource(), FakeStyleSource(),
+            FakeLocationSource(), flowOf(true), FakeOfflineMaps(),
+        ) { 1_700_000_000_000L }
+        val routeVm = RouteViewModel(FakeProviderSource(), FakeHistoryRepository(), FakeSettingsRepository()) { 1_700_000_000_000L }
+        val routeState = RouteUiState(
+            origin = Waypoint(GeoPoint(37.5547, 126.9707), "Моё местоположение"),
+            destination = Waypoint(GeoPoint(37.5600, 126.9754), "Namdaemun"),
+            mode = TravelMode.WALK,
+            result = RouteResult.Routes(listOf(testLRoute("fast", 720.0), testLRoute("short", 780.0)), 0, DataOrigin.LIVE),
+        )
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                RouteTabOverlay(
+                    mapState = MapUiState(),
+                    routeState = routeState,
+                    units = UnitSystem.METRIC,
+                    mapVm = mapVm,
+                    routeVm = routeVm,
+                    onPick = { _, _ -> },
+                    onConfirmPick = {},
+                    onFitRoute = {},
+                    onStartNavigation = {},
+                    onStartPreview = {},
+                    onShare = {},
+                    onEnableDemo = {},
+                    onOpenLicenses = {},
+                )
+            }
+        }
+        compose.waitForIdle()
+        val planner = listOf("Поменять местами начало и конец", "Добавить промежуточную точку", "Очистить маршрут")
+            .map { compose.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot } +
+            listOf("Авто", "Пешком", "Велосипед", "Транспорт").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+        val controls = compose.onAllNodes(
+            hasContentDescription("Приблизить") or hasContentDescription("Отдалить") or hasContentDescription("Моё местоположение") or
+                hasContentDescription("Переключить 2D/3D", substring = true),
+        ).fetchSemanticsNodes().map { it.boundsInRoot }
+        compose.onNodeWithContentDescription("Моё местоположение").assertIsDisplayed()
+        for (control in controls) {
+            for (item in planner) assertFalse(control.overlaps(item), "map control $control covers planner item $item")
+        }
     }
 
     @Test

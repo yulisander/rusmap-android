@@ -11,7 +11,9 @@ import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 
 /** Map height covered by floating overlays at the top and at the bottom, in pixels. */
 internal data class ObscuredPx(val top: Float, val bottom: Float)
@@ -43,6 +45,20 @@ internal class ObscuredTracker {
         chromeTop = top
     }
 }
+
+/**
+ * Height the map controls stacked on the bottom panel may take without growing over the top overlay: from the overlay
+ * (or the top of the area) down to the panel (or the bottom of the area), less 8 dp on each side. [topShown]/[panelShown]
+ * false ignore an overlay that is not composed. Unlimited until the area has been measured.
+ */
+internal fun ObscuredTracker.controlsMaxHeight(topShown: Boolean, panelShown: Boolean, density: Density): Dp {
+    if (area.height <= 0f) return Dp.Infinity
+    val top = topOverlayBottom?.takeIf { topShown } ?: area.top
+    val bottom = panelTop?.takeIf { panelShown } ?: area.bottom
+    return with(density) { (bottom - top).coerceAtLeast(0f).toDp() } - CONTROLS_MARGIN
+}
+
+private val CONTROLS_MARGIN = 16.dp
 
 /** The area (usually the map screen) in which [tracker] measures its overlays. */
 internal fun Modifier.obscuredArea(tracker: ObscuredTracker): Modifier = onGloballyPositioned { tracker.area = it.boundsInRoot() }

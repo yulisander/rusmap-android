@@ -50,6 +50,7 @@ import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.alex.rusmap.R
 import com.alex.rusmap.core.domain.format.DistanceFormatter
@@ -103,6 +104,35 @@ fun CategoryChips(selected: PoiCategory?, onSelect: (PoiCategory) -> Unit, modif
     }
 }
 
+/** The optional map controls to show; «Моё местоположение» and, while the map is rotated, the compass always are. */
+internal data class MapControlSet(val layers: Boolean, val tilt: Boolean, val zoom: Boolean)
+
+/**
+ * The controls that fit into [maxHeight]. On a short map (a small phone with the route planner above and the results
+ * below) the full column grew over the planner and covered its buttons. Dropped first: 3D, then zoom (pinch still
+ * works), then layers.
+ */
+internal fun mapControlsFitting(maxHeight: Dp, layers: Boolean, compass: Boolean): MapControlSet {
+    val candidates = listOf(
+        MapControlSet(layers, tilt = true, zoom = true),
+        MapControlSet(layers, tilt = false, zoom = true),
+        MapControlSet(layers, tilt = false, zoom = false),
+        MapControlSet(layers = false, tilt = false, zoom = false),
+    )
+    return candidates.firstOrNull { it.height(compass) <= maxHeight } ?: candidates.last()
+}
+
+private fun MapControlSet.height(compass: Boolean): Dp {
+    val small = listOf(layers, tilt, compass, zoom, zoom).count { it }
+    return LOCATION_BUTTON_SIZE + (SMALL_BUTTON_SIZE + CONTROL_SPACING) * small
+}
+
+/** Icon buttons take their minimum touch target. */
+private val SMALL_BUTTON_SIZE = 48.dp
+private val LOCATION_BUTTON_SIZE = 56.dp
+private val CONTROL_SPACING = 8.dp
+
+/** [maxHeight]: the room the column may take (see [mapControlsFitting]). */
 @Composable
 fun MapControlColumn(
     bearing: Double,
@@ -116,19 +146,24 @@ fun MapControlColumn(
     onMyLocation: () -> Unit,
     modifier: Modifier = Modifier,
     showLayers: Boolean = true,
+    maxHeight: Dp = Dp.Infinity,
 ) {
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp), horizontalAlignment = Alignment.End) {
-        if (showLayers) {
+    val rotated = kotlin.math.abs(bearing) > 0.5 && kotlin.math.abs(bearing - 360) > 0.5
+    val shown = mapControlsFitting(maxHeight, layers = showLayers, compass = rotated)
+    Column(modifier, verticalArrangement = Arrangement.spacedBy(CONTROL_SPACING), horizontalAlignment = Alignment.End) {
+        if (shown.layers) {
             FilledTonalIconButton(onClick = onLayers) {
                 Icon(Icons.Filled.Layers, contentDescription = stringResource(R.string.map_layers))
             }
         }
-        val toggleLabel = stringResource(R.string.map_toggle_3d)
-        val modeText = stringResource(if (tilted) R.string.map_mode_2d else R.string.map_mode_3d)
-        FilledTonalIconButton(onClick = onToggle3d, modifier = Modifier.semantics { contentDescription = "$toggleLabel: $modeText" }) {
-            Text(modeText, fontWeight = FontWeight.Bold)
+        if (shown.tilt) {
+            val toggleLabel = stringResource(R.string.map_toggle_3d)
+            val modeText = stringResource(if (tilted) R.string.map_mode_2d else R.string.map_mode_3d)
+            FilledTonalIconButton(onClick = onToggle3d, modifier = Modifier.semantics { contentDescription = "$toggleLabel: $modeText" }) {
+                Text(modeText, fontWeight = FontWeight.Bold)
+            }
         }
-        if (kotlin.math.abs(bearing) > 0.5 && kotlin.math.abs(bearing - 360) > 0.5) {
+        if (rotated) {
             FilledTonalIconButton(onClick = onResetNorth) {
                 Icon(
                     Icons.Filled.Explore,
@@ -137,8 +172,10 @@ fun MapControlColumn(
                 )
             }
         }
-        FilledTonalIconButton(onClick = onZoomIn) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.map_zoom_in)) }
-        FilledTonalIconButton(onClick = onZoomOut) { Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.map_zoom_out)) }
+        if (shown.zoom) {
+            FilledTonalIconButton(onClick = onZoomIn) { Icon(Icons.Filled.Add, contentDescription = stringResource(R.string.map_zoom_in)) }
+            FilledTonalIconButton(onClick = onZoomOut) { Icon(Icons.Filled.Remove, contentDescription = stringResource(R.string.map_zoom_out)) }
+        }
         val followState = when (followMode) {
             FollowMode.NONE -> null
             FollowMode.FOLLOW -> stringResource(R.string.map_follow_on)
@@ -147,7 +184,7 @@ fun MapControlColumn(
         FilledTonalIconButton(
             onClick = onMyLocation,
             modifier = Modifier
-                .size(56.dp)
+                .size(LOCATION_BUTTON_SIZE)
                 .semantics { if (followState != null) stateDescription = followState },
         ) {
             Icon(

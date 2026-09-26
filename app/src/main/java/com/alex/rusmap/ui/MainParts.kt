@@ -26,6 +26,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -78,6 +79,7 @@ import com.alex.rusmap.ui.map.SearchBarButton
 import com.alex.rusmap.ui.map.StyleSpec
 import com.alex.rusmap.ui.map.StyleState
 import com.alex.rusmap.ui.map.WaypointKind
+import com.alex.rusmap.ui.map.controlsMaxHeight
 import com.alex.rusmap.ui.map.obscuredArea
 import com.alex.rusmap.ui.map.obscuresBottom
 import com.alex.rusmap.ui.map.obscuresTop
@@ -291,6 +293,7 @@ fun MapTabOverlay(
                     onZoomIn = { vm.moveCamera(CameraAction.ZoomBy(1.0)) },
                     onZoomOut = { vm.moveCamera(CameraAction.ZoomBy(-1.0)) },
                     onMyLocation = vm::onMyLocationPressed,
+                    maxHeight = tracker.controlsMaxHeight(topShown = true, panelShown = panelShown, LocalDensity.current),
                 )
             }
             Spacer(Modifier.height(8.dp))
@@ -413,6 +416,7 @@ fun RouteTabOverlay(
                     onZoomOut = { mapVm.moveCamera(CameraAction.ZoomBy(-1.0)) },
                     onMyLocation = mapVm::onMyLocationPressed,
                     showLayers = false,
+                    maxHeight = tracker.controlsMaxHeight(topShown = cardsShown, panelShown = cardsShown, LocalDensity.current),
                 )
             }
             Spacer(Modifier.height(8.dp))
