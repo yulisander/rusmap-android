@@ -126,7 +126,7 @@ class RouteViewModel(
             _state.update { it.copy(message = RouteMessage.MyLocationUnknown) }
             return
         }
-        setOrigin(Waypoint(fix.point, label))
+        setOrigin(MyLocationPoint.waypoint(fix.point, label))
     }
 
     fun addVia(waypoint: Waypoint) {
@@ -357,4 +357,14 @@ class RouteViewModel(
         const val KEY_AVOID = "route.plan.avoid"
         const val KEY_HISTORY_KEY = "route.plan.history-key"
     }
+}
+
+/** «Моё местоположение» as a route point, tagged so that it is recognised later (e.g. when guidance starts). */
+object MyLocationPoint {
+    /** Kept with the plan across process death; route history keeps no place ids, so the label counts as well. */
+    const val PLACE_ID = "my-location"
+
+    fun waypoint(point: GeoPoint, label: String) = Waypoint(point, label, PLACE_ID)
+
+    fun matches(waypoint: Waypoint?, label: String): Boolean = waypoint != null && (waypoint.placeId == PLACE_ID || waypoint.label == label)
 }

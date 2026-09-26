@@ -46,6 +46,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 sealed interface NavMessage {
     data object Rerouted : NavMessage
+    /** Guidance started away from a route planned from «Моё местоположение»: it was asked for again from there. */
+    data object RoutedFromHere : NavMessage
     data class RerouteFailed(val error: AppError) : NavMessage
     data object LocationPermissionRequired : NavMessage
     /** Only approximate location is granted: its fixes come too rarely and too far off for live guidance. */
@@ -155,6 +157,9 @@ class NavigationViewModel(
     private var lastBearing: Double? = null
     private var foreground = true
 
+    /** The route was planned from «Моё местоположение»: the first fix decides whether it still starts where the user is. */
+    private var checkStartPosition = false
+
     init {
         viewModelScope.launch {
             voiceGuide.availability.collect { availability -> _state.update { it.copy(voiceAvailability = availability) } }
@@ -200,8 +205,12 @@ class NavigationViewModel(
     /**
      * Starts live guidance along [route]. Requires the location permission and enabled location services (the UI asks
      * for them in context first); returns false and posts a message otherwise.
+     *
+     * @param fromMyLocation the route was planned from «Моё местоположение». If the user has moved off it since, it is
+     *   asked for again from the first fix at once, instead of announcing its first turn and «Вы отклонились от маршрута»
+     *   for a route they never took.
      */
-    fun startLive(route: Route, destination: Waypoint, via: List<Waypoint> = emptyList()): Boolean {
+    fun startLive(route: Route, destination: Waypoint, via: List<Waypoint> = emptyList(), fromMyLocation: Boolean = false): Boolean {
         if (!locationSource.hasPermission()) {
             showMessage(NavMessage.LocationPermissionRequired)
             return false
@@ -215,6 +224,7 @@ class NavigationViewModel(
             return false
         }
         beginSession()
+        checkStartPosition = fromMyLocation
         engine = GuidanceEngine(route, GuidanceConfig.LIVE)
         saveSession(destination, via, route.mode)
         _state.value = NavUiState(
@@ -228,7 +238,8 @@ class NavigationViewModel(
             voiceAvailability = voiceGuide.availability.value,
             signal = GpsSignal.WAITING,
         )
-        prepareVoice(START_LIVE_SPEECH, route)
+        // From «Моё местоположение» the first turn is announced once the first fix shows the route still fits.
+        prepareVoice(START_LIVE_SPEECH, route.takeUnless { fromMyLocation })
         if (foreground) startLocation() else _state.update { it.copy(suspendedInBackground = true) }
         return true
     }
@@ -394,6 +405,7 @@ class NavigationViewModel(
         lastAcceptedAt = null
         lostAnnounced = false
         lastBearing = null
+        checkStartPosition = false
     }
 
     private fun stopJobs() {
@@ -403,14 +415,14 @@ class NavigationViewModel(
         rerouteJob = null
     }
 
-    private fun prepareVoice(startPhrase: String, route: Route) {
+    private fun prepareVoice(startPhrase: String, route: Route?) {
         viewModelScope.launch {
             if (settingsRepository.settings.first().voiceGuidance && _state.value.voiceEnabled) {
                 voiceGuide.prepare()
             } else {
                 _state.update { it.copy(voiceEnabled = false) }
             }
-            val first = route.steps.firstOrNull()?.spokenInstruction
+            val first = route?.steps?.firstOrNull()?.spokenInstruction
             speak(listOfNotNull(startPhrase, first).joinToString(" "))
         }
     }
@@ -500,6 +512,18 @@ class NavigationViewModel(
                     _state.update { it.copy(position = NavPosition(fix.point, null, heading ?: lastBearing, fix.accuracyMeters), signal = signal) }
                     return
                 }
+                if (checkStartPosition) {
+                    checkStartPosition = false
+                    // Same threshold as the engine's «off route» (with the same allowance for the fix's accuracy).
+                    val allowance = (fix.accuracyMeters ?: 0f).toDouble().coerceIn(0.0, GuidanceConfig.LIVE.maxAccuracyAllowanceMeters)
+                    val away = GeoMath.distanceToPathMeters(fix.point, activeEngine.route.geometry)
+                    if (away > GuidanceConfig.LIVE.offRouteEnterMeters + allowance) {
+                        _state.update { it.copy(position = NavPosition(fix.point, null, heading ?: lastBearing, fix.accuracyMeters), signal = signal) }
+                        requestReroute(fix.point, fromHere = true)
+                        return
+                    }
+                    activeEngine.route.steps.firstOrNull()?.spokenInstruction?.let(::speak)
+                }
                 val update = activeEngine.update(
                     position = fix.point,
                     nowMillis = now,
@@ -570,14 +594,15 @@ class NavigationViewModel(
         }
     }
 
-    private fun requestReroute(from: GeoPoint) {
+    /** [fromHere]: the first route of a session planned from «Моё местоположение», not a departure from the route. */
+    private fun requestReroute(from: GeoPoint, fromHere: Boolean = false) {
         _state.update { it.copy(rerouting = true) }
         val token = session
         // Runs outside the simulation/location coroutines, which a reroute must not cancel from within itself.
-        rerouteJob = viewModelScope.launch { reroute(from, token) }
+        rerouteJob = viewModelScope.launch { reroute(from, token, fromHere) }
     }
 
-    private suspend fun reroute(from: GeoPoint, token: Long) {
+    private suspend fun reroute(from: GeoPoint, token: Long, fromHere: Boolean = false) {
         val s = _state.value
         if (s.mode == NavMode.SIMULATION) stopSimulation()
         val destination = s.destination
@@ -606,10 +631,10 @@ class NavigationViewModel(
                     deviating = false,
                     simulatedOffset = false,
                     rerouteCount = it.rerouteCount + 1,
-                    message = NavMessage.Rerouted,
+                    message = if (fromHere) NavMessage.RoutedFromHere else NavMessage.Rerouted,
                 )
             }
-            speak(REROUTED_SPEECH)
+            speak(if (fromHere) listOfNotNull(ROUTED_FROM_HERE_SPEECH, newRoute.steps.firstOrNull()?.spokenInstruction).joinToString(" ") else REROUTED_SPEECH)
         } else {
             val error = (result as? Outcome.Failure)?.error ?: AppError.NoRoute
             engine?.onRerouteFailed()
@@ -713,6 +738,7 @@ class NavigationViewModel(
         const val START_LIVE_SPEECH = "Начинаем навигацию."
         const val ARRIVED_SPEECH = GuidanceEngine.ARRIVED_SPEECH
         const val REROUTED_SPEECH = "Маршрут перестроен."
+        const val ROUTED_FROM_HERE_SPEECH = "Маршрут построен от вашего местоположения."
         const val SIGNAL_LOST_SPEECH = "Сигнал GPS потерян."
         const val CURRENT_POSITION_LABEL = "Текущее положение"
 

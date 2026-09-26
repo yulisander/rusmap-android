@@ -107,6 +107,7 @@ import com.alex.rusmap.ui.navigation.NavMessage
 import com.alex.rusmap.ui.navigation.NavigationViewModel
 import com.alex.rusmap.ui.panorama.PanoramaScreen
 import com.alex.rusmap.ui.place.FavoriteEditorDialog
+import com.alex.rusmap.ui.route.MyLocationPoint
 import com.alex.rusmap.ui.route.RouteMessage
 import com.alex.rusmap.ui.route.RouteResult
 import com.alex.rusmap.ui.route.RouteUiState
@@ -341,7 +342,9 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                 showNavigationRationale = true
             }
             !container.locationClient.isLocationEnabled() -> showLocationDisabled()
-            else -> vms.navigation.startLive(route, destination, routeState.via)
+            else -> vms.navigation.startLive(
+                route, destination, routeState.via, fromMyLocation = MyLocationPoint.matches(routeState.origin, myLocationLabel),
+            )
         }
     }
 
@@ -459,6 +462,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     OneShotMessageEffect(navState.message, onConsumed = vms.navigation::onMessageShown) { message ->
         when (message) {
             NavMessage.Rerouted -> snackbar.showSnackbar(resources.getString(R.string.nav_preview_rerouted))
+            NavMessage.RoutedFromHere -> snackbar.showSnackbar(resources.getString(R.string.nav_routed_from_here))
             is NavMessage.RerouteFailed -> snackbar.showSnackbar(
                 resources.getString(R.string.nav_preview_reroute_failed) + ": " + errorMessage(resources, message.error),
             )
@@ -522,7 +526,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             is DeepLink.Route -> {
                 fun LabeledPoint.toWaypoint() = Waypoint(point, label ?: CoordinateFormatter.decimal(point, 4))
                 vms.route.openLink(
-                    origin = link.from?.toWaypoint() ?: mapState.currentLocation?.let { Waypoint(it.point, myLocationLabel) },
+                    origin = link.from?.toWaypoint() ?: mapState.currentLocation?.let { MyLocationPoint.waypoint(it.point, myLocationLabel) },
                     via = link.via.map { it.toWaypoint() },
                     destination = link.to.toWaypoint(),
                     mode = link.mode,

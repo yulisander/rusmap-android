@@ -59,6 +59,13 @@ object GeoMath {
     fun pathLengthMeters(points: List<GeoPoint>): Double =
         points.zipWithNext().sumOf { (a, b) -> distanceMeters(a, b) }
 
+    /** Shortest distance from [p] to the path through [points] (to the single point for a one-point path). */
+    fun distanceToPathMeters(p: GeoPoint, points: List<GeoPoint>): Double {
+        require(points.isNotEmpty()) { "empty path" }
+        if (points.size == 1) return distanceMeters(p, points.single())
+        return points.zipWithNext().minOf { (a, b) -> projectOntoSegment(p, a, b).distanceMeters }
+    }
+
     /** Cumulative distance at each vertex (first element is 0). */
     fun cumulativeDistances(points: List<GeoPoint>): DoubleArray {
         val result = DoubleArray(points.size)

@@ -102,4 +102,17 @@ class GeoTest {
         assertEquals(270.0, c.bearing, 0.0)
         assertEquals(60.0, c.tilt, 0.0)
     }
+
+    @Test
+    fun `distance to a path is the distance to its nearest segment`() {
+        val start = GeoPoint(37.56, 126.97)
+        val corner = GeoMath.destination(start, 90.0, 1000.0)
+        val end = GeoMath.destination(corner, 0.0, 1000.0)
+        val path = listOf(start, corner, end)
+        assertEquals(300.0, GeoMath.distanceToPathMeters(GeoMath.destination(start, 180.0, 300.0), path), 1.0)
+        assertEquals(0.0, GeoMath.distanceToPathMeters(GeoMath.destination(start, 90.0, 400.0), path), 1.0)
+        assertEquals(200.0, GeoMath.distanceToPathMeters(GeoMath.destination(GeoMath.destination(corner, 0.0, 500.0), 90.0, 200.0), path), 1.0)
+        assertEquals(50.0, GeoMath.distanceToPathMeters(GeoMath.destination(start, 0.0, 50.0), listOf(start)), 0.5)
+    }
 }
+

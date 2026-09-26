@@ -91,6 +91,7 @@ import com.alex.rusmap.ui.navigation.NavigationOverlay
 import com.alex.rusmap.ui.navigation.NavigationViewModel
 import com.alex.rusmap.ui.place.PlaceActions
 import com.alex.rusmap.ui.place.PlaceCard
+import com.alex.rusmap.ui.route.MyLocationPoint
 import com.alex.rusmap.ui.route.RoutePlannerActions
 import com.alex.rusmap.ui.route.RoutePlannerCard
 import com.alex.rusmap.ui.route.RouteResult
@@ -651,7 +652,7 @@ fun searchActions(
             // Only a current fix: an old last-known one would start the route where the user was, not where they are.
             val fix = mapState.currentLocation
             when {
-                fix != null -> applyPick(Waypoint(fix.point, myLocationLabel))
+                fix != null -> applyPick(MyLocationPoint.waypoint(fix.point, myLocationLabel))
                 !mapState.hasLocationPermission -> requestLocation()
                 else -> onLocationUnknown()
             }

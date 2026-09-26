@@ -770,4 +770,51 @@ class LiveNavigationViewModelTest {
         owner.clear()
         assertNull(cleared.saved)
     }
+
+    @Test
+    fun `a route planned from my location is asked for again when guidance starts away from it`() = liveTest {
+        // Emulator QA: planned from «Моё местоположение», walked ~340 m away, «Начать навигацию» → the old route's first
+        // turn and «Вы отклонились от маршрута», and only after the departure was confirmed a route from there.
+        val vm = createVm()
+        assertTrue(vm.startLive(route, destination, fromMyLocation = true))
+        runCurrent()
+        emitAt(0.0, lateralMeters = 300.0)
+        assertEquals(1, routes.requests.size, "the route is asked for from where the user is, at once")
+        val request = routes.requests.single()
+        assertEquals(GeoMath.destination(route.geometry.first(), 180.0, 300.0).latitude, request.origin.point.latitude, 1e-6)
+        with(vm.state.value) {
+            assertFalse(deviating, "not a departure from a route the user never took")
+            assertEquals("rerouted", this.route?.id)
+            assertEquals(NavMessage.RoutedFromHere, message)
+            assertFalse(rerouting)
+        }
+        assertEquals(NavigationViewModel.START_LIVE_SPEECH, voice.spoken.first(), "no first turn of the old route")
+        assertTrue(voice.spoken.last().startsWith(NavigationViewModel.ROUTED_FROM_HERE_SPEECH), voice.spoken.toString())
+        vm.stop()
+    }
+
+    @Test
+    fun `a route planned from my location starts as usual while the user is on it`() = liveTest {
+        val vm = createVm()
+        vm.startLive(route, destination, fromMyLocation = true)
+        runCurrent()
+        emitAt(20.0)
+        assertTrue(routes.requests.isEmpty())
+        assertTrue("Двигайтесь на восток" in voice.spoken, "the first turn once the route fits: ${voice.spoken}")
+        assertNull(vm.state.value.message)
+        assertEquals(20.0, vm.state.value.progress!!.distanceTravelledMeters, 2.0)
+        vm.stop()
+    }
+
+    @Test
+    fun `starting away from a route planned elsewhere is still a departure to confirm`() = liveTest {
+        val vm = createVm()
+        vm.startLive(route, destination)
+        runCurrent()
+        emitAt(0.0, lateralMeters = 300.0)
+        assertTrue(vm.state.value.deviating)
+        assertTrue(routes.requests.isEmpty(), "a departure is confirmed before a new route is asked for")
+        vm.stop()
+    }
 }
+

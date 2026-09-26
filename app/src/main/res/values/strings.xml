@@ -253,6 +253,7 @@
     <string name="nav_preview_deviate">Сымитировать отклонение</string>
     <string name="nav_preview_rerouting">Отклонение от маршрута — перестраиваем…</string>
     <string name="nav_preview_rerouted">Маршрут перестроен</string>
+    <string name="nav_routed_from_here">Маршрут построен от вашего текущего местоположения</string>
     <string name="nav_preview_reroute_failed">Не удалось перестроить маршрут</string>
     <string name="nav_preview_arrived">Вы прибыли в пункт назначения</string>
     <string name="nav_preview_exit">Завершить</string>
