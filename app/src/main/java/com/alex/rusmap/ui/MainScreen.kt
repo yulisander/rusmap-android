@@ -629,6 +629,13 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                             pickTarget = null
                             pickViaIndex = null
                         }
+                        // The same for «Выбрать на карте»: left running, the map ignored taps, and the map tab showed
+                        // neither its search bar nor the pick panel to cancel it.
+                        if (mapState.pickingOnMap) {
+                            vms.map.cancelPickOnMap()
+                            pickTarget = null
+                            pickViaIndex = null
+                        }
                         tab = item
                         if (item == MainTab.MORE) morePage = MorePage.ROOT
                     },
