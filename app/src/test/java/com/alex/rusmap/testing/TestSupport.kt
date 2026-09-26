@@ -107,10 +107,12 @@ val TEST_STYLE_FACTS = StyleFacts(hasExtrusionLayer = false, openMapTilesSourceI
 
 class FakeStyleSource(var fail: AppError? = null, var json: String = """{"version":8}""") : StyleSource {
     val requests = mutableListOf<Pair<String, LabelLanguage>>()
+    /** [DataOrigin.CACHED]: the style came as an old copy from the cache (the style server did not answer). */
+    var origin: DataOrigin = DataOrigin.LIVE
     override suspend fun load(url: String, language: LabelLanguage): StyleLoad {
         requests += url to language
         val error = fail
-        return if (error != null) StyleLoad.Unavailable(url, error) else StyleLoad.Remote(url, json, TEST_STYLE_FACTS, DataOrigin.LIVE)
+        return if (error != null) StyleLoad.Unavailable(url, error) else StyleLoad.Remote(url, json, TEST_STYLE_FACTS, origin)
     }
 }
 

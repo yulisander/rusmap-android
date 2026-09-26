@@ -7,6 +7,7 @@ import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.model.Address
 import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.CameraPosition
+import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.FavoritePlace
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.LocationFix
@@ -117,6 +118,21 @@ class MapViewModelTest {
         online.value = true
         advanceUntilIdle()
         assertIs<StyleState.Ready>(vm.state.value.style)
+    }
+
+    @Test
+    fun `an old copy of the style is loaded again when the network is back`() = runTest(main.dispatcher) {
+        // Found in QA-045's emulator check: offline with a style older than its cache lifetime the map said «Нет сети:
+        // стиль карты загружен из кэша.»; back online only a failed basemap was loaded again, so that stayed.
+        style.origin = DataOrigin.CACHED
+        online.value = false
+        val vm = createVm()
+        assertEquals(DataOrigin.CACHED, assertIs<StyleState.Ready>(vm.state.value.style).origin)
+        style.origin = DataOrigin.LIVE
+        online.value = true
+        advanceUntilIdle()
+        assertEquals(DataOrigin.LIVE, assertIs<StyleState.Ready>(vm.state.value.style).origin)
+        assertEquals(2, style.requests.size)
     }
 
     @Test

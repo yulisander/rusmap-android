@@ -781,6 +781,20 @@ class ComposeScreensTest {
     }
 
     @Test
+    fun anOldStyleCopySaysSoOnlyWhereItAddsSomething() {
+        // Emulator QA (`qa15h3/evidence/08-qa045-cache-note/5-…`): offline, two banners said «Нет сети»; online the style
+        // banner also claimed «Нет сети» when only the style server had not answered.
+        val cachedStyle = com.alex.rusmap.ui.map.StyleState.Ready("{}", com.alex.rusmap.testing.TEST_STYLE_FACTS, DataOrigin.CACHED)
+        var state by mutableStateOf(MapUiState(online = false, style = cachedStyle))
+        compose.setContent { RusMapTheme(darkTheme = false) { MapBanners(state) {} } }
+        compose.onNodeWithText("Нет сети. Доступны сохранённые места, история и ранее просмотренные районы.").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("стиль", substring = true).fetchSemanticsNodes().size, "offline: one banner")
+        state = MapUiState(online = true, style = cachedStyle)
+        compose.onNodeWithText("Сервер стиля карты не ответил: стиль загружен из кэша.").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Нет сети", substring = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
     fun tabLabelsStayOnOneLineWithALargeSystemFont() {
         // Emulator QA at font scale 1.3: the bottom bar showed «Транспор/т» and «Избранно/е».
         compose.setContent {

@@ -40,7 +40,7 @@
     <string name="map_center_coordinates">Центр: %1$s</string>
     <string name="map_offline_banner">Нет сети. Доступны сохранённые места, история и ранее просмотренные районы.</string>
     <string name="map_fallback_banner">Карта-подложка недоступна. Показана упрощённая офлайн-сетка координат.</string>
-    <string name="map_cached_style_banner">Нет сети: стиль карты загружен из кэша.</string>
+    <string name="map_cached_style_banner">Сервер стиля карты не ответил: стиль загружен из кэша.</string>
     <string name="map_loading">Загрузка карты…</string>
     <string name="map_zoom_in_for_nearby">Приблизьте карту, чтобы искать места поблизости.</string>
     <string name="map_nearby_empty">Поблизости ничего не найдено. Данные OpenStreetMap могут быть неполными.</string>

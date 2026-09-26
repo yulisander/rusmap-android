@@ -201,7 +201,7 @@ fun NavigationLayer(state: NavUiState, units: UnitSystem, vm: NavigationViewMode
 
 /** Status banners over the map: offline, degraded basemap, cached style. */
 @Composable
-private fun MapBanners(state: MapUiState, onRetryStyle: () -> Unit) {
+internal fun MapBanners(state: MapUiState, onRetryStyle: () -> Unit) {
     Column(Modifier.padding(horizontal = 12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
         if (!state.online) InfoBanner(stringResource(R.string.map_offline_banner), icon = Icons.Filled.CloudOff)
         when (val style = state.style) {
@@ -211,7 +211,10 @@ private fun MapBanners(state: MapUiState, onRetryStyle: () -> Unit) {
                 actionLabel = stringResource(R.string.action_retry),
                 onAction = onRetryStyle,
             )
-            is StyleState.Ready -> if (style.origin == DataOrigin.CACHED) InfoBanner(stringResource(R.string.map_cached_style_banner), icon = Icons.Filled.CloudOff)
+            // Offline, the banner above already says so; online, an old copy means that the style server did not answer.
+            is StyleState.Ready -> if (style.origin == DataOrigin.CACHED && state.online) {
+                InfoBanner(stringResource(R.string.map_cached_style_banner), icon = Icons.Filled.CloudOff)
+            }
             is StyleState.Package -> InfoBanner(stringResource(R.string.map_offline_package_banner, style.pkg.name), icon = Icons.Filled.Layers)
             StyleState.Loading -> Unit
         }

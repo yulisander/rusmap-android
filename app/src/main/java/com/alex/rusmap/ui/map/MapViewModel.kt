@@ -159,7 +159,9 @@ class MapViewModel(
             connectivity.collect { online ->
                 val wasOffline = !_state.value.online
                 _state.update { it.copy(online = online) }
-                if (online && wasOffline && _state.value.style is StyleState.Fallback) styleRetry.update { it + 1 }
+                // Back online: a basemap that could not be loaded, or only an old copy of its style, is loaded again.
+                val degraded = _state.value.style.let { it is StyleState.Fallback || (it is StyleState.Ready && it.origin == DataOrigin.CACHED) }
+                if (online && wasOffline && degraded) styleRetry.update { it + 1 }
             }
         }
         viewModelScope.launch {
