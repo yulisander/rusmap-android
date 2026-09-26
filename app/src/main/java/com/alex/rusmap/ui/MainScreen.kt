@@ -196,10 +196,10 @@ class MainViewModels(
 
 @Composable
 fun rememberMainViewModels(): MainViewModels = MainViewModels(
-    map = rusMapViewModel { c ->
+    map = rusMapViewModelWithState { c, savedState ->
         MapViewModel(
             c.settingsRepository, c.favoritesRepository, c.shortcutsRepository, c.providerRegistry,
-            c.styleLoader, c.locationClient, c.connectivity.isOnline, c.offlinePackages, c.elapsedRealtimeClock, c.wallClock,
+            c.styleLoader, c.locationClient, c.connectivity.isOnline, c.offlinePackages, savedState, c.elapsedRealtimeClock, c.wallClock,
         )
     },
     search = rusMapViewModel { c ->

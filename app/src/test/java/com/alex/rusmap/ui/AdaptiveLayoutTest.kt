@@ -113,7 +113,7 @@ class AdaptiveLayoutTest {
     fun `the map pane holds search, categories and the place card`() {
         val vm = MapViewModel(
             FakeSettingsRepository(), FakeFavoritesRepository(), FakeShortcutsRepository(), FakeProviderSource(), FakeStyleSource(),
-            FakeLocationSource(), flowOf(true), FakeOfflineMaps(), elapsedRealtimeClock = { 0L },
+            FakeLocationSource(), flowOf(true), FakeOfflineMaps(), androidx.lifecycle.SavedStateHandle(), elapsedRealtimeClock = { 0L },
         ) { 1_700_000_000_000L }
         val place = testPlace("osm:N1", "서울역", 37.5547, 126.9707).copy(names = PlaceNames(local = "서울역", russian = "Сеульский вокзал"))
         var searchOpened = false

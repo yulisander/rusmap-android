@@ -881,7 +881,7 @@ class ComposeScreensTest {
     private fun showRouteTabWithResults() {
         val mapVm = MapViewModel(
             FakeSettingsRepository(), FakeFavoritesRepository(), FakeShortcutsRepository(), FakeProviderSource(), FakeStyleSource(),
-            FakeLocationSource(), flowOf(true), FakeOfflineMaps(), elapsedRealtimeClock = { 0L },
+            FakeLocationSource(), flowOf(true), FakeOfflineMaps(), androidx.lifecycle.SavedStateHandle(), elapsedRealtimeClock = { 0L },
         ) { 1_700_000_000_000L }
         val routeVm = RouteViewModel(FakeProviderSource(), FakeHistoryRepository(), FakeSettingsRepository(), SavedStateHandle()) { 1_700_000_000_000L }
         val routeState = RouteUiState(

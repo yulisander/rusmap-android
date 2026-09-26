@@ -1,5 +1,6 @@
 package com.alex.rusmap.ui.map
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alex.rusmap.core.data.offline.OfflineStyles
@@ -21,6 +22,7 @@ import com.alex.rusmap.core.domain.model.LocationFix
 import com.alex.rusmap.core.domain.model.MapStyleChoice
 import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.PlaceNames
+import com.alex.rusmap.core.domain.model.PlaceSnapshot
 import com.alex.rusmap.core.domain.model.PoiCategory
 import com.alex.rusmap.core.domain.model.Shortcut
 import com.alex.rusmap.core.domain.model.ShortcutKind
@@ -66,6 +68,9 @@ sealed interface MapEvent {
  * State holder for the map screen: style (with honest offline fallback), camera, location/follow modes,
  * the place card (incl. reverse geocoding of dropped pins), category/search results, favourites markers,
  * the measuring tool and point picking for the route planner.
+ *
+ * The open place card survives process death as a bounded snapshot in [savedState] (id, title, position, address — what
+ * a search history entry keeps); a dropped pin keeps only its point and is looked up again.
  */
 @OptIn(FlowPreview::class)
 class MapViewModel(
@@ -77,6 +82,7 @@ class MapViewModel(
     private val locationSource: LocationSource,
     connectivity: Flow<Boolean>,
     private val offlineMaps: OfflineMapSource,
+    private val savedState: SavedStateHandle,
     /**
      * Must share its time base with [LocationFix.elapsedRealtimeMillis] (Android: `SystemClock.elapsedRealtime`). No default:
      * [MonotonicClock.SYSTEM] stops during deep sleep and would misjudge the age of every fix.
@@ -158,6 +164,10 @@ class MapViewModel(
         }
         viewModelScope.launch {
             cameraToSave.debounce(CAMERA_SAVE_DEBOUNCE_MS).collect { settingsRepository.saveCamera(it) }
+        }
+        restoreCard()
+        viewModelScope.launch {
+            _state.map { it.sheet }.distinctUntilChanged().collect(::saveCard)
         }
     }
 
@@ -424,6 +434,37 @@ class MapViewModel(
         _state.update { it.copy(sheet = null) }
     }
 
+    /** Keeps the open card in the saved state: a bounded snapshot, or only the point of a dropped pin. */
+    private fun saveCard(sheet: PlaceSheet?) {
+        if (sheet == null) {
+            CARD_KEYS.forEach { savedState.remove<Any>(it) }
+            return
+        }
+        val place = sheet.place
+        savedState[KEY_CARD_ID] = place.id.take(MAX_CARD_TEXT)
+        savedState[KEY_CARD_LAT] = place.location.latitude
+        savedState[KEY_CARD_LON] = place.location.longitude
+        savedState[KEY_CARD_TITLE] = place.names.primary?.take(MAX_CARD_TEXT)
+        savedState[KEY_CARD_ADDRESS] = place.address?.shortLine()?.take(MAX_CARD_TEXT)
+        savedState[KEY_CARD_PIN] = sheet.isDroppedPin
+    }
+
+    /** Reopens the card that was open when Android ended the process (nothing if the saved values are unusable). */
+    private fun restoreCard() {
+        val id = savedState.get<String>(KEY_CARD_ID)?.takeIf { it.isNotBlank() } ?: return
+        val lat = savedState.get<Double>(KEY_CARD_LAT) ?: return
+        val lon = savedState.get<Double>(KEY_CARD_LON) ?: return
+        if (!GeoPoint.isValid(lat, lon)) return
+        val point = GeoPoint(lat, lon)
+        if (savedState.get<Boolean>(KEY_CARD_PIN) == true) {
+            dropPin(point) // Its address is looked up again, as when the pin was dropped.
+            return
+        }
+        val title = savedState.get<String>(KEY_CARD_TITLE).orEmpty().take(MAX_CARD_TEXT)
+        val address = savedState.get<String>(KEY_CARD_ADDRESS)?.take(MAX_CARD_TEXT)
+        selectPlace(PlaceSnapshot(id.take(MAX_CARD_TEXT), title, point, address).toPlace(), moveCamera = false)
+    }
+
     private fun refreshFavoriteState(place: Place) {
         viewModelScope.launch {
             val favorite = favoritesRepository.findBySourceId(place.id)
@@ -594,6 +635,15 @@ class MapViewModel(
         const val CAMERA_SAVE_DEBOUNCE_MS = 800L
         const val DEFAULT_MARKER_COLOR = 0xFF00897B
         const val LOCATE_ZOOM = 15.0
+
+        private const val KEY_CARD_ID = "map.card.id"
+        private const val KEY_CARD_LAT = "map.card.lat"
+        private const val KEY_CARD_LON = "map.card.lon"
+        private const val KEY_CARD_TITLE = "map.card.title"
+        private const val KEY_CARD_ADDRESS = "map.card.address"
+        private const val KEY_CARD_PIN = "map.card.pin"
+        private val CARD_KEYS = listOf(KEY_CARD_ID, KEY_CARD_LAT, KEY_CARD_LON, KEY_CARD_TITLE, KEY_CARD_ADDRESS, KEY_CARD_PIN)
+        private const val MAX_CARD_TEXT = 300
 
         /**
          * A fix older than this does not stand for where the user is now (like the platform's «current location», which

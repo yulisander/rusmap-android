@@ -1,11 +1,13 @@
 package com.alex.rusmap.ui
 
+import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.model.Address
 import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.CameraPosition
+import com.alex.rusmap.core.domain.model.FavoritePlace
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.LocationFix
 import com.alex.rusmap.core.domain.model.MapStyleChoice
@@ -66,15 +68,15 @@ class MapViewModelTest {
 
     private fun offlinePackage(format: TileFormat) = OfflinePackage("p1", "Сеул офлайн", null, "© Тестовые данные", format, 5, 14, null, 1_000, 0)
 
-    private fun TestScope.createVm(clocksFollowTestTime: Boolean = false): MapViewModel {
+    private fun TestScope.createVm(clocksFollowTestTime: Boolean = false, savedState: SavedStateHandle = SavedStateHandle()): MapViewModel {
         val vm = if (clocksFollowTestTime) {
             MapViewModel(
-                settings, favorites, shortcuts, providers, style, location, online, offlineMaps,
+                settings, favorites, shortcuts, providers, style, location, online, offlineMaps, savedState,
                 elapsedRealtimeClock = { testScheduler.currentTime },
             ) { 1_700_000_000_000L + testScheduler.currentTime }
         } else {
             MapViewModel(
-                settings, favorites, shortcuts, providers, style, location, online, offlineMaps, elapsedRealtimeClock = { 0L },
+                settings, favorites, shortcuts, providers, style, location, online, offlineMaps, savedState, elapsedRealtimeClock = { 0L },
             ) { 1_700_000_000_000L }
         }
         vm.setDarkTheme(false)
@@ -478,4 +480,76 @@ class MapViewModelTest {
         assertEquals("rusmap-offline", minimal.facts?.openMapTilesSourceId)
         assertTrue(minimal.json.contains("\"source-layer\":\"transportation\""))
     }
+
+    private fun SavedStateHandle.afterProcessDeath() = SavedStateHandle(keys().associateWith { get<Any>(it) })
+
+    @Test
+    fun `the open place card comes back after process death as a snapshot`() = runTest(main.dispatcher) {
+        // Emulator QA (qa5h2, evidence 08): a card open when Android ended RusMap in the background was gone on return,
+        // while the camera came back. It returns with what a search history entry keeps — nothing is made up.
+        val handle = SavedStateHandle()
+        val first = createVm(savedState = handle)
+        val place = testPlace("osm:N42", "서울역", 37.5547, 126.9707, typeLabel = "Вокзал").copy(
+            names = PlaceNames(local = "서울역", russian = "Сеульский вокзал"),
+            address = Address(road = "Хангандэро", houseNumber = "405", city = "Сеул"),
+            openingHours = "24/7",
+        )
+        favorites.saveFavorite(FavoritePlace(0, null, "Вокзал", "", place.location, null, null, "osm:N42", 0, 0))
+        first.selectPlace(place)
+        advanceUntilIdle()
+
+        val restoredHandle = handle.afterProcessDeath()
+        val restored = createVm(savedState = restoredHandle)
+        val sheet = assertNotNull(restored.state.value.sheet)
+        assertEquals("osm:N42", sheet.place.id)
+        assertEquals("Сеульский вокзал", sheet.place.names.primary)
+        assertEquals(place.location, sheet.place.location)
+        assertEquals("Хангандэро, 405, Сеул", sheet.place.address?.shortLine())
+        assertFalse(sheet.isDroppedPin)
+        assertNull(sheet.place.openingHours)
+        assertNotNull(sheet.favorite, "still recognised as a favourite")
+
+        restored.closeSheet()
+        advanceUntilIdle()
+        assertNull(createVm(savedState = restoredHandle.afterProcessDeath()).state.value.sheet, "a closed card stays closed")
+    }
+
+    @Test
+    fun `a dropped pin comes back and its address is looked up again`() = runTest(main.dispatcher) {
+        geocoder.reverseResult = Outcome.Success(testPlace("osm:W7", "Намдэмун", 37.5597, 126.9752))
+        val handle = SavedStateHandle()
+        val first = createVm(savedState = handle)
+        first.onMapLongPress(GeoPoint(37.5597, 126.9752))
+        advanceUntilIdle()
+        assertEquals(1, geocoder.reverseCalls.size)
+
+        geocoder.reverseResult = Outcome.Failure(AppError.Network)
+        val restored = createVm(savedState = handle.afterProcessDeath())
+        val sheet = assertNotNull(restored.state.value.sheet)
+        assertTrue(sheet.isDroppedPin)
+        assertEquals(GeoPoint(37.5597, 126.9752), sheet.place.location)
+        assertEquals(2, geocoder.reverseCalls.size)
+        assertIs<ReverseState.Failed>(sheet.reverse, "offline now: said so, with «Повторить», not an old address as if current")
+    }
+
+    @Test
+    fun `unusable saved card values are ignored and long ones bounded`() = runTest(main.dispatcher) {
+        val broken = SavedStateHandle(mapOf("map.card.id" to "osm:N1", "map.card.lat" to 123.0, "map.card.lon" to 126.9))
+        assertNull(createVm(savedState = broken).state.value.sheet)
+        assertTrue(broken.keys().isEmpty(), "forgotten")
+
+        val long = SavedStateHandle(
+            mapOf(
+                "map.card.id" to "osm:N1",
+                "map.card.lat" to 37.5,
+                "map.card.lon" to 126.9,
+                "map.card.title" to "Я".repeat(5_000),
+                "map.card.address" to "А".repeat(5_000),
+            ),
+        )
+        val sheet = assertNotNull(createVm(savedState = long).state.value.sheet)
+        assertEquals(300, sheet.place.names.primary?.length)
+        assertEquals(300, sheet.place.address?.shortLine()?.length)
+    }
 }
+
