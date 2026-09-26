@@ -41,7 +41,9 @@ object DeepLinkParser {
     }
 
     private fun parseRusMap(uri: String): DeepLink {
-        val parsed = runCatching { URI(uri) }.getOrNull() ?: return DeepLink.Invalid("неверный формат ссылки")
+        // Hand-written and third-party links separate stops with a raw «|», which java.net.URI rejects (RusMap's own
+        // links encode it as %7C): the whole link was refused as «неверный формат ссылки».
+        val parsed = runCatching { URI(uri.replace("|", "%7C")) }.getOrNull() ?: return DeepLink.Invalid("неверный формат ссылки")
         val params = queryParams(parsed.rawQuery)
         return when (parsed.host?.lowercase(Locale.ROOT)) {
             "place" -> {

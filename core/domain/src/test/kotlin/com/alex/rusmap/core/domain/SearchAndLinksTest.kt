@@ -111,6 +111,18 @@ class SearchAndLinksTest {
     }
 
     @Test
+    fun `route stops may be separated by a raw bar`() {
+        // Emulator QA: `via=37.556,126.972|37.557,126.973|…` in a hand-written link gave «Ссылка не распознана: неверный
+        // формат ссылки» — only RusMap's own links (with %7C) worked.
+        val link = assertIs<DeepLink.Route>(
+            DeepLinkParser.parse("rusmap://route?to=37.5599,126.9753&via=37.556,126.972|37.557,126.973|37.558,126.974&mode=walk"),
+        )
+        assertEquals(listOf(GeoPoint(37.556, 126.972), GeoPoint(37.557, 126.973), GeoPoint(37.558, 126.974)), link.via.map { it.point })
+        assertEquals(TravelMode.WALK, link.mode)
+        assertIs<DeepLink.Invalid>(DeepLinkParser.parse("rusmap://route?to=1,2&via=1,1|2,2|3,3|4,4"), "still at most three stops")
+    }
+
+    @Test
     fun `invalid links are rejected`() {
         listOf(
             "rusmap://place?lat=100&lon=0",
