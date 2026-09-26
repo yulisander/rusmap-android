@@ -1,9 +1,11 @@
 package com.alex.rusmap.core.data
 
+import com.alex.rusmap.core.data.http.HttpGateway
 import com.alex.rusmap.core.data.osrm.OsrmParser
 import com.alex.rusmap.core.data.osrm.OsrmRouteProvider
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.ManeuverType
 import com.alex.rusmap.core.domain.model.Route
@@ -12,7 +14,9 @@ import com.alex.rusmap.core.domain.model.TravelMode
 import com.alex.rusmap.core.domain.model.Waypoint
 import com.alex.rusmap.core.domain.util.RateLimiter
 import kotlinx.coroutines.test.runTest
+import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
+import okhttp3.mockwebserver.SocketPolicy
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
@@ -104,4 +108,30 @@ class OsrmTest {
         assertIs<AppError.ProviderRequired>((p.route(RouteRequest(from, to, mode = TravelMode.TRANSIT)) as Outcome.Failure).error)
         assertEquals(0, server.requestCount)
     }
+
+    @Test
+    fun `remembered routes say they are cached while offline, each route too, and stale copies are not remembered`() = runTest {
+        var online = true
+        val cacheDir = kotlin.io.path.createTempDirectory("osrm-cache").toFile()
+        val gateway = HttpGateway(testClient(cacheDir, mapOf(server.url("/").host to 0L)), isOnline = { online })
+        fun osrm() = OsrmRouteProvider(mapOf(TravelMode.CAR to server.url("/routed-car/")), gateway, RateLimiter(minIntervalMillis = 0))
+        val request = RouteRequest(from, to, mode = TravelMode.CAR)
+        val first = osrm()
+        server.enqueue(jsonResponse(Fixtures.read("osrm_car_route.json")))
+        assertEquals(DataOrigin.LIVE, assertIs<Outcome.Success<List<Route>>>(first.route(request)).origin)
+        online = false
+        val remembered = assertIs<Outcome.Success<List<Route>>>(first.route(request))
+        assertEquals(DataOrigin.CACHED, remembered.origin, "from memory, offline")
+        assertTrue(remembered.value.all { it.origin == DataOrigin.CACHED }, "the routes themselves, too")
+        assertEquals(1, server.requestCount)
+
+        // A stale copy after a failed request is not remembered as fresh (the server drops every request).
+        online = true
+        val stale = osrm()
+        repeat(6) { server.enqueue(MockResponse().setSocketPolicy(SocketPolicy.DISCONNECT_AFTER_REQUEST)) }
+        assertEquals(DataOrigin.CACHED, assertIs<Outcome.Success<List<Route>>>(stale.route(request)).origin, "stale disk copy")
+        assertEquals(DataOrigin.CACHED, assertIs<Outcome.Success<List<Route>>>(stale.route(request)).origin, "not from memory as live")
+        cacheDir.deleteRecursively()
+    }
 }
+
