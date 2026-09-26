@@ -124,8 +124,11 @@ class NavigationViewModel(
     private val settingsRepository: SettingsRepository,
     private val locationSource: LocationSource,
     private val savedState: SavedStateHandle,
-    /** Must share its time base with [LocationFix.elapsedRealtimeMillis] (Android: `SystemClock.elapsedRealtime`). */
-    private val clock: MonotonicClock = MonotonicClock.SYSTEM,
+    /**
+     * Must share its time base with [LocationFix.elapsedRealtimeMillis] (Android: `SystemClock.elapsedRealtime`). No default:
+     * [MonotonicClock.SYSTEM] stops during deep sleep and would misjudge the age of every fix.
+     */
+    private val clock: MonotonicClock,
     private val wallClock: WallClock = WallClock.SYSTEM,
 ) : ViewModel() {
 

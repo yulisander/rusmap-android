@@ -46,7 +46,7 @@ class RouteViewModelTest {
     private val b = Waypoint(GeoPoint(37.57, 126.99), "Мэрия")
 
     private fun TestScope.createVm(demo: Boolean = false, providers: FakeProviderSource = FakeProviderSource(testProviders(routes = routes, demo = demo))) =
-        RouteViewModel(providers, history, settings) { 1_758_790_800_000L }.also { advanceUntilIdle() }
+        RouteViewModel(providers, history, settings, SavedStateHandle()) { 1_758_790_800_000L }.also { advanceUntilIdle() }
 
     @Test
     fun `the route plan survives process death and is computed again without a second history entry`() = runTest(main.dispatcher) {

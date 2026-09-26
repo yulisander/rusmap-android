@@ -430,6 +430,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             is MapMessage.ShortcutSaved -> snackbar.showSnackbar(
                 resources.getString(R.string.shortcut_saved, resources.getString(shortcutLabelRes(message.kind))),
             )
+            MapMessage.LocationNotCurrent -> snackbar.showSnackbar(resources.getString(R.string.location_not_current))
             MapMessage.LocationDisabled -> {
                 val result = snackbar.showSnackbar(
                     resources.getString(R.string.location_disabled),

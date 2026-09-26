@@ -248,6 +248,7 @@ class UseCaseTest {
             val visible = BoundingBox(latitude - halfLat, longitude - halfLon, latitude + halfLat, longitude + halfLon)
             val area = PlaceSearchUseCase.nearbyArea(visible)
             assertTrue(margin(area, visible.center) >= 7.0 / 16 - 1e-6, "$visible → $area")
+            assertEquals(area, PlaceSearchUseCase.nearbyArea(area), "snapping twice changes nothing: $visible")
             val (height, width) = sides(area)
             assertTrue(height in 2_990.0..50_010.0 && width in 2_990.0..50_010.0, "$visible → $area")
         }

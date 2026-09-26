@@ -74,6 +74,7 @@
     <string name="location_denied">Доступ к геолокации не предоставлен. Карта работает и без него.</string>
     <string name="location_denied_permanently">Геолокация запрещена в настройках. Её можно включить в параметрах приложения.</string>
     <string name="location_disabled">Геолокация на устройстве выключена.</string>
+    <string name="location_not_current">Текущее местоположение ещё не определено — показано последнее известное.</string>
     <string name="location_enable">Включить</string>
 
     <!-- Search -->

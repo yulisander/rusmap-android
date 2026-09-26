@@ -80,6 +80,9 @@ sealed interface MapMessage {
     data object ZoomInForNearby : MapMessage
     data object NearbyEmpty : MapMessage
     data object LocationDisabled : MapMessage
+
+    /** «Моё местоположение» shows the last known fix, which is too old to stand for where the user is now. */
+    data object LocationNotCurrent : MapMessage
     data class LocationDenied(val permanently: Boolean) : MapMessage
     data object FavoriteSaved : MapMessage
     data class FavoriteRemoved(val favorite: FavoritePlace) : MapMessage

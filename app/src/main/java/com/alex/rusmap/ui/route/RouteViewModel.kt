@@ -82,7 +82,7 @@ class RouteViewModel(
     private val providerSource: ProviderSource,
     private val historyRepository: HistoryRepository,
     private val settingsRepository: SettingsRepository,
-    private val savedState: SavedStateHandle = SavedStateHandle(),
+    private val savedState: SavedStateHandle,
     private val wallClock: WallClock,
 ) : ViewModel() {
 

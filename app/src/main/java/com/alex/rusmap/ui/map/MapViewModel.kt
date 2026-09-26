@@ -77,8 +77,11 @@ class MapViewModel(
     private val locationSource: LocationSource,
     connectivity: Flow<Boolean>,
     private val offlineMaps: OfflineMapSource,
-    /** Must share its time base with [LocationFix.elapsedRealtimeMillis] (Android: `SystemClock.elapsedRealtime`). */
-    private val elapsedRealtimeClock: MonotonicClock = MonotonicClock.SYSTEM,
+    /**
+     * Must share its time base with [LocationFix.elapsedRealtimeMillis] (Android: `SystemClock.elapsedRealtime`). No default:
+     * [MonotonicClock.SYSTEM] stops during deep sleep and would misjudge the age of every fix.
+     */
+    private val elapsedRealtimeClock: MonotonicClock,
     private val wallClock: WallClock,
 ) : ViewModel() {
 
@@ -270,7 +273,12 @@ class MapViewModel(
         }
         _state.update { it.copy(followMode = next, hasLocationPermission = true) }
         if (next == FollowMode.FOLLOW) {
-            _state.value.myLocation?.let { moveCamera(CameraAction.MoveTo(it.point, locateZoom(_state.value.camera.zoom, it))) }
+            // The map follows the puck, which may show an old last-known fix: then it says so instead of passing it off
+            // as the current position.
+            _state.value.myLocation?.let { fix ->
+                moveCamera(CameraAction.MoveTo(fix.point, locateZoom(_state.value.camera.zoom, fix)))
+                if (_state.value.currentLocation == null) showMessage(MapMessage.LocationNotCurrent)
+            }
         }
         if (next == FollowMode.NONE) moveCamera(CameraAction.ResetNorth)
     }
@@ -303,6 +311,7 @@ class MapViewModel(
                 onLocationFix(fix)
                 if (first && _state.value.followMode == FollowMode.FOLLOW) {
                     moveCamera(CameraAction.MoveTo(fix.point, locateZoom(_state.value.camera.zoom, fix)))
+                    if (_state.value.currentLocation == null) showMessage(MapMessage.LocationNotCurrent)
                 }
                 first = false
             }

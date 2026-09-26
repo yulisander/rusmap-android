@@ -30,6 +30,7 @@ import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.model.AppSettings
@@ -649,9 +650,9 @@ class ComposeScreensTest {
     private fun showRouteTabWithResults() {
         val mapVm = MapViewModel(
             FakeSettingsRepository(), FakeFavoritesRepository(), FakeShortcutsRepository(), FakeProviderSource(), FakeStyleSource(),
-            FakeLocationSource(), flowOf(true), FakeOfflineMaps(),
+            FakeLocationSource(), flowOf(true), FakeOfflineMaps(), elapsedRealtimeClock = { 0L },
         ) { 1_700_000_000_000L }
-        val routeVm = RouteViewModel(FakeProviderSource(), FakeHistoryRepository(), FakeSettingsRepository()) { 1_700_000_000_000L }
+        val routeVm = RouteViewModel(FakeProviderSource(), FakeHistoryRepository(), FakeSettingsRepository(), SavedStateHandle()) { 1_700_000_000_000L }
         val routeState = RouteUiState(
             origin = Waypoint(GeoPoint(37.5547, 126.9707), "Моё местоположение"),
             destination = Waypoint(GeoPoint(37.5600, 126.9754), "Namdaemun"),

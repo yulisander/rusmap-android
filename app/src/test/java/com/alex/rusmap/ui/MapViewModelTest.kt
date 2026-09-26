@@ -73,7 +73,9 @@ class MapViewModelTest {
                 elapsedRealtimeClock = { testScheduler.currentTime },
             ) { 1_700_000_000_000L + testScheduler.currentTime }
         } else {
-            MapViewModel(settings, favorites, shortcuts, providers, style, location, online, offlineMaps) { 1_700_000_000_000L }
+            MapViewModel(
+                settings, favorites, shortcuts, providers, style, location, online, offlineMaps, elapsedRealtimeClock = { 0L },
+            ) { 1_700_000_000_000L }
         }
         vm.setDarkTheme(false)
         advanceUntilIdle()
@@ -295,6 +297,33 @@ class MapViewModelTest {
         advanceTimeBy(2_000)
         assertNull(vm.state.value.currentLocation)
         assertEquals(here, vm.state.value.myLocation?.point)
+        vm.onBackground()
+    }
+
+    @Test
+    fun `my location with only an old fix says that it is not the current position`() = runTest(main.dispatcher) {
+        // Review of QA-035: «Моё местоположение» still centred the map at street level on a 26-minute-old last-known
+        // fix without a word. The puck (and the map following it) keep showing that fix, so the user is told.
+        location.permission = true
+        val vm = createVm(clocksFollowTestTime = true)
+        vm.onForeground()
+        runCurrent()
+        val now = testScheduler.currentTime
+        val old = GeoPoint(37.5610, 126.9750)
+        location.fixes.emit(LocationFix(old, 5f, null, null, timeMillis = 1_700_000_000_000L + now - 26 * 60_000L, elapsedRealtimeMillis = now - 26 * 60_000L))
+        runCurrent()
+        vm.onMyLocationPressed()
+        assertEquals(old, assertIs<CameraAction.MoveTo>(vm.state.value.cameraCommand?.action).target, "the last known position is shown")
+        assertEquals(MapMessage.LocationNotCurrent, vm.state.value.message)
+
+        vm.onMessageShown()
+        vm.onMyLocationPressed() // follow with compass
+        vm.onMyLocationPressed() // stop following
+        location.fixes.emit(LocationFix(GeoPoint(37.5547, 126.9707), 5f, null, null, timeMillis = 1_700_000_000_000L + now, elapsedRealtimeMillis = now))
+        runCurrent()
+        vm.onMyLocationPressed()
+        assertEquals(GeoPoint(37.5547, 126.9707), assertIs<CameraAction.MoveTo>(vm.state.value.cameraCommand?.action).target)
+        assertNull(vm.state.value.message, "a current fix needs no remark")
         vm.onBackground()
     }
 
