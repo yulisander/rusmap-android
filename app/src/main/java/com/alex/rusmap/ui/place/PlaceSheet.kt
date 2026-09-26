@@ -110,6 +110,8 @@ fun PlaceCard(
     modifier: Modifier = Modifier,
     /** In a tablet side pane the card may use the full pane height instead of a compact floating height. */
     tall: Boolean = false,
+    /** How far off the user's position may be (see [com.alex.rusmap.ui.map.MapUiState.distanceUncertaintyMeters]). */
+    distanceUncertaintyMeters: Double? = null,
 ) {
     val place = sheet.place
     var expanded by rememberSaveable(place.id) { mutableStateOf(false) }
@@ -146,8 +148,14 @@ fun PlaceCard(
             }
             if (distanceMeters != null) {
                 val from = stringResource(if (distanceFromMe) R.string.place_distance_from_me else R.string.place_distance_from_center)
+                val distance = formatDistance(distanceMeters, settings.unitSystem)
+                val uncertainty = distanceUncertaintyMeters?.takeIf { distanceFromMe }
                 Text(
-                    stringResource(R.string.place_distance, formatDistance(distanceMeters, settings.unitSystem)) + " " + from,
+                    if (uncertainty != null) {
+                        stringResource(R.string.place_distance_rough, distance, formatDistance(uncertainty, settings.unitSystem))
+                    } else {
+                        stringResource(R.string.place_distance, distance) + " " + from
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

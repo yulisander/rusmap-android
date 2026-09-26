@@ -100,6 +100,7 @@
     <string name="search_suggestion_shortcut">Ярлык</string>
     <string name="search_remove_history_item">Удалить из истории</string>
     <string name="search_from_cache">Результаты из кэша (нет сети)</string>
+    <string name="results_rough_location">Геолокация приблизительная (±%1$s): расстояния и порядок примерные.</string>
     <string name="search_pick_title_origin">Откуда</string>
     <string name="search_pick_title_destination">Куда</string>
     <string name="search_pick_title_via">Промежуточная точка</string>
@@ -115,6 +116,8 @@
     <string name="place_address_failed">Не удалось получить адрес</string>
     <string name="place_coordinates">Координаты</string>
     <string name="place_distance">Расстояние: %1$s</string>
+    <string name="place_distance_rough">Расстояние: ≈%1$s от вас (±%2$s)</string>
+    <string name="distance_approximate">≈%1$s</string>
     <string name="place_distance_from_center">от центра карты</string>
     <string name="place_distance_from_me">от вас</string>
     <string name="place_address">Адрес</string>

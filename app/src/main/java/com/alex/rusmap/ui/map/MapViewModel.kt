@@ -670,6 +670,9 @@ class MapViewModel(
         /** Approximate location: Android's 10-minute minimum interval for such apps plus a margin. */
         const val APPROXIMATE_LOCATION_MAX_AGE_MS = 12 * 60_000L
 
+        /** From this accuracy on, distances from the user are only approximate (cell towers, approximate location ±2 km). */
+        const val ROUGH_LOCATION_ACCURACY_METERS = 250.0
+
         /** Width (dp) the accuracy circle of a rough fix may take on screen: fits a phone next to the map controls. */
         private const val ACCURACY_CIRCLE_DP = 280.0
         private const val EARTH_CIRCUMFERENCE_M = 40_075_016.686

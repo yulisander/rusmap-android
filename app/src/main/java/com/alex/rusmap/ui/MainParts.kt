@@ -329,6 +329,7 @@ private fun MapPanels(state: MapUiState, vm: MapViewModel, placeActions: PlaceAc
             actions = placeActions,
             modifier = modifier,
             tall = inPane,
+            distanceUncertaintyMeters = state.distanceUncertaintyMeters,
         )
         results != null -> ResultsPanel(
             results = results,
@@ -339,6 +340,7 @@ private fun MapPanels(state: MapUiState, vm: MapViewModel, placeActions: PlaceAc
             onClose = vm::clearResults,
             modifier = modifier,
             listMaxHeight = if (inPane) PANE_LIST_MAX_HEIGHT else 260.dp,
+            referenceUncertaintyMeters = state.distanceUncertaintyMeters,
         )
         inPane -> Text(
             stringResource(R.string.pane_map_hint),

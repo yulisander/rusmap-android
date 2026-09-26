@@ -77,6 +77,7 @@ import com.alex.rusmap.ui.common.SectionHeader
 import com.alex.rusmap.ui.common.errorMessage
 import com.alex.rusmap.ui.common.icon
 import com.alex.rusmap.ui.map.ResultRow
+import com.alex.rusmap.ui.map.RoughLocationNote
 
 /** Why the search screen is open: exploring the map, or choosing a route point. */
 sealed interface SearchPurpose {
@@ -133,8 +134,11 @@ fun SearchOverlay(
     onDeleteHistory: (Long) -> Unit,
     onClearHistory: () -> Unit,
     actions: SearchActions,
+    /** How far off [reference] may be when it is a rough position of the user (distances and order are approximate). */
+    referenceUncertaintyMeters: Double? = null,
 ) {
     BackHandler(onBack = actions::close)
+    val rough = referenceUncertaintyMeters != null
     val focusRequester = remember { FocusRequester() }
     // A fixed key: rotating a phone moves the search between the full screen and the side pane (another position).
     var confirmClear by rememberSaveable(key = "search.confirmClear") { mutableStateOf(false) }
@@ -208,7 +212,7 @@ fun SearchOverlay(
                             is RemoteSuggestions.Loaded -> if (remote.places.isNotEmpty()) {
                                 item { SectionHeader(stringResource(R.string.search_remote_header, remote.provider.displayName)) }
                                 itemsIndexed(remote.places, key = { index, place -> "remote-$index-${place.id}" }) { _, place ->
-                                    ResultRow(place, GeoMath.distanceMeters(reference, place.location), units, unnamed) {
+                                    ResultRow(place, GeoMath.distanceMeters(reference, place.location), units, unnamed, approximate = rough) {
                                         actions.placeChosen(place)
                                     }
                                     HorizontalDivider()
@@ -288,9 +292,12 @@ fun SearchOverlay(
                             if (results.origin == DataOrigin.CACHED) {
                                 Text(stringResource(R.string.search_from_cache), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
                             }
+                            RoughLocationNote(referenceUncertaintyMeters, units)
                         }
                         items(results.places, key = { it.id }) { place ->
-                            ResultRow(place, GeoMath.distanceMeters(reference, place.location), units, unnamed) { actions.placeChosen(place) }
+                            ResultRow(place, GeoMath.distanceMeters(reference, place.location), units, unnamed, approximate = rough) {
+                                actions.placeChosen(place)
+                            }
                             HorizontalDivider()
                         }
                         item {

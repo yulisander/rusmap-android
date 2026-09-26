@@ -35,6 +35,7 @@ import com.alex.rusmap.ui.map.CameraAction
 import com.alex.rusmap.ui.map.FollowMode
 import com.alex.rusmap.ui.map.MapEvent
 import com.alex.rusmap.ui.map.MapMessage
+import com.alex.rusmap.ui.map.MapUiState
 import com.alex.rusmap.ui.map.MapViewModel
 import com.alex.rusmap.ui.map.ReverseState
 import com.alex.rusmap.ui.map.StyleState
@@ -572,6 +573,18 @@ class MapViewModelTest {
         val fallback = async { silent.searchArea() }
         advanceTimeBy(MapViewModel.SEARCH_AREA_WAIT_MS + 1)
         assertEquals(PlaceSearchUseCase.nearbyArea(GeoPoint(37.5547, 126.9707)), fallback.await())
+    }
+
+    @Test
+    fun `only a rough position of the user makes distances approximate`() {
+        fun state(accuracy: Float?) = MapUiState(
+            currentLocation = LocationFix(GeoPoint(37.5547, 126.9707), accuracy, null, null, 0L),
+        )
+        assertEquals(2_000.0, state(2_000f).distanceUncertaintyMeters, "approximate location")
+        assertEquals(300.0, state(300f).distanceUncertaintyMeters, "cell towers")
+        assertNull(state(12f).distanceUncertaintyMeters, "GPS")
+        assertNull(state(null).distanceUncertaintyMeters, "unknown accuracy")
+        assertNull(MapUiState().distanceUncertaintyMeters, "distances from the map centre")
     }
 }
 

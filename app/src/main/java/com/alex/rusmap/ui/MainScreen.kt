@@ -694,6 +694,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                     purpose = purpose,
                     state = searchState,
                     reference = mapState.distanceReference,
+                    referenceUncertaintyMeters = mapState.distanceUncertaintyMeters,
                     units = settings.unitSystem,
                     onQueryChange = vms.search::onQueryChange,
                     onDeleteHistory = vms.search::deleteHistoryEntry,

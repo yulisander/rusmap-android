@@ -120,4 +120,11 @@ data class MapUiState(
     /** Reference point for "distance to place": my current location if known, otherwise the map centre. */
     val distanceReference: GeoPoint get() = currentLocation?.point ?: camera.target
     val distanceFromMe: Boolean get() = currentLocation != null
+
+    /**
+     * How far off [distanceReference] may be when it is a rough position of the user (approximate location is ±2 km), so
+     * that distances and the nearest-first order say they are approximate; null for a good fix or the map centre.
+     */
+    val distanceUncertaintyMeters: Double?
+        get() = currentLocation?.accuracyMeters?.toDouble()?.takeIf { it >= MapViewModel.ROUGH_LOCATION_ACCURACY_METERS }
 }

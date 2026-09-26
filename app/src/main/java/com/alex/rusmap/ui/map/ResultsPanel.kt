@@ -54,6 +54,8 @@ fun ResultsPanel(
     onClose: () -> Unit,
     modifier: Modifier = Modifier,
     listMaxHeight: Dp = 260.dp,
+    /** How far off [reference] may be when it is a rough position of the user (distances and order are approximate). */
+    referenceUncertaintyMeters: Double? = null,
 ) {
     val unnamed = stringResource(R.string.place_unnamed)
     Surface(shape = MaterialTheme.shapes.extraLarge, shadowElevation = 8.dp, modifier = modifier.fillMaxWidth()) {
@@ -79,9 +81,11 @@ fun ResultsPanel(
                     if (results.origin == DataOrigin.CACHED) {
                         Text(stringResource(R.string.search_from_cache), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
                     }
+                    RoughLocationNote(referenceUncertaintyMeters, units)
                     LazyColumn(Modifier.heightIn(max = listMaxHeight)) {
                         itemsIndexed(results.places, key = { index, place -> "$index-${place.id}" }) { _, place ->
-                            ResultRow(place, GeoMath.distanceMeters(reference, place.location), units, unnamed) { onSelect(place) }
+                            val distance = GeoMath.distanceMeters(reference, place.location)
+                            ResultRow(place, distance, units, unnamed, approximate = referenceUncertaintyMeters != null) { onSelect(place) }
                             HorizontalDivider()
                         }
                     }
@@ -97,8 +101,26 @@ fun ResultsPanel(
     }
 }
 
+/** One line saying that distances and the nearest-first order come from a rough position of the user. */
 @Composable
-fun ResultRow(place: Place, distanceMeters: Double?, units: UnitSystem, unnamed: String, onClick: () -> Unit) {
+fun RoughLocationNote(uncertaintyMeters: Double?, units: UnitSystem) {
+    if (uncertaintyMeters == null) return
+    Text(
+        stringResource(R.string.results_rough_location, formatDistance(uncertaintyMeters, units)),
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 16.dp),
+    )
+}
+
+@Composable
+fun ResultRow(
+    place: Place,
+    distanceMeters: Double?,
+    units: UnitSystem,
+    unnamed: String,
+    approximate: Boolean = false,
+    onClick: () -> Unit,
+) {
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -118,7 +140,8 @@ fun ResultRow(place: Place, distanceMeters: Double?, units: UnitSystem, unnamed:
         }
         if (distanceMeters != null) {
             Spacer(Modifier.width(8.dp))
-            Text(formatDistance(distanceMeters, units), style = MaterialTheme.typography.labelMedium)
+            val distance = formatDistance(distanceMeters, units)
+            Text(if (approximate) stringResource(R.string.distance_approximate, distance) else distance, style = MaterialTheme.typography.labelMedium)
         }
     }
 }

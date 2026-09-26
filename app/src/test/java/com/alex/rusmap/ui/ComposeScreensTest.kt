@@ -714,6 +714,72 @@ class ComposeScreensTest {
         )
     }
 
+    private val noPlaceActions = object : PlaceActions {
+        override fun close() = Unit
+        override fun routeTo(place: com.alex.rusmap.core.domain.model.Place) = Unit
+        override fun routeFrom(place: com.alex.rusmap.core.domain.model.Place) = Unit
+        override fun save() = Unit
+        override fun removeFavorite() = Unit
+        override fun share(place: com.alex.rusmap.core.domain.model.Place) = Unit
+        override fun copyCoordinates(text: String) = Unit
+        override fun openWeb(url: String) = Unit
+        override fun dial(phone: String) = Unit
+        override fun email(address: String) = Unit
+        override fun setShortcut(kind: com.alex.rusmap.core.domain.model.ShortcutKind) = Unit
+        override fun retryReverse() = Unit
+        override fun openPanorama(place: com.alex.rusmap.core.domain.model.Place) = Unit
+    }
+
+    @Test
+    fun distancesFromARoughPositionSayTheyAreApproximate() {
+        // Emulator QA (qa5h2): with approximate location only, a place at the device's position was «Расстояние: 1,5 км
+        // от вас» — the position is ±2 km off, and nothing said so; nearby lists were ordered from it as well.
+        val station = testPlace("osm:N1", "서울역", 37.5547, 126.9707)
+        val pharmacy = testPlace("osm:N2", "소아제일약국", 37.5560, 126.9720)
+        var uncertainty by mutableStateOf<Double?>(2_000.0)
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                androidx.compose.foundation.layout.Column {
+                    PlaceCard(
+                        PlaceSheet(station, isDroppedPin = false), AppSettings(), 1_500.0, true, noPlaceActions,
+                        distanceUncertaintyMeters = uncertainty,
+                    )
+                    com.alex.rusmap.ui.map.ResultsPanel(
+                        com.alex.rusmap.ui.map.ResultsState(com.alex.rusmap.ui.map.ResultsKind.SEARCH, "аптека", null, places = listOf(pharmacy)),
+                        GeoPoint(37.5547, 126.9707), UnitSystem.METRIC, {}, {}, {},
+                        referenceUncertaintyMeters = uncertainty,
+                    )
+                }
+            }
+        }
+        compose.onNodeWithText("Расстояние: ≈1,5 км от вас (±2 км)").assertIsDisplayed()
+        compose.onNodeWithText("Геолокация приблизительная (±2 км): расстояния и порядок примерные.").assertIsDisplayed()
+        compose.onNodeWithText("≈180 м").assertIsDisplayed()
+
+        uncertainty = null // A good fix: plain distances, no note.
+        compose.onNodeWithText("Расстояние: 1,5 км от вас").assertIsDisplayed()
+        compose.onNodeWithText("180 м").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Геолокация приблизительная", substring = true).fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun nearbySearchResultsFromARoughPositionSaySo() {
+        val pharmacy = testPlace("osm:N2", "소아제일약국", 37.5560, 126.9720)
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                SearchOverlay(
+                    SearchPurpose.Explore,
+                    SearchUiState(query = "аптека", results = SearchResults.Success("аптека", listOf(pharmacy), DataOrigin.LIVE, SearchScope.NEARBY)),
+                    GeoPoint(37.5547, 126.9707), UnitSystem.METRIC, {}, {}, {}, RecordingSearchActions(),
+                    referenceUncertaintyMeters = 2_000.0,
+                )
+            }
+        }
+        compose.onNodeWithText("Места рядом с видимой частью карты").assertIsDisplayed()
+        compose.onNodeWithText("Геолокация приблизительная (±2 км): расстояния и порядок примерные.").assertIsDisplayed()
+        compose.onNodeWithText("≈180 м").assertIsDisplayed()
+    }
+
     @Test
     fun tabLabelsStayOnOneLineWithALargeSystemFont() {
         // Emulator QA at font scale 1.3: the bottom bar showed «Транспор/т» and «Избранно/е».
