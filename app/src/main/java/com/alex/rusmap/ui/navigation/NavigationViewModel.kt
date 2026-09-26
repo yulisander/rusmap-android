@@ -95,6 +95,11 @@ data class NavUiState(
     val voiceAvailability: VoiceAvailability = VoiceAvailability.NOT_INITIALIZED,
     /** The position is off the route (with hysteresis). */
     val deviating: Boolean = false,
+    /**
+     * Live only: the route could not start where the user is (the router's nearest road is this far, metres): shown
+     * instead of «Вы отклонились от маршрута» until the user reaches the route.
+     */
+    val toRouteMeters: Double? = null,
     /** Simulation only: the user asked to move the simulated vehicle off the route. */
     val simulatedOffset: Boolean = false,
     val rerouting: Boolean = false,
@@ -159,6 +164,14 @@ class NavigationViewModel(
 
     /** The route was planned from «Моё местоположение»: the first fix decides whether it still starts where the user is. */
     private var checkStartPosition = false
+
+    /**
+     * How far the user was from a new route that could not start where they are (the nearest road the router knows is
+     * [JOIN_MIN_METERS] or more away — a park, a field, a lake). Asking again from about the same place returns the
+     * same route, so no reroute is asked for until the user reaches the route or has gone [JOIN_SLACK_METERS] farther
+     * away; null otherwise.
+     */
+    private var joiningFromMeters: Double? = null
 
     init {
         viewModelScope.launch {
@@ -406,6 +419,7 @@ class NavigationViewModel(
         lostAnnounced = false
         lastBearing = null
         checkStartPosition = false
+        joiningFromMeters = null
     }
 
     private fun stopJobs() {
@@ -524,13 +538,26 @@ class NavigationViewModel(
                     }
                     activeEngine.route.steps.firstOrNull()?.spokenInstruction?.let(::speak)
                 }
+                val joining = joiningFromMeters
                 val update = activeEngine.update(
                     position = fix.point,
                     nowMillis = now,
                     accuracyMeters = fix.accuracyMeters?.toDouble(),
                     headingDegrees = heading,
                     trusted = verdict.quality == FixQuality.GOOD,
+                    mayReroute = joining == null,
                 )
+                if (joining != null) {
+                    // On the route at last, or gone elsewhere (another road may now be nearer): guidance as usual.
+                    val allowance = (fix.accuracyMeters ?: 0f).toDouble().coerceIn(0.0, GuidanceConfig.LIVE.maxAccuracyAllowanceMeters)
+                    val away = update.progress.distanceFromRouteMeters
+                    if (away <= GuidanceConfig.LIVE.offRouteEnterMeters + allowance || away > joining + JOIN_SLACK_METERS) {
+                        joiningFromMeters = null
+                        _state.update { it.copy(toRouteMeters = null) }
+                    } else {
+                        _state.update { it.copy(toRouteMeters = away) }
+                    }
+                }
                 val bearing = heading
                     ?: activeEngine.routeBearingAt(update.progress.distanceTravelledMeters).takeUnless { update.deviating }
                     ?: lastBearing
@@ -624,11 +651,14 @@ class NavigationViewModel(
         if (newRoute != null) {
             engine?.replaceRoute(newRoute)
             distanceAlong = 0.0
+            joiningFromMeters = GeoMath.distanceToPathMeters(from, newRoute.geometry)
+                .takeIf { s.mode == NavMode.LIVE && it >= JOIN_MIN_METERS }
             _state.update {
                 it.copy(
                     route = newRoute,
                     rerouting = false,
                     deviating = false,
+                    toRouteMeters = joiningFromMeters,
                     simulatedOffset = false,
                     rerouteCount = it.rerouteCount + 1,
                     message = if (fromHere) NavMessage.RoutedFromHere else NavMessage.Rerouted,
@@ -733,6 +763,16 @@ class NavigationViewModel(
         const val FIRST_FIX_TIMEOUT_MS = 30_000L
         const val RESUME_FIX_TIMEOUT_MS = 60_000L
         const val HEADING_MIN_SPEED_MPS = 1.5f
+
+        /**
+         * A new route that stays this far from where it was asked for could not start there (as the route planner
+         * says from 300 m on). Nearer, in a city it is mostly the fix (emulator QA: a departure into Seoul Station's
+         * rail yard was rerouted from a walkway 80 m away): the usual departure handling stays.
+         */
+        const val JOIN_MIN_METERS = 300.0
+
+        /** On the way to a route that could not start at the user, this much farther away ends the wait for them. */
+        const val JOIN_SLACK_METERS = 300.0
         const val MAX_LABEL_LENGTH = 200
         const val START_SPEECH = "Начинаем симуляцию маршрута."
         const val START_LIVE_SPEECH = "Начинаем навигацию."

@@ -174,7 +174,14 @@ private fun GuidanceCards(state: NavUiState, units: UnitSystem, actions: Navigat
                             fontWeight = FontWeight.Bold,
                         )
                         Text(next.instruction, style = MaterialTheme.typography.titleMedium)
-                        if (state.deviating) {
+                        val toRoute = state.toRouteMeters
+                        if (toRoute != null) {
+                            Text(
+                                stringResource(R.string.nav_to_route, formatDistance(toRoute, units)),
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold,
+                            )
+                        } else if (state.deviating) {
                             Text(stringResource(R.string.nav_off_route), style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
                         }
                     }

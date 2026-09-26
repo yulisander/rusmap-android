@@ -75,6 +75,9 @@ class LiveNavigationViewModelTest {
         override val info get() = delegate.info
         var clock: () -> Long = { 0L }
         var result: Outcome<List<Route>> = Outcome.Success(listOf(testLRoute("rerouted")))
+
+        /** Answers each request instead of [result] when set. */
+        var answer: ((RouteRequest) -> Outcome<List<Route>>)? = null
         var gate: CompletableDeferred<Unit>? = null
         val requests = mutableListOf<RouteRequest>()
         val requestTimes = mutableListOf<Long>()
@@ -83,7 +86,7 @@ class LiveNavigationViewModelTest {
             requests += request
             requestTimes += clock()
             gate?.await()
-            return result
+            return answer?.invoke(request) ?: result
         }
     }
 
@@ -277,12 +280,18 @@ class LiveNavigationViewModelTest {
 
     @Test
     fun `a confirmed departure reroutes with cooldown and a storm cap`() = liveTest {
+        // Every new route starts where the user is and heads north, while the user carries on east 150 m off the first
+        // route: they leave each new route at once, and the policy alone limits the requests. (A new route that does
+        // not start at the user is waited for instead: `a route that cannot start where the user is …`.)
+        routes.answer = { request ->
+            val start = request.origin.point
+            Outcome.Success(listOf(testLRoute("rerouted").copy(geometry = listOf(start, GeoMath.destination(start, 0.0, 2_000.0), destination.point))))
+        }
         val vm = createVm()
         vm.startLive(route, destination)
         runCurrent()
         emitAt(100.0)
-        // Drift away from the route (plausible speed) and stay 150 m off it; every "new" route has the same geometry,
-        // so the user stays off route and the policy alone limits the requests.
+        // Drift away from the route (plausible speed) and stay 150 m off it.
         var k = 1
         while (testScheduler.currentTime < 170_000) {
             emitAt(100.0 + k * 10, lateralMeters = minOf(30.0 * k, 150.0))
@@ -814,6 +823,69 @@ class LiveNavigationViewModelTest {
         emitAt(0.0, lateralMeters = 300.0)
         assertTrue(vm.state.value.deviating)
         assertTrue(routes.requests.isEmpty(), "a departure is confirmed before a new route is asked for")
+        vm.stop()
+    }
+
+    @Test
+    fun `a route that cannot start where the user is waits for them instead of being asked for again`() = liveTest {
+        // Emulator QA: guidance started on a mountain 1,1 km from the nearest road; the route from there begins at that
+        // road again, and the screen said «Вы отклонились от маршрута» — with good GPS a reroute (and «Маршрут
+        // перестроен») every 15 s, six times in ten minutes, each returning the same route.
+        val vm = createVm()
+        vm.startLive(route, destination, fromMyLocation = true)
+        runCurrent()
+        emitAt(0.0, lateralMeters = 400.0)
+        assertEquals(1, routes.requests.size, "asked for from here; the rerouted test route starts at the same road")
+
+        repeat(60) { emitAt(0.0, lateralMeters = 400.0 - it) }
+        assertEquals(1, routes.requests.size, "the same route is not asked for again on the way to it")
+        assertEquals(0, voice.spoken.count { it == NavigationViewModel.REROUTED_SPEECH })
+        assertEquals(341.0, vm.state.value.toRouteMeters!!, 1.0, "«До маршрута 341 м» instead of «Вы отклонились от маршрута»")
+
+        // On the route (the first fix is a jump for the fix filter, the second one confirms it).
+        emitAt(20.0)
+        emitAt(30.0)
+        with(vm.state.value) {
+            assertNull(toRouteMeters, "on the route: guidance as usual")
+            assertFalse(deviating)
+            assertEquals(30.0, progress!!.distanceTravelledMeters, 2.0)
+        }
+        repeat(20) { emitAt(40.0 + it, lateralMeters = 400.0) }
+        assertEquals(2, routes.requests.size, "a real departure afterwards is rerouted as before (no reroute used up)")
+        vm.stop()
+    }
+
+    @Test
+    fun `a new route that starts a little way off is a usual departure, not a wait`() = liveTest {
+        // Emulator QA: a departure into Seoul Station's rail yard was rerouted from a walkway 80 m away; «До маршрута
+        // 80 м: ближе дорог нет» was wrong there, and holding reroutes after a bad city fix would delay the next one.
+        val vm = createVm()
+        vm.startLive(route, destination, fromMyLocation = true)
+        runCurrent()
+        emitAt(0.0, lateralMeters = 150.0)
+        assertEquals(1, routes.requests.size)
+        assertNull(vm.state.value.toRouteMeters)
+        repeat(30) { emitAt(0.0, lateralMeters = 150.0) }
+        assertTrue(vm.state.value.deviating, "«Вы отклонились от маршрута»")
+        assertTrue(routes.requests.size > 1, "departures are rerouted as usual: ${routes.requests.size}")
+        vm.stop()
+    }
+
+    @Test
+    fun `going farther away from a route that could not start at the user asks for a new one`() = liveTest {
+        val vm = createVm()
+        vm.startLive(route, destination, fromMyLocation = true)
+        runCurrent()
+        emitAt(0.0, lateralMeters = 400.0)
+        assertEquals(400.0, vm.state.value.toRouteMeters!!, 1.0)
+        val farther = 400.0 + NavigationViewModel.JOIN_SLACK_METERS + 50.0
+        emitAt(0.0, lateralMeters = farther)
+        emitAt(0.0, lateralMeters = farther) // confirms the jump
+        assertNull(vm.state.value.toRouteMeters, "no longer waiting for the user on the way to that route")
+        assertTrue(vm.state.value.deviating)
+        repeat(20) { emitAt(0.0, lateralMeters = farther) }
+        assertEquals(2, routes.requests.size, "another road may now be nearer: asked for again from here")
+        assertEquals(farther, vm.state.value.toRouteMeters!!, 1.0, "the test route starts at the same road again")
         vm.stop()
     }
 }

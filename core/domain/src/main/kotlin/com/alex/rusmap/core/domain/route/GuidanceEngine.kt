@@ -67,6 +67,9 @@ class GuidanceEngine(route: Route, private val config: GuidanceConfig = Guidance
     /**
      * @param trusted whether this fix may change the off-route state and count towards a reroute (false for coarse
      *   fixes: they still move the progress, but cannot prove a departure).
+     * @param mayReroute false while a new route would start at the same far road anyway (the user is on their way to
+     *   a route that could not start where they are): the off-route state still follows the fixes, but no reroute is
+     *   asked for, nor counted against the reroute limits.
      */
     fun update(
         position: GeoPoint,
@@ -74,6 +77,7 @@ class GuidanceEngine(route: Route, private val config: GuidanceConfig = Guidance
         accuracyMeters: Double? = null,
         headingDegrees: Double? = null,
         trusted: Boolean = true,
+        mayReroute: Boolean = true,
     ): GuidanceUpdate {
         val allowance = (accuracyMeters ?: 0.0).coerceIn(0.0, config.maxAccuracyAllowanceMeters)
         val raw = tracker.update(position, allowance, headingDegrees)
@@ -84,7 +88,7 @@ class GuidanceEngine(route: Route, private val config: GuidanceConfig = Guidance
                 raw.distanceFromRouteMeters > config.offRouteEnterMeters + allowance
             }
         }
-        val reroute = trusted && !arrived && decider.onProgress(deviating, nowMillis)
+        val reroute = trusted && mayReroute && !arrived && decider.onProgress(deviating, nowMillis)
         val speech = mutableListOf<String>()
         var arrivedNow = false
         if (!arrived && !deviating) {
