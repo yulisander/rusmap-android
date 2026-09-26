@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.geo.PolylineCodec
 import com.alex.rusmap.core.domain.model.Avoidance
 import com.alex.rusmap.core.domain.model.DataOrigin
@@ -70,6 +71,26 @@ data class RouteUiState(
     val selectedRoute: Route? get() = (result as? RouteResult.Routes)?.selectedRoute
     val alternativeRoutes: List<Route>
         get() = (result as? RouteResult.Routes)?.let { r -> r.routes.filterIndexed { i, _ -> i != r.selected } }.orEmpty()
+
+    /**
+     * How far from the chosen origin the selected route starts, when that is worth telling ([FAR_FROM_ROUTE_METERS] or
+     * more): a router takes a point away from its roads to the nearest one — a point in the sea was «reached» on an
+     * island 45 km away, with «Вы прибыли в пункт назначения».
+     */
+    val farStartMeters: Double? get() = farFrom(origin, selectedRoute?.geometry?.firstOrNull())
+
+    /** Like [farStartMeters], for the destination and the end of the route. */
+    val farEndMeters: Double? get() = farFrom(destination, selectedRoute?.geometry?.lastOrNull())
+
+    private fun farFrom(chosen: Waypoint?, routeEnd: GeoPoint?): Double? {
+        if (chosen == null || routeEnd == null) return null
+        return GeoMath.distanceMeters(chosen.point, routeEnd).takeIf { it >= FAR_FROM_ROUTE_METERS }
+    }
+
+    companion object {
+        /** A route end this far from the chosen point (or farther) is mentioned; nearer, it is the usual way to a door. */
+        const val FAR_FROM_ROUTE_METERS = 300.0
+    }
 }
 
 /**

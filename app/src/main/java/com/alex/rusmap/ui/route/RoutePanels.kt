@@ -254,7 +254,7 @@ fun RouteResultPanel(
                 } else {
                     ErrorBlock(result.error, onRetry = actions::retry)
                 }
-                is RouteResult.Routes -> RoutesContent(result, units, actions)
+                is RouteResult.Routes -> RoutesContent(result, state.farStartMeters, state.farEndMeters, units, actions)
                 is RouteResult.Transit -> TransitContent(result, units)
                 is RouteResult.SavedOffline -> SavedRouteContent(result, units, actions)
             }
@@ -264,7 +264,13 @@ fun RouteResultPanel(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-private fun RoutesContent(result: RouteResult.Routes, units: UnitSystem, actions: RouteResultActions) {
+private fun RoutesContent(
+    result: RouteResult.Routes,
+    farStartMeters: Double?,
+    farEndMeters: Double?,
+    units: UnitSystem,
+    actions: RouteResultActions,
+) {
     var showSteps by rememberSaveable { mutableStateOf(false) }
     val selected = result.selectedRoute
     Text(
@@ -279,6 +285,20 @@ private fun RoutesContent(result: RouteResult.Routes, units: UnitSystem, actions
     }
     if (result.origin == DataOrigin.CACHED) {
         Text(stringResource(R.string.search_from_cache), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
+    }
+    farStartMeters?.let {
+        Text(
+            stringResource(R.string.route_starts_far, formatDistance(it, units)),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
+    }
+    farEndMeters?.let {
+        Text(
+            stringResource(R.string.route_ends_far, formatDistance(it, units)),
+            style = MaterialTheme.typography.bodySmall,
+            modifier = Modifier.padding(horizontal = 16.dp),
+        )
     }
     FlowRow(
         Modifier.padding(horizontal = 12.dp, vertical = 8.dp),

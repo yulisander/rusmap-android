@@ -1035,7 +1035,9 @@ private fun paneTitle(content: PaneContent?): String = stringResource(
 
 private fun routeBounds(state: RouteUiState): BoundingBox? {
     val geometry = state.selectedRoute?.geometry ?: (state.result as? RouteResult.SavedOffline)?.geometry()
-    return geometry?.let { BoundingBox.around(it) }
+    // With the chosen points: one far from roads lies beyond the end of its route (RouteUiState.farEndMeters).
+    val chosen = listOfNotNull(state.origin?.point) + state.via.map { it.point } + listOfNotNull(state.destination?.point)
+    return geometry?.let { BoundingBox.around(it + chosen) }
 }
 
 private fun Context.findActivity(): Activity? {

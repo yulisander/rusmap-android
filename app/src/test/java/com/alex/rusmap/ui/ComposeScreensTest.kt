@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.AppSettings
 import com.alex.rusmap.core.domain.model.Avoidance
 import com.alex.rusmap.core.domain.model.DataOrigin
@@ -317,6 +318,45 @@ class ComposeScreensTest {
         compose.onNodeWithText("Показать весь маршрут").performScrollTo().assertIsDisplayed()
         compose.onNodeWithText("Показать шаги").performScrollTo().performClick()
         compose.onNodeWithText("Поверните налево").performScrollTo().assertIsDisplayed()
+    }
+
+    @Test
+    fun aRouteThatStopsShortOfTheChosenPointSaysSo() {
+        // Emulator QA: a destination in the sea was «reached» on an island 45 km away («9 ч 51 мин», steps ending with
+        // «Вы прибыли в пункт назначения»); nothing said that the route stops short of the point.
+        val route = testLRoute("fast", 300.0)
+        val start = route.geometry.first()
+        val end = route.geometry.last()
+        var state by mutableStateOf(
+            RouteUiState(
+                origin = Waypoint(GeoMath.destination(start, 180.0, 120.0), "Дом"),
+                destination = Waypoint(GeoMath.destination(end, 270.0, 45_000.0), "Море"),
+                result = RouteResult.Routes(listOf(route), 0, DataOrigin.LIVE),
+            ),
+        )
+        compose.setContent {
+            RusMapTheme(darkTheme = false) {
+                RouteResultPanel(state, UnitSystem.METRIC, object : RouteResultActions {
+                    override fun select(index: Int) = Unit
+                    override fun fitRoute() = Unit
+                    override fun startNavigation(route: com.alex.rusmap.core.domain.model.Route) = Unit
+                    override fun startPreview(route: com.alex.rusmap.core.domain.model.Route) = Unit
+                    override fun share() = Unit
+                    override fun retry() = Unit
+                    override fun enableDemo() = Unit
+                })
+            }
+        }
+        compose.onNodeWithText("Маршрут заканчивается в 45 км от точки назначения: ближе дорог нет.").assertIsDisplayed()
+        assertEquals(
+            0,
+            compose.onAllNodesWithText("Маршрут начинается", substring = true).fetchSemanticsNodes().size,
+            "120 m from the start is the usual way to a door",
+        )
+
+        state = state.copy(origin = Waypoint(GeoMath.destination(start, 180.0, 800.0), "Лес"), destination = Waypoint(end, "Вокзал"))
+        compose.onNodeWithText("Маршрут начинается в 800 м от точки отправления: ближе дорог нет.").assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Маршрут заканчивается", substring = true).fetchSemanticsNodes().size)
     }
 
     @Test
