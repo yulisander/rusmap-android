@@ -111,6 +111,9 @@ class MapViewModel(
 
     /** «Моё местоположение» was asked for before any fix was known: the next fix answers that request. */
     private var locateAwaitingFix = false
+
+    /** Guidance or its preview drives the camera (tilted, heading-up): that camera is not kept for the next start. */
+    private var navigationCamera = false
     private var foreground = false
 
     private data class StyleRequest(
@@ -240,7 +243,16 @@ class MapViewModel(
 
     fun onCameraIdle(camera: CameraPosition, visibleArea: BoundingBox?, metersPerPixel: Double?) {
         _state.update { it.copy(camera = camera, visibleArea = visibleArea, metersPerPixel = metersPerPixel) }
-        cameraToSave.tryEmit(camera)
+        if (!navigationCamera) cameraToSave.tryEmit(camera)
+    }
+
+    /**
+     * While guidance runs, its tilted camera is not saved: if guidance ends with the process (a kill, a crash), the next
+     * start opens with the map as it was before, not tilted — a tilted camera also made route fits on small phones miss
+     * both ends of the route.
+     */
+    fun setNavigationActive(active: Boolean) {
+        navigationCamera = active
     }
 
     /**

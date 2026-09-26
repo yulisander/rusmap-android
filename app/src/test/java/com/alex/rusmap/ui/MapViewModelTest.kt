@@ -598,5 +598,25 @@ class MapViewModelTest {
         }
         assertEquals(12.09, zoom(37.5, 2_000f), 0.05, "unchanged away from the poles")
     }
+
+    @Test
+    fun `the tilted navigation camera is not kept for the next start`() = runTest(main.dispatcher) {
+        // Emulator QA: guidance that ended with the process left the navigation camera (tilt 45°) saved; the next start
+        // opened tilted, and on a 320 dp phone the route fit then hid both ends of the route under the panels.
+        val vm = createVm()
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.55, 126.97), 15.0), seoulArea, 1.0)
+        advanceTimeBy(MapViewModel.CAMERA_SAVE_DEBOUNCE_MS + 100)
+        assertEquals(CameraPosition(GeoPoint(37.55, 126.97), 15.0), settings.camera)
+
+        vm.setNavigationActive(true)
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.56, 126.98), 17.0, bearing = 30.0, tilt = 45.0), seoulArea, 1.0)
+        advanceTimeBy(MapViewModel.CAMERA_SAVE_DEBOUNCE_MS + 100)
+        assertEquals(CameraPosition(GeoPoint(37.55, 126.97), 15.0), settings.camera, "the camera from before guidance stays saved")
+
+        vm.setNavigationActive(false)
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.56, 126.98), 16.0), seoulArea, 1.0)
+        advanceTimeBy(MapViewModel.CAMERA_SAVE_DEBOUNCE_MS + 100)
+        assertEquals(CameraPosition(GeoPoint(37.56, 126.98), 16.0), settings.camera)
+    }
 }
 

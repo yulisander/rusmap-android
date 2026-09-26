@@ -249,6 +249,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     // The navigation camera leaves the map tilted and heading-up: once guidance ends, the map is flat and north-up again.
     var wasNavigating by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(navState.active) {
+        vms.map.setNavigationActive(navState.active)
         if (navState.active) {
             wasNavigating = true
         } else if (wasNavigating) {
