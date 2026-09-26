@@ -311,11 +311,25 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         }
     }
 
-    /** Live GPS navigation: the location permission is requested here, in context, with its own explanation. */
+    fun showPreciseLocationRequired() {
+        scope.launch {
+            val result = snackbar.showSnackbar(
+                resources.getString(R.string.nav_precise_required),
+                actionLabel = resources.getString(R.string.action_settings),
+                duration = SnackbarDuration.Long,
+            )
+            if (result == SnackbarResult.ActionPerformed) ExternalActions.openAppSettings(context)
+        }
+    }
+
+    /**
+     * Live GPS navigation: the precise location permission is requested here, in context, with its own explanation
+     * (approximate location is not enough to guide).
+     */
     fun startLiveNavigation(route: Route) {
         val destination = routeState.destination ?: return
         when {
-            !container.locationClient.hasPermission() -> {
+            !container.locationClient.hasPrecisePermission() -> {
                 pendingNavigationRouteId = route.id
                 showNavigationRationale = true
             }
@@ -338,6 +352,8 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             val route = routeState.selectedRoute?.takeIf { it.id == navigationRouteId }
             when {
                 !granted -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.nav_permission_denied)) }
+                // Approximate location kept in the system dialog: asking again right away would only repeat the dialog.
+                result[Manifest.permission.ACCESS_FINE_LOCATION] != true -> showPreciseLocationRequired()
                 route != null -> startLiveNavigation(route)
             }
         }
@@ -426,6 +442,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                 resources.getString(R.string.nav_preview_reroute_failed) + ": " + errorMessage(resources, message.error),
             )
             NavMessage.LocationPermissionRequired -> snackbar.showSnackbar(resources.getString(R.string.nav_permission_denied))
+            NavMessage.PreciseLocationRequired -> showPreciseLocationRequired()
             NavMessage.LocationDisabled -> showLocationDisabled()
             NavMessage.ResumedAfterBackground -> snackbar.showSnackbar(resources.getString(R.string.nav_live_resumed))
             NavMessage.NoLocationFix -> snackbar.showSnackbar(resources.getString(R.string.nav_no_fix))

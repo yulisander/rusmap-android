@@ -48,6 +48,8 @@ sealed interface NavMessage {
     data object Rerouted : NavMessage
     data class RerouteFailed(val error: AppError) : NavMessage
     data object LocationPermissionRequired : NavMessage
+    /** Only approximate location is granted: its fixes come too rarely and too far off for live guidance. */
+    data object PreciseLocationRequired : NavMessage
     data object LocationDisabled : NavMessage
     /** Live guidance was suspended while the app was not visible and has now resumed. */
     data object ResumedAfterBackground : NavMessage
@@ -198,6 +200,10 @@ class NavigationViewModel(
             showMessage(NavMessage.LocationPermissionRequired)
             return false
         }
+        if (!locationSource.hasPrecisePermission()) {
+            showMessage(NavMessage.PreciseLocationRequired)
+            return false
+        }
         if (!locationSource.isLocationEnabled()) {
             showMessage(NavMessage.LocationDisabled)
             return false
@@ -226,6 +232,10 @@ class NavigationViewModel(
         val interrupted = _state.value.interrupted ?: return
         if (!locationSource.hasPermission()) {
             showMessage(NavMessage.LocationPermissionRequired)
+            return
+        }
+        if (!locationSource.hasPrecisePermission()) {
+            showMessage(NavMessage.PreciseLocationRequired)
             return
         }
         if (!locationSource.isLocationEnabled()) {

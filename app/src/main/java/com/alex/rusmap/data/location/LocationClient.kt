@@ -25,6 +25,9 @@ import kotlinx.coroutines.flow.conflate
 /** Location access used by view models (fake in tests). */
 interface LocationSource {
     fun hasPermission(): Boolean
+
+    /** Precise location is granted; with only the approximate one fixes are rare and can be kilometres off. */
+    fun hasPrecisePermission(): Boolean
     fun isLocationEnabled(): Boolean
 
     /**
@@ -42,6 +45,8 @@ class LocationClient(private val context: Context) : LocationSource {
     private val manager: LocationManager? = ContextCompat.getSystemService(context, LocationManager::class.java)
 
     override fun hasPermission(): Boolean = hasFine() || hasCoarse()
+
+    override fun hasPrecisePermission(): Boolean = hasFine()
 
     private fun hasFine() = ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION) ==
         PackageManager.PERMISSION_GRANTED

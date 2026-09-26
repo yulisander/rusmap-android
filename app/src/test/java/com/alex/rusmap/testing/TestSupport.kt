@@ -85,12 +85,15 @@ class FakeProviderSource(initial: Providers = testProviders()) : ProviderSource 
 class FakeLocationSource(
     var permission: Boolean = false,
     var enabled: Boolean = true,
+    /** Precise rather than only approximate location (meaningful only with [permission]). */
+    var precise: Boolean = true,
 ) : LocationSource {
     /** Replays the latest fix to new collectors, like the platform's "last known location". */
     val fixes = MutableSharedFlow<LocationFix>(replay = 1)
     /** (interval, highAccuracy) of every subscription request. */
     val requests = mutableListOf<Pair<Long, Boolean>>()
     override fun hasPermission() = permission
+    override fun hasPrecisePermission() = permission && precise
     override fun isLocationEnabled() = enabled
     override fun updates(intervalMillis: Long, highAccuracy: Boolean): Flow<LocationFix> {
         requests += intervalMillis to highAccuracy

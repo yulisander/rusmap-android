@@ -142,6 +142,35 @@ class LiveNavigationViewModelTest {
     }
 
     @Test
+    fun `live navigation needs precise location, the approximate one is not enough`() = liveTest {
+        // Emulator QA: with only approximate location granted («Приблизительное» in the system dialog) live guidance
+        // started and soon claimed «Сигнал GPS потерян»: the platform delivers approximate fixes every 10 minutes at
+        // most, kilometres off. Starting or resuming asks for precise location instead.
+        location.precise = false
+        val vm = createVm()
+        assertFalse(vm.startLive(route, destination))
+        assertFalse(vm.state.value.active)
+        assertEquals(NavMessage.PreciseLocationRequired, vm.state.value.message)
+        assertTrue(location.requests.isEmpty())
+
+        location.precise = true
+        val handle = SavedStateHandle()
+        val first = createVm(handle)
+        first.startLive(route, destination)
+        runCurrent()
+        val restored = SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) })
+        first.stop()
+        location.precise = false
+        val resumed = createVm(restored)
+        resumed.resumeInterrupted()
+        with(resumed.state.value) {
+            assertEquals(NavMessage.PreciseLocationRequired, message)
+            assertFalse(resuming)
+            assertNotNull(interrupted, "the user can resume after allowing precise location")
+        }
+    }
+
+    @Test
     fun `live fixes advance progress, announce manoeuvres and finish at the destination`() = liveTest {
         val vm = createVm()
         assertTrue(vm.startLive(route, destination))
