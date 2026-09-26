@@ -671,5 +671,27 @@ class MapViewModelTest {
         advanceTimeBy(MapViewModel.CAMERA_SAVE_DEBOUNCE_MS + 100)
         assertEquals(CameraPosition(GeoPoint(37.56, 126.98), 16.0), settings.camera)
     }
+
+    @Test
+    fun `a move asked for as guidance ends keeps the map flat and north-up`() = runTest(main.dispatcher) {
+        // Emulator QA: a link that waited for guidance opens as it ends; its move replaced the reset of the tilted,
+        // heading-up navigation camera, and each move keeps the camera's tilt and bearing.
+        val vm = createVm()
+        val gyeongbokgung = GeoPoint(37.5796, 126.977)
+        vm.moveCamera(CameraAction.ResetView)
+        vm.showPoint(gyeongbokgung, "Gyeongbokgung", 16.0)
+        val move = vm.state.value.cameraCommand
+        assertEquals(CameraAction.MoveTo(gyeongbokgung, 16.0), move?.action)
+        assertEquals(true, move?.flat, "the move replacing the reset ends flat and north-up")
+
+        vm.onCameraCommandApplied(move!!.id)
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.56, 126.98), 17.0, bearing = 30.0, tilt = 45.0), seoulArea, 1.0)
+        vm.moveCamera(CameraAction.FitBounds(seoulArea))
+        assertEquals(true, vm.state.value.cameraCommand?.flat, "the map is still tilted: the next move is flat too")
+
+        vm.onCameraIdle(CameraPosition(gyeongbokgung, 16.0, bearing = 359.9, tilt = 0.0), seoulArea, 1.0)
+        vm.moveCamera(CameraAction.MoveTo(gyeongbokgung))
+        assertEquals(false, vm.state.value.cameraCommand?.flat, "once the map is flat, moves keep the user's own tilt again")
+    }
 }
 

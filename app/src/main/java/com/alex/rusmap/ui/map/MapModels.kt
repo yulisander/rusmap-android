@@ -38,8 +38,11 @@ sealed interface CameraAction {
     data class ZoomBy(val delta: Double) : CameraAction
 }
 
-/** A camera command with a unique id so the map host applies each command exactly once. */
-data class CameraCommand(val id: Long, val action: CameraAction)
+/**
+ * A camera command with a unique id so the map host applies each command exactly once. [flat]: the move ends flat and
+ * north-up (a [CameraAction.ResetView] it may replace has not finished yet).
+ */
+data class CameraCommand(val id: Long, val action: CameraAction, val flat: Boolean = false)
 
 sealed interface ReverseState {
     data object Idle : ReverseState

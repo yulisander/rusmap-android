@@ -250,6 +250,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     var wasNavigating by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(navState.active) {
         vms.map.setNavigationActive(navState.active)
+        appVm.setNavigating(navState.active)
         if (navState.active) {
             wasNavigating = true
         } else if (wasNavigating) {
@@ -456,6 +457,10 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                 snackbar.showSnackbar(resources.getString(R.string.location_denied))
             }
         }
+    }
+    val linkWaits by appVm.linkWaits.collectAsStateWithLifecycle()
+    OneShotMessageEffect(linkWaits.takeIf { it }, onConsumed = appVm::onLinkWaitsShown) {
+        snackbar.showSnackbar(resources.getString(R.string.link_waits_for_navigation))
     }
     OneShotMessageEffect(routeState.message, onConsumed = vms.route::onMessageShown) { message ->
         if (message == RouteMessage.MyLocationUnknown) snackbar.showSnackbar(resources.getString(R.string.route_my_location_unknown))

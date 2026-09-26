@@ -115,6 +115,13 @@ class MapViewModel(
     /** Guidance or its preview drives the camera (tilted, heading-up): that camera is not kept for the next start. */
     private var navigationCamera = false
 
+    /**
+     * A [CameraAction.ResetView] was asked for and the map has not reported a flat, north-up camera since. Moves asked
+     * for meanwhile end flat and north-up too: each starts from the map's current camera, so a link that opened as
+     * guidance ended replaced the reset and kept the tilted, heading-up navigation view.
+     */
+    private var resetPending = false
+
     /** The area of the last category search that found something, per category (see [onCategorySelected]). */
     private var lastCategoryArea: Pair<PoiCategory, BoundingBox>? = null
 
@@ -250,6 +257,7 @@ class MapViewModel(
     fun onCameraIdle(camera: CameraPosition, visibleArea: BoundingBox?, metersPerPixel: Double?) {
         _state.update { it.copy(camera = camera, visibleArea = visibleArea, metersPerPixel = metersPerPixel) }
         if (!navigationCamera) cameraToSave.tryEmit(camera)
+        if (camera.tilt < FLAT_DEGREES && minOf(camera.bearing, 360.0 - camera.bearing) < FLAT_DEGREES) resetPending = false
     }
 
     /**
@@ -273,7 +281,8 @@ class MapViewModel(
 
     fun moveCamera(action: CameraAction) {
         commandId += 1
-        _state.update { it.copy(cameraCommand = CameraCommand(commandId, action)) }
+        if (action == CameraAction.ResetView) resetPending = true
+        _state.update { it.copy(cameraCommand = CameraCommand(commandId, action, flat = resetPending)) }
     }
 
     /** The map host applied [id]; forget it so a re-created map does not replay it. */
@@ -684,6 +693,9 @@ class MapViewModel(
 
         /** How long a search waits for a map that is still being laid out (it usually reports within a second or two). */
         const val SEARCH_AREA_WAIT_MS = 5_000L
+
+        /** Tilt and bearing (degrees) below which the map counts as flat and north-up. */
+        private const val FLAT_DEGREES = 0.5
 
         private const val KEY_CARD_ID = "map.card.id"
         private const val KEY_CARD_LAT = "map.card.lat"

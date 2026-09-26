@@ -236,7 +236,7 @@ fun MapLibreHost(
         } else {
             paddingPx()
         }
-        applyCommand(m, cmd.action, fitIntoView(padding, m.width, m.height))
+        applyCommand(m, cmd.action, fitIntoView(padding, m.width, m.height), cmd.flat)
         onCommandConsumed(cmd.id)
     }
 
@@ -246,8 +246,8 @@ fun MapLibreHost(
     )
 }
 
-private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArray) {
-    val current = map.cameraPosition
+private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArray, flat: Boolean = false) {
+    val current = map.cameraPosition.let { if (flat) MlCameraPosition.Builder(it).bearing(0.0).tilt(0.0).build() else it }
     when (action) {
         is CameraAction.MoveTo -> {
             val position = MlCameraPosition.Builder(current)
@@ -259,7 +259,7 @@ private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArr
         is CameraAction.FitBounds -> {
             val box = action.box
             if (box.north - box.south < 1e-5 && box.east - box.west < 1e-5) {
-                applyCommand(map, CameraAction.MoveTo(box.center, action.maxZoom), padding)
+                applyCommand(map, CameraAction.MoveTo(box.center, action.maxZoom), padding, flat)
                 return
             }
             val bounds = LatLngBounds.from(box.north, box.east, box.south, box.west)

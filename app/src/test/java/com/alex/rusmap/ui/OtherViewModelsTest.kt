@@ -315,4 +315,29 @@ class AppViewModelTest {
         vm.onDeepLink("javascript:alert(1)")
         assertIs<DeepLink.Invalid>(vm.pendingLink.value)
     }
+
+    @Test
+    fun `a link opened during guidance waits for it to end`() = runTest(main.dispatcher) {
+        // Emulator QA: a place link during live guidance moved the map 2.8 km away from the route and opened a card the
+        // guidance screen hid; after «Завершить» the card showed a place off the screen. A route link replaced the plan.
+        val vm = AppViewModel(FakeSettingsRepository())
+        vm.setNavigating(true)
+        vm.onDeepLink("rusmap://place?lat=37.5796&lon=126.977&name=Gyeongbokgung")
+        assertNull(vm.pendingLink.value, "nothing opens during guidance")
+        assertEquals(true, vm.linkWaits.value, "the user is told the link waits")
+        vm.onLinkWaitsShown()
+        assertEquals(false, vm.linkWaits.value)
+
+        vm.onDeepLink("rusmap://route?to=37.5663,126.9779&toName=CityHall")
+        vm.onDeepLink("rusmap://place?lat=999&lon=0")
+        assertIs<DeepLink.Invalid>(vm.pendingLink.value, "an unrecognised link is reported at once")
+        vm.onDeepLinkHandled()
+
+        vm.setNavigating(false)
+        assertIs<DeepLink.Route>(vm.pendingLink.value, "the last link opens when guidance ends")
+        vm.onDeepLinkHandled()
+        vm.setNavigating(true)
+        vm.setNavigating(false)
+        assertNull(vm.pendingLink.value, "and only once")
+    }
 }

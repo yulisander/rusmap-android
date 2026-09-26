@@ -24,9 +24,37 @@ class AppViewModel(private val settingsRepository: SettingsRepository) : ViewMod
     private val _pendingLink = MutableStateFlow<DeepLink?>(null)
     val pendingLink: StateFlow<DeepLink?> = _pendingLink.asStateFlow()
 
+    // A link opened during guidance waits for it to end: the guidance screen hid the place, route or search it opened,
+    // and its camera move took the map away from the route. An unrecognised link is reported at once.
+    private var navigating = false
+    private var waitingLink: DeepLink? = null
+    private val _linkWaits = MutableStateFlow(false)
+
+    /** A link started waiting for guidance to end; a one-shot message (see [onLinkWaitsShown]). */
+    val linkWaits: StateFlow<Boolean> = _linkWaits.asStateFlow()
+
     fun onDeepLink(uri: String?) {
         if (uri.isNullOrBlank()) return
-        _pendingLink.value = DeepLinkParser.parse(uri)
+        val link = DeepLinkParser.parse(uri)
+        if (navigating && link !is DeepLink.Invalid) {
+            waitingLink = link
+            _linkWaits.value = true
+        } else {
+            _pendingLink.value = link
+        }
+    }
+
+    /** Guidance started or ended; when it ends, a link that waited for it becomes the pending link. */
+    fun setNavigating(active: Boolean) {
+        navigating = active
+        if (!active) {
+            waitingLink?.let { _pendingLink.value = it }
+            waitingLink = null
+        }
+    }
+
+    fun onLinkWaitsShown() {
+        _linkWaits.value = false
     }
 
     fun onDeepLinkHandled() {
