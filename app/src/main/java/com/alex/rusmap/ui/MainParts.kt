@@ -146,6 +146,15 @@ fun MapLayer(
             traffic = routeState.traffic,
         )
     }
+    // Guidance waits for the user to reach a route that could not start at them (NavUiState.toRouteMeters): show the
+    // user and the nearest point of the route — close and heading-up, the map showed only the surroundings.
+    val joinArea = if (navState.active && navState.toRouteMeters != null) {
+        val here = navState.position?.point
+        val nearest = navState.progress?.snapped
+        if (here != null && nearest != null) BoundingBox.around(listOf(here, nearest)) else null
+    } else {
+        null
+    }
     val render = MapRenderModel(
         results = mapState.results?.places?.map { it.location }.orEmpty(),
         selected = mapState.sheet?.place?.location,
@@ -165,9 +174,11 @@ fun MapLayer(
         myLocation = mapState.myLocation,
         locationPermission = mapState.hasLocationPermission,
         followMode = if (navState.active) FollowMode.NONE else mapState.followMode,
-        navigationCamera = if (navState.active) navState.position?.let { it.snapped ?: it.point } else null,
+        navigationCamera = if (navState.active && joinArea == null) navState.position?.let { it.snapped ?: it.point } else null,
         navigationBearing = if (navState.active) navState.position?.bearing else null,
         fitPadding = fitPadding,
+        navigationFit = joinArea,
+        navigationFitPadding = PaddingValues(start = 40.dp, top = 210.dp, end = 40.dp, bottom = 230.dp),
         contentDescription = stringResource(R.string.map_content_description),
         listener = object : MapHostListener {
             override fun onMapClick(point: GeoPoint, featureId: String?) = vm.onMapClick(point, featureId)

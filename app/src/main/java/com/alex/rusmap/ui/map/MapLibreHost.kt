@@ -80,6 +80,10 @@ fun MapLibreHost(
     navigationCamera: GeoPoint?,
     navigationBearing: Double?,
     fitPadding: PaddingValues,
+    /** Guidance waits for the user to reach its route: this area (the user and the route) instead of [navigationCamera]. */
+    navigationFit: BoundingBox?,
+    /** Room the guidance cards and panel take, for [navigationFit]. */
+    navigationFitPadding: PaddingValues,
     contentDescription: String,
     listener: MapHostListener,
     modifier: Modifier = Modifier,
@@ -215,6 +219,24 @@ fun MapLibreHost(
             .bearing(navigationBearing ?: m.cameraPosition.bearing)
             .build()
         m.easeCamera(CameraUpdateFactory.newCameraPosition(position), 900)
+    }
+
+    // Flat and north-up, like a route fit: which way the route lies matters here, not the heading.
+    LaunchedEffect(map, navigationFit) {
+        val m = map ?: return@LaunchedEffect
+        val box = navigationFit ?: return@LaunchedEffect
+        val padding = with(density) {
+            intArrayOf(
+                navigationFitPadding.calculateLeftPadding(layoutDirection).roundToPx(),
+                navigationFitPadding.calculateTopPadding().roundToPx(),
+                navigationFitPadding.calculateRightPadding(layoutDirection).roundToPx(),
+                navigationFitPadding.calculateBottomPadding().roundToPx(),
+            )
+        }
+        val fitted = runCatching {
+            m.getCameraForLatLngBounds(LatLngBounds.from(box.north, box.east, box.south, box.west), fitIntoView(padding, m.width, m.height), 0.0, 0.0)
+        }.getOrNull() ?: return@LaunchedEffect
+        m.easeCamera(CameraUpdateFactory.newCameraPosition(MlCameraPosition.Builder(fitted).zoom(minOf(fitted.zoom, 17.0)).build()), 900)
     }
 
     val currentFitPadding by rememberUpdatedState(fitPadding)
