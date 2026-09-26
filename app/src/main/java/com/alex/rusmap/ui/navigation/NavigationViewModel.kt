@@ -298,8 +298,8 @@ class NavigationViewModel(
     fun resume() {
         val s = _state.value
         if (!s.active || s.arrived || s.playing) return
-        if (s.mode == NavMode.LIVE && !locationSource.hasPermission()) {
-            showMessage(NavMessage.LocationPermissionRequired)
+        if (s.mode == NavMode.LIVE && !locationSource.hasPrecisePermission()) {
+            showMessage(missingLocationPermission())
             return
         }
         _state.update { it.copy(playing = true) }
@@ -331,6 +331,9 @@ class NavigationViewModel(
 
     fun onMessageShown() = _state.update { it.copy(message = null) }
 
+    private fun missingLocationPermission(): NavMessage =
+        if (locationSource.hasPermission()) NavMessage.PreciseLocationRequired else NavMessage.LocationPermissionRequired
+
     // --- Lifecycle ------------------------------------------------------------------------------------
 
     /** The app became visible again: resume guidance that was suspended in the background. */
@@ -343,6 +346,13 @@ class NavigationViewModel(
         when (s.mode) {
             NavMode.SIMULATION -> runSimulation()
             NavMode.LIVE -> {
+                if (!locationSource.hasPrecisePermission()) {
+                    // Location access was reduced to approximate (or removed) in the system settings meanwhile; the
+                    // process survives that. Pause instead of restarting on rare, rough fixes and reporting a lost signal.
+                    _state.update { it.copy(playing = false) }
+                    showMessage(missingLocationPermission())
+                    return
+                }
                 restartLive()
                 // A reroute result that arrived in the background is not overwritten.
                 if (_state.value.message == null) showMessage(NavMessage.ResumedAfterBackground)

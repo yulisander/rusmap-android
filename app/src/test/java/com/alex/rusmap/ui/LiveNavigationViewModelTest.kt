@@ -379,6 +379,38 @@ class LiveNavigationViewModelTest {
     }
 
     @Test
+    fun `location reduced to approximate in the background pauses live guidance`() = liveTest {
+        // Review of QA-027: reducing RusMap to approximate location in the system settings keeps the process alive
+        // (emulator: same location registration after `pm revoke … ACCESS_FINE_LOCATION`). Coming back restarted live
+        // guidance on approximate fixes, which soon claimed «Сигнал GPS потерян».
+        val vm = createVm()
+        vm.startLive(route, destination)
+        runCurrent()
+        emitAt(100.0)
+        vm.onBackground()
+        runCurrent()
+        location.precise = false
+        vm.onForeground()
+        runCurrent()
+        with(vm.state.value) {
+            assertTrue(active)
+            assertFalse(playing, "paused, not waiting for fixes that come every 10 minutes")
+            assertEquals(NavMessage.PreciseLocationRequired, message)
+        }
+        assertEquals(0, subscribers)
+        vm.onMessageShown()
+        vm.resume()
+        assertFalse(vm.state.value.playing)
+        assertEquals(NavMessage.PreciseLocationRequired, vm.state.value.message)
+
+        location.precise = true
+        vm.resume()
+        runCurrent()
+        assertTrue(vm.state.value.playing)
+        assertEquals(1, subscribers)
+    }
+
+    @Test
     fun `background suspends live guidance honestly and foreground resumes it`() = liveTest {
         val vm = createVm()
         vm.startLive(route, destination)
