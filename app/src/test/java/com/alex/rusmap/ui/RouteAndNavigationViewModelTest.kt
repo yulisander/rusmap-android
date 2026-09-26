@@ -49,6 +49,48 @@ class RouteViewModelTest {
         RouteViewModel(providers, history, settings) { 1_758_790_800_000L }.also { advanceUntilIdle() }
 
     @Test
+    fun `the route plan survives process death and is computed again without a second history entry`() = runTest(main.dispatcher) {
+        // Emulator QA: Android ended RusMap in the background (`am kill`) with a planned route; back in the app the route
+        // tab showed «Откуда: Выберите точку», «Куда: Выберите точку» — points, stops and mode were gone.
+        val providers = FakeProviderSource(testProviders(routes = routes))
+        val handle = SavedStateHandle()
+        val stop = Waypoint(GeoPoint(37.56, 126.98), "Остановка", placeId = "osm:N7")
+        val first = RouteViewModel(providers, history, settings, handle) { 1_758_790_800_000L }
+        advanceUntilIdle()
+        first.setMode(TravelMode.CAR)
+        first.toggleAvoid(Avoidance.TOLLS)
+        first.setOrigin(a)
+        first.addVia(stop)
+        first.setDestination(b)
+        advanceUntilIdle()
+        assertIs<RouteResult.Routes>(first.state.value.result)
+        assertEquals(1, history.routes.value.size)
+        val requestsBefore = routes.requests.size
+
+        val restored = SavedStateHandle(handle.keys().associateWith { handle.get<Any>(it) })
+        val second = RouteViewModel(providers, history, settings, restored) { 1_758_790_800_000L }
+        advanceUntilIdle()
+        with(second.state.value) {
+            assertEquals(a, origin)
+            assertEquals(b, destination)
+            assertEquals(listOf(stop), via)
+            assertEquals(TravelMode.CAR, mode)
+            assertEquals(setOf(Avoidance.TOLLS), avoid)
+            assertIs<RouteResult.Routes>(result, "the route is computed again")
+        }
+        assertEquals(requestsBefore + 1, routes.requests.size, "one request on return")
+        assertEquals(1, history.routes.value.size, "the same route is not written to history twice")
+
+        second.clear()
+        advanceUntilIdle()
+        val cleared = SavedStateHandle(restored.keys().associateWith { restored.get<Any>(it) })
+        val third = RouteViewModel(providers, history, settings, cleared) { 1_758_790_800_000L }
+        advanceUntilIdle()
+        assertEquals(null, third.state.value.origin, "a cleared plan stays cleared")
+        assertEquals(RouteResult.Idle, third.state.value.result)
+    }
+
+    @Test
     fun `choosing both points computes alternatives and saves history`() = runTest(main.dispatcher) {
         val vm = createVm()
         vm.setOrigin(a)

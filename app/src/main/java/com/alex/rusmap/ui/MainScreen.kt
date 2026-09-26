@@ -208,7 +208,9 @@ fun rememberMainViewModels(): MainViewModels = MainViewModels(
             SuggestionLabels(categoryTitle = { c.string(categoryLabelRes(it)) }, shortcutTitle = { c.string(shortcutLabelRes(it)) }),
         )
     },
-    route = rusMapViewModel { c -> RouteViewModel(c.providerRegistry, c.historyRepository, c.settingsRepository, c.wallClock) },
+    route = rusMapViewModelWithState { c, savedState ->
+        RouteViewModel(c.providerRegistry, c.historyRepository, c.settingsRepository, savedState, c.wallClock)
+    },
     navigation = rusMapViewModelWithState { c, savedState ->
         NavigationViewModel(
             c.providerRegistry, c.voiceGuide, c.settingsRepository, c.locationClient, savedState, c.elapsedRealtimeClock, c.wallClock,

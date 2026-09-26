@@ -1,5 +1,6 @@
 package com.alex.rusmap.ui.route
 
+import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alex.rusmap.core.domain.error.AppError
@@ -8,6 +9,7 @@ import com.alex.rusmap.core.domain.geo.PolylineCodec
 import com.alex.rusmap.core.domain.model.Avoidance
 import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.FeatureAvailability
+import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.LocationFix
 import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.RouteCapabilities
@@ -27,7 +29,9 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.Instant
@@ -71,21 +75,33 @@ data class RouteUiState(
 /**
  * Route planner: origin/destination/via selection, travel modes, provider-capability-aware options,
  * alternatives, public transport through the (demo or provider-required) transit provider, and history.
+ *
+ * The plan (points, mode, avoided road types) survives process death in [savedState] and is computed again on return.
  */
 class RouteViewModel(
     private val providerSource: ProviderSource,
     private val historyRepository: HistoryRepository,
     private val settingsRepository: SettingsRepository,
+    private val savedState: SavedStateHandle = SavedStateHandle(),
     private val wallClock: WallClock,
 ) : ViewModel() {
 
-    private val _state = MutableStateFlow(RouteUiState())
+    private val _state = MutableStateFlow(restorePlan())
     val state: StateFlow<RouteUiState> = _state.asStateFlow()
     private var computeJob: Job? = null
     private var trafficJob: Job? = null
-    private var lastSavedKey: String? = null
+
+    /** Key of the last route written to history; kept with the plan so a recomputation after process death is not saved twice. */
+    private var lastSavedKey: String? = savedState[KEY_HISTORY_KEY]
 
     init {
+        // Android may end the process while RusMap is in the background: the planner must not come back empty.
+        viewModelScope.launch {
+            _state.map { PlanSnapshot(it.origin, it.destination, it.via, it.mode, it.avoid) }
+                .distinctUntilChanged()
+                .collect(::savePlan)
+        }
+        if (_state.value.ready && _state.value.mode != TravelMode.TRANSIT) compute()
         viewModelScope.launch {
             providerSource.providers.collect { providers ->
                 _state.update {
@@ -249,6 +265,7 @@ class RouteViewModel(
         val key = listOf(origin.point, destination.point, via.map { it.point }, mode).toString()
         if (key == lastSavedKey) return
         lastSavedKey = key
+        savedState[KEY_HISTORY_KEY] = key
         historyRepository.addRoute(
             RouteHistoryEntry(
                 id = 0,
@@ -264,7 +281,79 @@ class RouteViewModel(
         )
     }
 
+    private data class PlanSnapshot(
+        val origin: Waypoint?,
+        val destination: Waypoint?,
+        val via: List<Waypoint>,
+        val mode: TravelMode,
+        val avoid: Set<Avoidance>,
+    )
+
+    private fun savePlan(plan: PlanSnapshot) {
+        saveWaypoint(KEY_ORIGIN, plan.origin)
+        saveWaypoint(KEY_DESTINATION, plan.destination)
+        savedState[KEY_VIA_LAT] = plan.via.map { it.point.latitude }.toDoubleArray()
+        savedState[KEY_VIA_LON] = plan.via.map { it.point.longitude }.toDoubleArray()
+        savedState[KEY_VIA_LABELS] = ArrayList(plan.via.map { it.label.take(MAX_LABEL_LENGTH) })
+        savedState[KEY_VIA_PLACES] = ArrayList(plan.via.map { it.placeId })
+        savedState[KEY_MODE] = plan.mode.name
+        savedState[KEY_AVOID] = ArrayList(plan.avoid.map { it.name })
+    }
+
+    private fun saveWaypoint(key: String, waypoint: Waypoint?) {
+        savedState["$key.lat"] = waypoint?.point?.latitude
+        savedState["$key.lon"] = waypoint?.point?.longitude
+        savedState["$key.label"] = waypoint?.label?.take(MAX_LABEL_LENGTH)
+        savedState["$key.place"] = waypoint?.placeId
+    }
+
+    private fun restoreWaypoint(key: String): Waypoint? {
+        val lat = savedState.get<Double>("$key.lat") ?: return null
+        val lon = savedState.get<Double>("$key.lon") ?: return null
+        val label = savedState.get<String>("$key.label") ?: return null
+        if (!GeoPoint.isValid(lat, lon)) return null
+        return Waypoint(GeoPoint(lat, lon), label.take(MAX_LABEL_LENGTH), savedState.get<String>("$key.place"))
+    }
+
+    /** The plan saved before process death (anything malformed is dropped rather than half-restored). */
+    private fun restorePlan(): RouteUiState {
+        val mode = savedState.get<String>(KEY_MODE)?.let { name -> TravelMode.entries.firstOrNull { it.name == name } }
+            ?: return RouteUiState()
+        val viaLat = savedState.get<DoubleArray>(KEY_VIA_LAT) ?: DoubleArray(0)
+        val viaLon = savedState.get<DoubleArray>(KEY_VIA_LON) ?: DoubleArray(0)
+        val viaLabels = savedState.get<ArrayList<String>>(KEY_VIA_LABELS) ?: arrayListOf()
+        val viaPlaces = savedState.get<ArrayList<String?>>(KEY_VIA_PLACES)
+        val via = if (viaLat.size == viaLon.size && viaLat.size == viaLabels.size) {
+            viaLat.indices.filter { GeoPoint.isValid(viaLat[it], viaLon[it]) }.map {
+                Waypoint(GeoPoint(viaLat[it], viaLon[it]), viaLabels[it].take(MAX_LABEL_LENGTH), viaPlaces?.getOrNull(it))
+            }
+        } else {
+            emptyList()
+        }
+        val avoid = savedState.get<ArrayList<String>>(KEY_AVOID).orEmpty()
+            .mapNotNull { name -> Avoidance.entries.firstOrNull { it.name == name } }.toSet()
+        val caps = providerSource.current().routes.capabilities(mode)
+        return RouteUiState(
+            origin = restoreWaypoint(KEY_ORIGIN),
+            destination = restoreWaypoint(KEY_DESTINATION),
+            via = via.take(caps.maxViaPoints),
+            mode = mode,
+            avoid = avoid.intersect(caps.supportedAvoidances),
+            capabilities = caps,
+        )
+    }
+
     private companion object {
         const val MAX_SAVED_GEOMETRY = 100_000
+        const val MAX_LABEL_LENGTH = 200
+        const val KEY_ORIGIN = "route.plan.origin"
+        const val KEY_DESTINATION = "route.plan.destination"
+        const val KEY_VIA_LAT = "route.plan.via.lat"
+        const val KEY_VIA_LON = "route.plan.via.lon"
+        const val KEY_VIA_LABELS = "route.plan.via.labels"
+        const val KEY_VIA_PLACES = "route.plan.via.places"
+        const val KEY_MODE = "route.plan.mode"
+        const val KEY_AVOID = "route.plan.avoid"
+        const val KEY_HISTORY_KEY = "route.plan.history-key"
     }
 }
