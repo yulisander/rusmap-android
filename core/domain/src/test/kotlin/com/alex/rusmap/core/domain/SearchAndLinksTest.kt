@@ -50,6 +50,33 @@ class SearchAndLinksTest {
         assertNull(CoordinateParser.parse("37.5"))
     }
 
+    @Test
+    fun `coordinate parser accepts degrees, minutes and seconds`() {
+        // Emulator QA: «55°45′21″ с. ш. 37°37′04″ в. д.» as Russian Wikipedia writes it → «Ничего не найдено».
+        val kremlin = GeoPoint(55 + 45 / 60.0 + 21 / 3600.0, 37 + 37 / 60.0 + 4 / 3600.0)
+        listOf(
+            "55°45′21″ с. ш. 37°37′04″ в. д.",
+            "55°45 ′ 21″ с. ш. 37°37′04″ в. д.",
+            "55°45'21.0\"N 37°37'04.0\"E",
+            "N 55°45′21″, E 37°37′04″",
+            "55° 45′ 21″ N; 37° 37′ 4″ E",
+            "55°45'21'' 37°37'04''",
+            "37°37′04″ в. д. 55°45′21″ с. ш.",
+        ).forEach { text ->
+            val point = CoordinateParser.parse(text)
+            assertEquals(kremlin.latitude, point?.latitude ?: Double.NaN, 1e-6, text)
+            assertEquals(kremlin.longitude, point?.longitude ?: Double.NaN, 1e-6, text)
+        }
+        assertEquals(GeoPoint(55.7558, 37.6173), CoordinateParser.parse("55.7558° N, 37.6173° E"))
+        val sydney = CoordinateParser.parse("33°51′35″ ю. ш. 151°12′40″ в. д.")
+        assertTrue(sydney != null && sydney.latitude < 0 && sydney.longitude > 0, "$sydney")
+        val london = CoordinateParser.parse("N 51°30′26″ W 0°7′39″")
+        assertTrue(london != null && london.latitude > 0 && london.longitude < 0, "a western longitude stays western: $london")
+        assertNull(CoordinateParser.parse("55°75′ с. ш. 37° в. д."), "75 minutes")
+        assertNull(CoordinateParser.parse("37°37′ в. д. 55°45′ в. д."), "two longitudes")
+        assertNull(CoordinateParser.parse("95° с. ш. 37° в. д."))
+    }
+
     private val history = listOf(
         SearchHistoryEntry(1, "кофе", null, 100),
         SearchHistoryEntry(2, "Сеульский вокзал", PlaceSnapshot("osm:N1", "Сеульский вокзал", GeoPoint(37.55, 126.97), null), 200),
