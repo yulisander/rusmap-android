@@ -83,6 +83,7 @@ import com.alex.rusmap.ui.map.controlsMaxHeight
 import com.alex.rusmap.ui.map.obscuredArea
 import com.alex.rusmap.ui.map.obscuresBottom
 import com.alex.rusmap.ui.map.obscuresTop
+import com.alex.rusmap.ui.map.panelMaxHeight
 import com.alex.rusmap.ui.navigation.NavMode
 import com.alex.rusmap.ui.navigation.NavUiState
 import com.alex.rusmap.ui.navigation.NavigationActions
@@ -107,6 +108,9 @@ private val PANEL_MAX_WIDTH = 640.dp
 
 /** Lists in the tablet side pane may use (almost) the whole pane height. */
 private val PANE_LIST_MAX_HEIGHT = 2_000.dp
+
+/** Route results over the map on a phone; less when the screen is too short to keep some map visible. */
+private val ROUTE_PANEL_MAX_HEIGHT = 380.dp
 
 /** The always-present native map with every overlay derived from the view-model states. */
 @Composable
@@ -433,6 +437,7 @@ fun RouteTabOverlay(
                         units = units,
                         actions = routeResultActions(routeVm, onFitRoute, onStartNavigation, onStartPreview, onShare, onEnableDemo),
                         modifier = panelModifier.obscuresBottom(tracker),
+                        maxHeight = tracker.panelMaxHeight(topShown = true, preferred = ROUTE_PANEL_MAX_HEIGHT, LocalDensity.current),
                     )
                 }
             }

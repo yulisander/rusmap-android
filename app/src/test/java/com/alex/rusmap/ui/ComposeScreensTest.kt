@@ -577,11 +577,8 @@ class ComposeScreensTest {
         compose.onNodeWithText("Требуется поставщик данных").assertIsDisplayed()
     }
 
-    @Test
-    @org.robolectric.annotation.Config(qualifiers = "w360dp-h720dp")
-    fun routeMapControlsStayOffThePlannerOnASmallPhone() {
-        // Emulator QA (360 dp wide, e.g. display size «large»): the 3D, zoom and location buttons stacked on the route
-        // results grew over the planner and covered «Очистить маршрут» and the «Транспорт» mode.
+    /** The route tab over the map with two walking alternatives to Namdaemun, as in the emulator QA. */
+    private fun showRouteTabWithResults() {
         val mapVm = MapViewModel(
             FakeSettingsRepository(), FakeFavoritesRepository(), FakeShortcutsRepository(), FakeProviderSource(), FakeStyleSource(),
             FakeLocationSource(), flowOf(true), FakeOfflineMaps(),
@@ -613,9 +610,19 @@ class ComposeScreensTest {
             }
         }
         compose.waitForIdle()
+    }
+
+    private val modeTabs = listOf("Авто", "Пешком", "Велосипед", "Транспорт")
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w360dp-h720dp")
+    fun routeMapControlsStayOffThePlannerOnASmallPhone() {
+        // Emulator QA (360 dp wide, e.g. display size «large»): the 3D, zoom and location buttons stacked on the route
+        // results grew over the planner and covered «Очистить маршрут» and the «Транспорт» mode.
+        showRouteTabWithResults()
         val planner = listOf("Поменять местами начало и конец", "Добавить промежуточную точку", "Очистить маршрут")
             .map { compose.onNodeWithContentDescription(it).fetchSemanticsNode().boundsInRoot } +
-            listOf("Авто", "Пешком", "Велосипед", "Транспорт").map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
+            modeTabs.map { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot }
         val controls = compose.onAllNodes(
             hasContentDescription("Приблизить") or hasContentDescription("Отдалить") or hasContentDescription("Моё местоположение") or
                 hasContentDescription("Переключить 2D/3D", substring = true),
@@ -624,6 +631,21 @@ class ComposeScreensTest {
         for (control in controls) {
             for (item in planner) assertFalse(control.overlaps(item), "map control $control covers planner item $item")
         }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "w320dp-h630dp")
+    fun routeResultsLeaveSomeMapOnTheSmallestPhones() {
+        // Emulator QA (320 dp, display size «largest»): the planner and the 380 dp results panel left no map at all; the
+        // location button, scale bar and attribution lay on the travel-mode tabs.
+        showRouteTabWithResults()
+        val plannerBottom = modeTabs.maxOf { compose.onNodeWithText(it).fetchSemanticsNode().boundsInRoot.bottom }
+        // The map's own attribution (the results panel also credits OpenStreetMap for the routes).
+        val attribution = compose.onNodeWithText("© участники OpenStreetMap · OpenMapTiles · OpenFreeMap").fetchSemanticsNode().boundsInRoot
+        val location = compose.onNodeWithContentDescription("Моё местоположение").fetchSemanticsNode().boundsInRoot
+        assertTrue(attribution.top >= plannerBottom, "attribution $attribution lies on the planner (bottom $plannerBottom)")
+        assertTrue(location.top >= plannerBottom, "location button $location lies on the planner (bottom $plannerBottom)")
+        compose.onNodeWithText("Начать навигацию").performScrollTo().assertIsDisplayed()
     }
 
     @Test

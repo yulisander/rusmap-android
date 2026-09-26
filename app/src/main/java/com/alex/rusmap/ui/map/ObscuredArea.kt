@@ -60,6 +60,24 @@ internal fun ObscuredTracker.controlsMaxHeight(topShown: Boolean, panelShown: Bo
 
 private val CONTROLS_MARGIN = 16.dp
 
+/**
+ * Height the bottom panel may take so that a strip of map ([MIN_MAP_STRIP], room for the scale bar, attribution and
+ * location button) stays visible below the top overlay: at most [preferred], at least [MIN_PANEL_HEIGHT]. On a 320 dp
+ * phone the route planner and a 380 dp results panel left no map at all. [preferred] until the area has been measured.
+ */
+internal fun ObscuredTracker.panelMaxHeight(topShown: Boolean, preferred: Dp, density: Density): Dp {
+    if (area.height <= 0f) return preferred
+    val top = topOverlayBottom?.takeIf { topShown } ?: area.top
+    val room = with(density) { (area.bottom - top).toDp() } - PANEL_MARGINS - MIN_MAP_STRIP
+    return room.coerceIn(MIN_PANEL_HEIGHT, maxOf(preferred, MIN_PANEL_HEIGHT))
+}
+
+private val MIN_MAP_STRIP = 120.dp
+private val MIN_PANEL_HEIGHT = 160.dp
+
+/** The 8 dp gap above the panel and its 8 dp bottom padding. */
+private val PANEL_MARGINS = 16.dp
+
 /** The area (usually the map screen) in which [tracker] measures its overlays. */
 internal fun Modifier.obscuredArea(tracker: ObscuredTracker): Modifier = onGloballyPositioned { tracker.area = it.boundsInRoot() }
 
