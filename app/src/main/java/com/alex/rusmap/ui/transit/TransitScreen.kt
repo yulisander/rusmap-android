@@ -24,7 +24,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -52,7 +52,8 @@ import com.alex.rusmap.ui.common.icon
 
 @Composable
 fun TransitScreen(state: TransitUiState, units: UnitSystem, nowMillis: Long, onRefresh: () -> Unit, onEnableDemo: () -> Unit) {
-    var confirmDemo by remember { mutableStateOf(false) }
+    // A fixed key: rotating a phone moves this screen between the full screen and the side pane (another position).
+    var confirmDemo by rememberSaveable(key = "transit.confirmDemo") { mutableStateOf(false) }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = androidx.compose.foundation.layout.PaddingValues(bottom = 24.dp)) {
         item {
             Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {

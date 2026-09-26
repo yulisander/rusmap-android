@@ -29,7 +29,6 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -59,7 +58,7 @@ fun HistoryScreen(
     onOpenRoute: (RouteHistoryEntry) -> Unit,
 ) {
     var tab by rememberSaveable { mutableIntStateOf(0) }
-    var confirmClear by remember { mutableStateOf(false) }
+    var confirmClear by rememberSaveable { mutableStateOf(false) }
     // A list and keys per tab: search and route ids overlap, so one shared list kept a search entry's position after
     // switching and opened the routes scrolled past the newest ones.
     val searchList = rememberLazyListState()

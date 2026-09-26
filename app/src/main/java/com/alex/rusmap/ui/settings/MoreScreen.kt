@@ -36,7 +36,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -82,10 +82,11 @@ fun MorePageScaffold(title: String, onBack: () -> Unit, content: @Composable () 
 /** Root of the «Ещё» tab: history, settings, privacy controls, data, providers, demo mode, about. */
 @Composable
 fun MoreRoot(state: SettingsUiState, vm: SettingsViewModel, open: (MorePage) -> Unit) {
-    var confirmClearAll by remember { mutableStateOf(false) }
-    var confirmClearSearch by remember { mutableStateOf(false) }
-    var confirmClearRoutes by remember { mutableStateOf(false) }
-    var confirmDemo by remember { mutableStateOf(false) }
+    // Saveable: rotating the phone must not close a confirmation (the «Ещё» pages never move into the side pane).
+    var confirmClearAll by rememberSaveable { mutableStateOf(false) }
+    var confirmClearSearch by rememberSaveable { mutableStateOf(false) }
+    var confirmClearRoutes by rememberSaveable { mutableStateOf(false) }
+    var confirmDemo by rememberSaveable { mutableStateOf(false) }
     val s = state.settings
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -195,9 +196,9 @@ private fun ClearHistoryDialogs(
 
 @Composable
 fun PrivacyPage(vm: SettingsViewModel, onBack: () -> Unit) {
-    var confirmClearAll by remember { mutableStateOf(false) }
-    var confirmClearSearch by remember { mutableStateOf(false) }
-    var confirmClearRoutes by remember { mutableStateOf(false) }
+    var confirmClearAll by rememberSaveable { mutableStateOf(false) }
+    var confirmClearSearch by rememberSaveable { mutableStateOf(false) }
+    var confirmClearRoutes by rememberSaveable { mutableStateOf(false) }
     MorePageScaffold(stringResource(R.string.privacy_title), onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
             listOf(

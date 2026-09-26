@@ -56,7 +56,10 @@ import com.alex.rusmap.core.domain.model.Shortcut
 import com.alex.rusmap.core.domain.model.TravelMode
 import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.core.domain.model.Waypoint
+import com.alex.rusmap.core.domain.offline.OfflinePackage
+import com.alex.rusmap.core.domain.offline.TileFormat
 import com.alex.rusmap.core.domain.route.RouteProgressTracker
+import com.alex.rusmap.core.domain.search.LocalSuggestion
 import com.alex.rusmap.core.domain.testing.FakeFavoritesRepository
 import com.alex.rusmap.core.domain.testing.FakeHistoryRepository
 import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
@@ -64,11 +67,16 @@ import com.alex.rusmap.core.domain.testing.FakeShortcutsRepository
 import com.alex.rusmap.core.domain.testing.testLRoute
 import com.alex.rusmap.core.domain.testing.testPlace
 import com.alex.rusmap.core.domain.usecase.SearchScope
+import com.alex.rusmap.data.offline.OfflineMapsState
+import com.alex.rusmap.platform.BinaryDocumentSource
+import com.alex.rusmap.platform.DocumentInfo
 import com.alex.rusmap.platform.launchPicker
+import com.alex.rusmap.testing.FakeCacheControl
 import com.alex.rusmap.testing.FakeLocationSource
 import com.alex.rusmap.testing.FakeOfflineMaps
 import com.alex.rusmap.testing.FakeProviderSource
 import com.alex.rusmap.testing.FakeStyleSource
+import com.alex.rusmap.testing.FakeUserDataRepository
 import com.alex.rusmap.ui.common.OneShotMessageEffect
 import com.alex.rusmap.ui.favorites.FavoritesActions
 import com.alex.rusmap.ui.favorites.FavoritesScreen
@@ -101,6 +109,11 @@ import com.alex.rusmap.ui.search.SearchPurpose
 import com.alex.rusmap.ui.search.SearchResults
 import com.alex.rusmap.ui.search.SearchUiState
 import com.alex.rusmap.ui.search.rememberSearchPurpose
+import com.alex.rusmap.ui.settings.MoreRoot
+import com.alex.rusmap.ui.settings.OfflineMapsPage
+import com.alex.rusmap.ui.settings.OfflineMapsViewModel
+import com.alex.rusmap.ui.settings.PrivacyPage
+import com.alex.rusmap.ui.settings.SettingsViewModel
 import com.alex.rusmap.ui.theme.RusMapTheme
 import com.alex.rusmap.ui.transit.StopWithArrivals
 import com.alex.rusmap.ui.transit.TransitScreen
@@ -627,6 +640,78 @@ class ComposeScreensTest {
         compose.onNodeWithText("Удалить группу «Поездка 2»? Места из неё останутся в избранном без группы.").assertIsDisplayed()
         compose.onNodeWithText("Удалить").performClick()
         compose.runOnIdle { assertEquals(listOf("Пусан"), repository.groups.value.map { it.name }) }
+    }
+
+    @Test
+    fun confirmationsSurviveRotation() {
+        // Audit after QA-040: these confirmations were kept in plain `remember`, so rotating the phone closed them.
+        // Search and transit also move into the side pane of a landscape phone; the «Ещё» pages never do.
+        val offline = OfflineMapsViewModel(
+            FakeOfflineMaps(OfflineMapsState(packages = listOf(OfflinePackage("p1", "Сеул", null, null, TileFormat.PNG, 5, 14, null, 3, 0)))),
+            object : BinaryDocumentSource {
+                override suspend fun describe(uri: String) = DocumentInfo("seoul.mbtiles", null)
+                override fun open(uri: String): java.io.InputStream = throw java.io.IOException("not used")
+            },
+        )
+        val history = HistoryViewModel(FakeHistoryRepository())
+        val settings = SettingsViewModel(FakeSettingsRepository(), FakeHistoryRepository(), FakeUserDataRepository(), FakeCacheControl())
+        val searched = SearchHistoryEntry(1, "кафе", null, 1_700_000_000_000L)
+        val tester = StateRestorationTester(compose)
+        var page = "" // Plain vars: only read when the content is composed again after a restore.
+        var inPane = false
+        tester.setContent {
+            val content: @androidx.compose.runtime.Composable () -> Unit = {
+                when (page) {
+                    "transit" -> TransitScreen(TransitUiState(FeatureAvailability.ProviderRequired), UnitSystem.METRIC, 0L, onRefresh = {}, onEnableDemo = {})
+                    "search" -> SearchOverlay(
+                        SearchPurpose.Explore, SearchUiState(suggestions = listOf(LocalSuggestion.History(searched, "кафе"))),
+                        GeoPoint(37.5, 127.0), UnitSystem.METRIC, {}, {}, {}, RecordingSearchActions(),
+                    )
+                    "history" -> HistoryScreen(HistoryUiState(listOf(searched), emptyList(), loaded = true), UnitSystem.METRIC, history, {}, {})
+                    "offline" -> OfflineMapsPage(offline.state.collectAsState().value, offline) {}
+                    "more" -> MoreRoot(settings.state.collectAsState().value, settings) {}
+                    "privacy" -> PrivacyPage(settings) {}
+                }
+            }
+            RusMapTheme(darkTheme = false) {
+                if (inPane) {
+                    androidx.compose.foundation.layout.Row {
+                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(400.dp)) { content() }
+                    }
+                } else {
+                    androidx.compose.material3.Surface { content() }
+                }
+            }
+        }
+        val kept = linkedMapOf<String, Int>()
+        fun rotate(name: String, confirm: String, movesIntoPane: Boolean, open: () -> Unit) {
+            page = name
+            inPane = false
+            tester.emulateSavedInstanceStateRestore()
+            open()
+            compose.onNodeWithText(confirm).assertIsDisplayed()
+            inPane = movesIntoPane
+            tester.emulateSavedInstanceStateRestore()
+            kept[name] = compose.onAllNodesWithText(confirm).fetchSemanticsNodes().size
+            if (kept[name] == 1) compose.onNodeWithText("Отмена").performClick()
+        }
+        rotate("transit", "Включить демо-режим?", movesIntoPane = true) { compose.onNodeWithText("Включить демо-режим").performClick() }
+        rotate("search", "Удалить всю историю поиска? Это действие нельзя отменить.", movesIntoPane = true) {
+            compose.onNodeWithText("Очистить историю поиска").performScrollTo().performClick()
+        }
+        rotate("history", "Удалить все записи в этом разделе?", movesIntoPane = false) { compose.onNodeWithText("Очистить всё").performClick() }
+        rotate("offline", "Файл пакета «Сеул» будет удалён из памяти приложения.", movesIntoPane = false) {
+            compose.onNodeWithContentDescription("Удалить пакет «Сеул»").performScrollTo().performClick()
+        }
+        val clearAll = "Удалить избранное, группы, ярлыки и всю историю на этом устройстве? Это действие нельзя отменить. " +
+            "Сначала можно сделать экспорт."
+        rotate("more", clearAll, movesIntoPane = false) { compose.onNodeWithText("Удалить все мои данные").performScrollTo().performClick() }
+        rotate("privacy", clearAll, movesIntoPane = false) { compose.onNodeWithText("Удалить все мои данные").performScrollTo().performClick() }
+        assertEquals(
+            mapOf("transit" to 1, "search" to 1, "history" to 1, "offline" to 1, "more" to 1, "privacy" to 1),
+            kept.toMap(),
+            "confirmations still open after the rotation",
+        )
     }
 
     @Test

@@ -136,7 +136,8 @@ fun SearchOverlay(
 ) {
     BackHandler(onBack = actions::close)
     val focusRequester = remember { FocusRequester() }
-    var confirmClear by remember { mutableStateOf(false) }
+    // A fixed key: rotating a phone moves the search between the full screen and the side pane (another position).
+    var confirmClear by rememberSaveable(key = "search.confirmClear") { mutableStateOf(false) }
     val unnamed = stringResource(R.string.place_unnamed)
     LaunchedEffect(Unit) { runCatching { focusRequester.requestFocus() } }
     Surface(Modifier.fillMaxSize()) {

@@ -26,7 +26,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -54,7 +54,7 @@ fun OfflineMapsPage(state: OfflineMapsUiState, vm: OfflineMapsViewModel, onBack:
     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) vm.import(uri.toString())
     }
-    var confirmDelete by remember { mutableStateOf<OfflinePackage?>(null) }
+    var confirmDeleteId by rememberSaveable { mutableStateOf<String?>(null) }
     fun size(bytes: Long) = Formatter.formatShortFileSize(context, bytes)
     MorePageScaffold(stringResource(R.string.offline_title), onBack) {
         Column(Modifier.verticalScroll(rememberScrollState()).padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -99,7 +99,7 @@ fun OfflineMapsPage(state: OfflineMapsUiState, vm: OfflineMapsViewModel, onBack:
                 RadioRow(stringResource(R.string.offline_none), state.maps.activeId == null) { vm.select(null) }
                 state.maps.packages.forEach { pkg ->
                     PackageCard(pkg, selected = state.maps.activeId == pkg.id, size = size(pkg.sizeBytes), onSelect = { vm.select(pkg.id) }) {
-                        confirmDelete = pkg
+                        confirmDeleteId = pkg.id
                     }
                 }
             }
@@ -108,13 +108,13 @@ fun OfflineMapsPage(state: OfflineMapsUiState, vm: OfflineMapsViewModel, onBack:
             }
         }
     }
-    confirmDelete?.let { pkg ->
+    confirmDeleteId?.let { id -> state.maps.packages.firstOrNull { it.id == id } }?.let { pkg ->
         ConfirmDialog(
             title = stringResource(R.string.offline_delete_title),
             text = stringResource(R.string.offline_delete_text, pkg.name),
             confirmLabel = stringResource(R.string.action_delete),
             onConfirm = { vm.remove(pkg.id) },
-            onDismiss = { confirmDelete = null },
+            onDismiss = { confirmDeleteId = null },
         )
     }
 }
