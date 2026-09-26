@@ -110,6 +110,7 @@ class SearchViewModel(
     private val events = Channel<SearchEvent>(Channel.BUFFERED)
     val eventFlow: Flow<SearchEvent> = events.receiveAsFlow()
     private var searchJob: Job? = null
+    private var linkJob: Job? = null
 
     init {
         viewModelScope.launch {
@@ -174,6 +175,11 @@ class SearchViewModel(
      * [reference] (where distances are shown from) when it lies in that area.
      */
     fun submit(focusArea: BoundingBox?, everywhere: Boolean = false, reference: GeoPoint? = null) {
+        linkJob?.cancel() // The user's own search replaces one a link is still waiting to run.
+        search(focusArea, everywhere, reference)
+    }
+
+    private fun search(focusArea: BoundingBox?, everywhere: Boolean = false, reference: GeoPoint? = null) {
         val q = TextNormalizer.sanitizeQuery(_state.value.query)
         if (q.length < MIN_QUERY_LENGTH) {
             _state.update { it.copy(results = SearchResults.Error(AppError.InvalidInput("query-too-short"))) }
@@ -218,6 +224,20 @@ class SearchViewModel(
         submit(focusArea, reference = reference)
     }
 
+    /**
+     * Runs a query from a link once [area] is known: a link that starts RusMap arrives before the map is laid out, and a
+     * search without an area is worldwide. The text shows at once; if the user changes it meanwhile, theirs wins.
+     */
+    fun runQueryWhenReady(text: String, area: suspend () -> BoundingBox, reference: () -> GeoPoint?) {
+        onQueryChange(text)
+        val typed = _state.value.query
+        linkJob?.cancel()
+        linkJob = viewModelScope.launch {
+            val focusArea = area()
+            if (_state.value.query == typed) search(focusArea, reference = reference())
+        }
+    }
+
     fun deleteHistoryEntry(id: Long) {
         viewModelScope.launch { historyRepository.deleteSearch(id) }
     }
@@ -227,6 +247,7 @@ class SearchViewModel(
     }
 
     fun reset() {
+        linkJob?.cancel()
         searchJob?.cancel()
         query.value = ""
         _state.update { it.copy(query = "", results = SearchResults.Idle) }

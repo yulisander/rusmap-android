@@ -23,6 +23,7 @@ import com.alex.rusmap.core.domain.testing.FakePoiProvider
 import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
 import com.alex.rusmap.core.domain.testing.FakeShortcutsRepository
 import com.alex.rusmap.core.domain.testing.testPlace
+import com.alex.rusmap.core.domain.usecase.PlaceSearchUseCase
 import com.alex.rusmap.data.offline.OfflineMapsState
 import com.alex.rusmap.testing.FakeLocationSource
 import com.alex.rusmap.testing.FakeOfflineMaps
@@ -43,6 +44,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
+import kotlinx.coroutines.async
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
@@ -550,6 +552,26 @@ class MapViewModelTest {
         val sheet = assertNotNull(createVm(savedState = long).state.value.sheet)
         assertEquals(300, sheet.place.names.primary?.length)
         assertEquals(300, sheet.place.address?.shortLine()?.length)
+    }
+
+    @Test
+    fun `a search waits for the map to report its area and never covers the whole world`() = runTest(main.dispatcher) {
+        // Emulator QA: a search link that started RusMap ran before the map was laid out (no visible area yet).
+        settings.camera = CameraPosition(GeoPoint(37.5547, 126.9707), 15.0)
+        val vm = createVm()
+        val waiting = async { vm.searchArea() }
+        runCurrent()
+        assertFalse(waiting.isCompleted, "waits for the map")
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.5547, 126.9707), 15.0), seoulArea, 1.0)
+        runCurrent()
+        assertEquals(seoulArea, waiting.await())
+        assertEquals(seoulArea, vm.searchArea(), "known at once afterwards")
+
+        // A map that never reports its area (e.g. failed to load): the smallest nearby area around the camera.
+        val silent = createVm()
+        val fallback = async { silent.searchArea() }
+        advanceTimeBy(MapViewModel.SEARCH_AREA_WAIT_MS + 1)
+        assertEquals(PlaceSearchUseCase.nearbyArea(GeoPoint(37.5547, 126.9707)), fallback.await())
     }
 }
 

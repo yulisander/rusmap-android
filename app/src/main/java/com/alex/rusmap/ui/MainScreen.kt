@@ -533,8 +533,13 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                 tab = MainTab.MAP
                 searchPurpose = SearchPurpose.Explore
                 val near = link.near
-                if (near != null) vms.map.moveCamera(CameraAction.MoveTo(near, SEARCH_NEAR_ZOOM))
-                vms.search.runQuery(link.query, near?.let(PlaceSearchUseCase::nearbyArea) ?: mapState.visibleArea, mapState.distanceReference)
+                if (near != null) {
+                    vms.map.moveCamera(CameraAction.MoveTo(near, SEARCH_NEAR_ZOOM))
+                    vms.search.runQuery(link.query, PlaceSearchUseCase.nearbyArea(near), mapState.distanceReference)
+                } else {
+                    // A link that starts RusMap arrives before the map reports its area: the search waits for it.
+                    vms.search.runQueryWhenReady(link.query, { vms.map.searchArea() }) { vms.map.state.value.distanceReference }
+                }
             }
             // onDeepLinkHandled() restarts this effect: the snackbar must outlive it.
             is DeepLink.Invalid -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.error_deep_link, link.reason)) }

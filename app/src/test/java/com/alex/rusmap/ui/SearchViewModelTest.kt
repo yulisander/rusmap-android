@@ -247,4 +247,39 @@ class SearchViewModelTest {
         advanceUntilIdle()
         assertTrue(history.searches.value.isEmpty())
     }
+
+    @Test
+    fun `a search link waits for the map area instead of searching the whole world`() = runTest(main.dispatcher) {
+        // Emulator QA: «rusmap://search?q=аптека» starting RusMap in Seoul listed pharmacies in Yalta and Chuvashia: the
+        // link ran before the map had reported its area, and a search without one is worldwide.
+        geocoder.boundedSearchResults = Outcome.Success(listOf(testPlace("osm:N1", "소아제일약국", 37.555, 126.972)))
+        val vm = createVm()
+        val mapArea = kotlinx.coroutines.CompletableDeferred<BoundingBox>()
+        vm.runQueryWhenReady("аптека", { mapArea.await() }) { GeoPoint(37.5547, 126.9707) }
+        advanceUntilIdle()
+        assertEquals("аптека", vm.state.value.query, "the text shows at once")
+        assertTrue(geocoder.searchCalls.isEmpty(), "no worldwide search while the map is being laid out")
+
+        mapArea.complete(area)
+        advanceUntilIdle()
+        val request = geocoder.searchCalls.single()
+        assertEquals(PlaceSearchUseCase.nearbyArea(area), request.focusArea)
+        assertTrue(request.bounded)
+        assertEquals(SearchScope.NEARBY, assertIs<SearchResults.Success>(vm.state.value.results).scope)
+
+        // Text the user typed meanwhile wins, and their own search replaces the waiting one.
+        val later = kotlinx.coroutines.CompletableDeferred<BoundingBox>()
+        vm.runQueryWhenReady("кафе", { later.await() }) { null }
+        vm.onQueryChange("банк")
+        later.complete(area)
+        advanceUntilIdle()
+        assertEquals(1, geocoder.searchCalls.size, "the link's «кафе» is not searched over «банк»")
+        val third = kotlinx.coroutines.CompletableDeferred<BoundingBox>()
+        vm.runQueryWhenReady("кафе", { third.await() }) { null }
+        vm.submit(area)
+        third.complete(area)
+        advanceUntilIdle()
+        assertEquals(2, geocoder.searchCalls.size, "one search: the user's")
+    }
 }
+

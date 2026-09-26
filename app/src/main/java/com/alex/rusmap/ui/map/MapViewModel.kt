@@ -32,6 +32,7 @@ import com.alex.rusmap.core.domain.repository.FavoritesRepository
 import com.alex.rusmap.core.domain.repository.SettingsRepository
 import com.alex.rusmap.core.domain.repository.ShortcutsRepository
 import com.alex.rusmap.core.domain.usecase.NearbySearchUseCase
+import com.alex.rusmap.core.domain.usecase.PlaceSearchUseCase
 import com.alex.rusmap.core.domain.util.MonotonicClock
 import com.alex.rusmap.core.domain.util.WallClock
 import com.alex.rusmap.data.location.LocationSource
@@ -51,11 +52,13 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlin.math.cos
 import kotlin.math.log2
 
@@ -239,6 +242,16 @@ class MapViewModel(
         _state.update { it.copy(camera = camera, visibleArea = visibleArea, metersPerPixel = metersPerPixel) }
         cameraToSave.tryEmit(camera)
     }
+
+    /**
+     * The area a search should look at: the visible part of the map, waiting up to [timeoutMillis] for the map to report
+     * it (a link that starts RusMap arrives before the map is laid out), else the smallest nearby area around the camera.
+     * Never the whole world: without an area, «аптека» in Seoul listed pharmacies in Yalta and Chuvashia.
+     */
+    suspend fun searchArea(timeoutMillis: Long = SEARCH_AREA_WAIT_MS): BoundingBox =
+        _state.value.visibleArea
+            ?: withTimeoutOrNull(timeoutMillis) { _state.map { it.visibleArea }.filterNotNull().first() }
+            ?: PlaceSearchUseCase.nearbyArea(_state.value.camera.target)
 
     fun moveCamera(action: CameraAction) {
         commandId += 1
@@ -635,6 +648,9 @@ class MapViewModel(
         const val CAMERA_SAVE_DEBOUNCE_MS = 800L
         const val DEFAULT_MARKER_COLOR = 0xFF00897B
         const val LOCATE_ZOOM = 15.0
+
+        /** How long a search waits for a map that is still being laid out (it usually reports within a second or two). */
+        const val SEARCH_AREA_WAIT_MS = 5_000L
 
         private const val KEY_CARD_ID = "map.card.id"
         private const val KEY_CARD_LAT = "map.card.lat"
