@@ -55,11 +55,13 @@ class RouteViewModelTest {
         val providers = FakeProviderSource(testProviders(routes = routes))
         val handle = SavedStateHandle()
         val stop = Waypoint(GeoPoint(37.56, 126.98), "Остановка", placeId = "osm:N7")
+        val pickedOnMap = Waypoint(GeoPoint(37.555, 126.975), "Точка на карте") // no place id
         val first = RouteViewModel(providers, history, settings, handle) { 1_758_790_800_000L }
         advanceUntilIdle()
         first.setMode(TravelMode.CAR)
         first.toggleAvoid(Avoidance.TOLLS)
         first.setOrigin(a)
+        first.addVia(pickedOnMap)
         first.addVia(stop)
         first.setDestination(b)
         advanceUntilIdle()
@@ -73,7 +75,7 @@ class RouteViewModelTest {
         with(second.state.value) {
             assertEquals(a, origin)
             assertEquals(b, destination)
-            assertEquals(listOf(stop), via)
+            assertEquals(listOf(pickedOnMap, stop), via)
             assertEquals(TravelMode.CAR, mode)
             assertEquals(setOf(Avoidance.TOLLS), avoid)
             assertIs<RouteResult.Routes>(result, "the route is computed again")

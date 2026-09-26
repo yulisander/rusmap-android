@@ -119,7 +119,11 @@ class SearchAndLinksTest {
         )
         assertEquals(listOf(GeoPoint(37.556, 126.972), GeoPoint(37.557, 126.973), GeoPoint(37.558, 126.974)), link.via.map { it.point })
         assertEquals(TravelMode.WALK, link.mode)
-        assertIs<DeepLink.Invalid>(DeepLinkParser.parse("rusmap://route?to=1,2&via=1,1|2,2|3,3|4,4"), "still at most three stops")
+        assertEquals(
+            DeepLink.Invalid("слишком много промежуточных точек"),
+            DeepLinkParser.parse("rusmap://route?to=1,2&via=1,1|2,2|3,3|4,4"),
+            "still at most three stops",
+        )
     }
 
     @Test

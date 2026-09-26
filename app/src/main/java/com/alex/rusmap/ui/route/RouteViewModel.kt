@@ -295,7 +295,8 @@ class RouteViewModel(
         savedState[KEY_VIA_LAT] = plan.via.map { it.point.latitude }.toDoubleArray()
         savedState[KEY_VIA_LON] = plan.via.map { it.point.longitude }.toDoubleArray()
         savedState[KEY_VIA_LABELS] = ArrayList(plan.via.map { it.label.take(MAX_LABEL_LENGTH) })
-        savedState[KEY_VIA_PLACES] = ArrayList(plan.via.map { it.placeId })
+        // Only non-null elements, like every other list in the saved state ("" = no place id).
+        savedState[KEY_VIA_PLACES] = ArrayList(plan.via.map { it.placeId.orEmpty() })
         savedState[KEY_MODE] = plan.mode.name
         savedState[KEY_AVOID] = ArrayList(plan.avoid.map { it.name })
     }
@@ -322,10 +323,10 @@ class RouteViewModel(
         val viaLat = savedState.get<DoubleArray>(KEY_VIA_LAT) ?: DoubleArray(0)
         val viaLon = savedState.get<DoubleArray>(KEY_VIA_LON) ?: DoubleArray(0)
         val viaLabels = savedState.get<ArrayList<String>>(KEY_VIA_LABELS) ?: arrayListOf()
-        val viaPlaces = savedState.get<ArrayList<String?>>(KEY_VIA_PLACES)
+        val viaPlaces = savedState.get<ArrayList<String>>(KEY_VIA_PLACES)
         val via = if (viaLat.size == viaLon.size && viaLat.size == viaLabels.size) {
             viaLat.indices.filter { GeoPoint.isValid(viaLat[it], viaLon[it]) }.map {
-                Waypoint(GeoPoint(viaLat[it], viaLon[it]), viaLabels[it].take(MAX_LABEL_LENGTH), viaPlaces?.getOrNull(it))
+                Waypoint(GeoPoint(viaLat[it], viaLon[it]), viaLabels[it].take(MAX_LABEL_LENGTH), viaPlaces?.getOrNull(it)?.ifEmpty { null })
             }
         } else {
             emptyList()
