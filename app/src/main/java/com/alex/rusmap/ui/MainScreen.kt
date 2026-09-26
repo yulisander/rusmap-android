@@ -248,9 +248,11 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     val navState by vms.navigation.state.collectAsStateWithLifecycle()
     // The navigation camera leaves the map tilted and heading-up: once guidance ends, the map is flat and north-up again.
     var wasNavigating by rememberSaveable { mutableStateOf(false) }
+    // A link opened during guidance, or while an interrupted one is being resumed, waits for it to end.
+    val guiding = navState.active || navState.resuming
+    LaunchedEffect(guiding) { appVm.setNavigating(guiding) }
     LaunchedEffect(navState.active) {
         vms.map.setNavigationActive(navState.active)
-        appVm.setNavigating(navState.active)
         if (navState.active) {
             wasNavigating = true
         } else if (wasNavigating) {

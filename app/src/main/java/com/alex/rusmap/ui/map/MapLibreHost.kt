@@ -283,7 +283,14 @@ private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArr
             CameraUpdateFactory.newCameraPosition(MlCameraPosition.Builder(current).tilt(action.degrees).build()),
             ANIMATION_MS,
         )
-        is CameraAction.ZoomBy -> map.animateCamera(CameraUpdateFactory.zoomBy(action.delta), ANIMATION_MS)
+        is CameraAction.ZoomBy -> map.animateCamera(
+            if (flat) {
+                CameraUpdateFactory.newCameraPosition(MlCameraPosition.Builder(current).zoom(current.zoom + action.delta).build())
+            } else {
+                CameraUpdateFactory.zoomBy(action.delta)
+            },
+            ANIMATION_MS,
+        )
     }
 }
 

@@ -116,14 +116,15 @@ class MapViewModel(
     private var navigationCamera = false
 
     /**
-     * A [CameraAction.ResetView] was asked for and the map has not reported a flat, north-up camera since. Moves asked
-     * for meanwhile end flat and north-up too: each starts from the map's current camera, so a link that opened as
-     * guidance ended replaced the reset and kept the tilted, heading-up navigation view.
+     * A [CameraAction.ResetView] was asked for and the map has not settled since. Moves asked for meanwhile end flat and
+     * north-up too: each starts from the map's current camera, so a link that opened as guidance ended replaced the
+     * reset and kept the tilted, heading-up navigation view. The next idle ends it, whatever the camera then is (a
+     * gesture that cut the reset short is the user's own tilt, kept by later moves).
      */
     private var resetPending = false
 
-    /** The area of the last category search that found something, per category (see [onCategorySelected]). */
-    private var lastCategoryArea: Pair<PoiCategory, BoundingBox>? = null
+    /** The area of the last search that found something, per category (see [onCategorySelected]). */
+    private val lastCategoryAreas = mutableMapOf<PoiCategory, BoundingBox>()
 
     private var foreground = false
 
@@ -257,7 +258,7 @@ class MapViewModel(
     fun onCameraIdle(camera: CameraPosition, visibleArea: BoundingBox?, metersPerPixel: Double?) {
         _state.update { it.copy(camera = camera, visibleArea = visibleArea, metersPerPixel = metersPerPixel) }
         if (!navigationCamera) cameraToSave.tryEmit(camera)
-        if (camera.tilt < FLAT_DEGREES && minOf(camera.bearing, 360.0 - camera.bearing) < FLAT_DEGREES) resetPending = false
+        resetPending = false
     }
 
     /**
@@ -601,7 +602,7 @@ class MapViewModel(
             var answered = area
             // No network: the results fit moved the map, so the same category asks for another area than the one just
             // searched. Around that area its answer is still in the cache — shown as such rather than «Нет соединения».
-            val earlier = lastCategoryArea?.takeIf { (c, a) -> c == category && a != area && area.center in a }?.second
+            val earlier = lastCategoryAreas[category]?.takeIf { it != area && area.center in it }
             val failed = answer as? Outcome.Failure
             if (earlier != null && (failed?.error == AppError.Network || failed?.error == AppError.Timeout)) {
                 val cached = search(category, earlier, _state.value.camera.target)
@@ -613,7 +614,7 @@ class MapViewModel(
             val result = answer
             when (result) {
                 is Outcome.Success -> {
-                    if (result.value.isNotEmpty()) lastCategoryArea = category to answered
+                    if (result.value.isNotEmpty()) lastCategoryAreas[category] = answered
                     _state.update { it.copy(results = it.results?.copy(loading = false, places = result.value, origin = result.origin)) }
                     if (result.value.isEmpty()) showMessage(MapMessage.NearbyEmpty) else fitTo(result.value)
                 }
@@ -694,8 +695,6 @@ class MapViewModel(
         /** How long a search waits for a map that is still being laid out (it usually reports within a second or two). */
         const val SEARCH_AREA_WAIT_MS = 5_000L
 
-        /** Tilt and bearing (degrees) below which the map counts as flat and north-up. */
-        private const val FLAT_DEGREES = 0.5
 
         private const val KEY_CARD_ID = "map.card.id"
         private const val KEY_CARD_LAT = "map.card.lat"

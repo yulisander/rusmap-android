@@ -221,6 +221,38 @@ class MapViewModelTest {
     }
 
     @Test
+    fun `offline, each category answers from its own last search around the view`() = runTest(main.dispatcher) {
+        // Review pass 4: one remembered area for all categories — «Аптеки», then «Кафе», then offline «Аптеки» had lost
+        // the pharmacies' area and said «Нет соединения» although their answer was still in the cache.
+        val vm = createVm()
+        val first = BoundingBox(37.552, 126.968, 37.557, 126.973)
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.5545, 126.9705), 17.0), first, 0.5)
+        val pharmacies = listOf(testPlace("a", "Аптека 1", 37.553, 126.969), testPlace("b", "Аптека 2", 37.556, 126.972))
+        val cafes = listOf(testPlace("c", "Кафе 1", 37.554, 126.970))
+        poi.answer = { category, _ -> Outcome.Success(if (category == PoiCategory.PHARMACY) pharmacies else cafes) }
+        vm.onCategorySelected(PoiCategory.PHARMACY)
+        advanceUntilIdle()
+        val fitted = BoundingBox(37.550, 126.966, 37.559, 126.975)
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.5545, 126.9705), 16.3), fitted, 0.8)
+        vm.onCategorySelected(PoiCategory.CAFE)
+        advanceUntilIdle()
+        assertEquals(1, vm.state.value.results?.places?.size)
+
+        val moved = BoundingBox(37.551, 126.967, 37.558, 126.974)
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.5545, 126.9705), 16.6), moved, 0.7)
+        poi.answer = { category, area ->
+            if (category == PoiCategory.PHARMACY && area == first) Outcome.Success(pharmacies, DataOrigin.CACHED) else Outcome.Failure(AppError.Network)
+        }
+        vm.onCategorySelected(PoiCategory.PHARMACY)
+        advanceUntilIdle()
+        with(assertNotNull(vm.state.value.results)) {
+            assertNull(error, "the pharmacies from their own earlier search, not «Нет соединения»")
+            assertEquals(2, places.size)
+            assertEquals(DataOrigin.CACHED, origin)
+        }
+    }
+
+    @Test
     fun `category search on a huge area asks to zoom in without a request`() = runTest(main.dispatcher) {
         val vm = createVm()
         vm.onCameraIdle(CameraPosition(GeoPoint(36.5, 127.5), 6.0), BoundingBox(33.0, 124.0, 39.0, 131.0), 2000.0)
@@ -683,15 +715,15 @@ class MapViewModelTest {
         val move = vm.state.value.cameraCommand
         assertEquals(CameraAction.MoveTo(gyeongbokgung, 16.0), move?.action)
         assertEquals(true, move?.flat, "the move replacing the reset ends flat and north-up")
+        vm.moveCamera(CameraAction.ZoomBy(1.0))
+        assertEquals(true, vm.state.value.cameraCommand?.flat, "until the map settles, every move does (zoom too)")
 
-        vm.onCameraCommandApplied(move!!.id)
+        // Review pass 4: the flag used to last until the map reported a flat camera, so after a gesture that cut the reset
+        // short (the map settles tilted: the user's own tilt) the next move still flattened the map.
+        vm.onCameraCommandApplied(vm.state.value.cameraCommand!!.id)
         vm.onCameraIdle(CameraPosition(GeoPoint(37.56, 126.98), 17.0, bearing = 30.0, tilt = 45.0), seoulArea, 1.0)
         vm.moveCamera(CameraAction.FitBounds(seoulArea))
-        assertEquals(true, vm.state.value.cameraCommand?.flat, "the map is still tilted: the next move is flat too")
-
-        vm.onCameraIdle(CameraPosition(gyeongbokgung, 16.0, bearing = 359.9, tilt = 0.0), seoulArea, 1.0)
-        vm.moveCamera(CameraAction.MoveTo(gyeongbokgung))
-        assertEquals(false, vm.state.value.cameraCommand?.flat, "once the map is flat, moves keep the user's own tilt again")
+        assertEquals(false, vm.state.value.cameraCommand?.flat, "once the map has settled, moves keep the user's own tilt")
     }
 }
 
