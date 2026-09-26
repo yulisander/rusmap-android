@@ -95,7 +95,15 @@ data class MapUiState(
     val metersPerPixel: Double? = null,
     val online: Boolean = true,
     val hasLocationPermission: Boolean = false,
+    /** The latest fix, however old: the location puck and «Моё местоположение» on the map show it. */
     val myLocation: LocationFix? = null,
+    /**
+     * [myLocation] while it is recent enough to stand for where the user is now ([MapViewModel.CURRENT_LOCATION_MAX_AGE_MS],
+     * longer with approximate location only).
+     * The platform's last known fix comes first and can be hours old, so distances «от вас», nearby ordering and
+     * «Моё местоположение» as a route start use only this.
+     */
+    val currentLocation: LocationFix? = null,
     val followMode: FollowMode = FollowMode.NONE,
     val sheet: PlaceSheet? = null,
     val results: ResultsState? = null,
@@ -106,7 +114,7 @@ data class MapUiState(
     val message: MapMessage? = null,
     val cameraCommand: CameraCommand? = null,
 ) {
-    /** Reference point for "distance to place": my location if known, otherwise the map centre. */
-    val distanceReference: GeoPoint get() = myLocation?.point ?: camera.target
-    val distanceFromMe: Boolean get() = myLocation != null
+    /** Reference point for "distance to place": my current location if known, otherwise the map centre. */
+    val distanceReference: GeoPoint get() = currentLocation?.point ?: camera.target
+    val distanceFromMe: Boolean get() = currentLocation != null
 }

@@ -30,6 +30,7 @@ import com.alex.rusmap.core.domain.repository.FavoritesRepository
 import com.alex.rusmap.core.domain.repository.SettingsRepository
 import com.alex.rusmap.core.domain.repository.ShortcutsRepository
 import com.alex.rusmap.core.domain.usecase.NearbySearchUseCase
+import com.alex.rusmap.core.domain.util.MonotonicClock
 import com.alex.rusmap.core.domain.util.WallClock
 import com.alex.rusmap.data.location.LocationSource
 import com.alex.rusmap.data.offline.OfflineMapSource
@@ -38,6 +39,7 @@ import com.alex.rusmap.ui.common.toPlace
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -75,6 +77,8 @@ class MapViewModel(
     private val locationSource: LocationSource,
     connectivity: Flow<Boolean>,
     private val offlineMaps: OfflineMapSource,
+    /** Must share its time base with [LocationFix.elapsedRealtimeMillis] (Android: `SystemClock.elapsedRealtime`). */
+    private val elapsedRealtimeClock: MonotonicClock = MonotonicClock.SYSTEM,
     private val wallClock: WallClock,
 ) : ViewModel() {
 
@@ -91,6 +95,7 @@ class MapViewModel(
     private var reverseJob: Job? = null
     private var resultsJob: Job? = null
     private var locationJob: Job? = null
+    private var currentLocationExpiry: Job? = null
     private var foreground = false
 
     private data class StyleRequest(
@@ -295,11 +300,31 @@ class MapViewModel(
         locationJob = viewModelScope.launch {
             var first = true
             locationSource.updates().collect { fix ->
-                _state.update { it.copy(myLocation = fix) }
+                onLocationFix(fix)
                 if (first && _state.value.followMode == FollowMode.FOLLOW) {
                     moveCamera(CameraAction.MoveTo(fix.point, locateZoom(_state.value.camera.zoom, fix)))
                 }
                 first = false
+            }
+        }
+    }
+
+    /**
+     * Every fix moves the puck; only a recent one is the current location, and only until it gets too old without a
+     * newer one (no signal, app in the background). Field QA: right after launch a pin at the user's position said
+     * «870 м от вас» and a route from «Моё местоположение» started where the user had been 26 minutes earlier.
+     */
+    private fun onLocationFix(fix: LocationFix) {
+        // With approximate location only, Android delivers a fix every 10 minutes at most: that is as current as it gets.
+        val maxAge = if (locationSource.hasPrecisePermission()) CURRENT_LOCATION_MAX_AGE_MS else APPROXIMATE_LOCATION_MAX_AGE_MS
+        val age = fix.ageMillis(elapsedRealtimeClock.nowMillis(), wallClock.nowMillis())
+        val current = fix.takeIf { age <= maxAge }
+        _state.update { it.copy(myLocation = fix, currentLocation = current) }
+        currentLocationExpiry?.cancel()
+        currentLocationExpiry = current?.let {
+            viewModelScope.launch {
+                delay(maxAge - age + 1)
+                _state.update { s -> if (s.currentLocation == fix) s.copy(currentLocation = null) else s }
             }
         }
     }
@@ -544,6 +569,15 @@ class MapViewModel(
         const val CAMERA_SAVE_DEBOUNCE_MS = 800L
         const val DEFAULT_MARKER_COLOR = 0xFF00897B
         const val LOCATE_ZOOM = 15.0
+
+        /**
+         * A fix older than this does not stand for where the user is now (like the platform's «current location», which
+         * accepts cached fixes up to about a minute old); the next fresh fix usually arrives within seconds.
+         */
+        const val CURRENT_LOCATION_MAX_AGE_MS = 60_000L
+
+        /** Approximate location: Android's 10-minute minimum interval for such apps plus a margin. */
+        const val APPROXIMATE_LOCATION_MAX_AGE_MS = 12 * 60_000L
 
         /** Width (dp) the accuracy circle of a rough fix may take on screen: fits a phone next to the map controls. */
         private const val ACCURACY_CIRCLE_DP = 280.0

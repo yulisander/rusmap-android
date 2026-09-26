@@ -646,7 +646,8 @@ fun searchActions(
         }
 
         override fun pickMyLocation() {
-            val fix = mapState.myLocation
+            // Only a current fix: an old last-known one would start the route where the user was, not where they are.
+            val fix = mapState.currentLocation
             when {
                 fix != null -> applyPick(Waypoint(fix.point, myLocationLabel))
                 !mapState.hasLocationPermission -> requestLocation()

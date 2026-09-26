@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.advanceUntilIdle
+import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
@@ -65,8 +66,15 @@ class MapViewModelTest {
 
     private fun offlinePackage(format: TileFormat) = OfflinePackage("p1", "Сеул офлайн", null, "© Тестовые данные", format, 5, 14, null, 1_000, 0)
 
-    private fun TestScope.createVm(): MapViewModel {
-        val vm = MapViewModel(settings, favorites, shortcuts, providers, style, location, online, offlineMaps) { 1_700_000_000_000L }
+    private fun TestScope.createVm(clocksFollowTestTime: Boolean = false): MapViewModel {
+        val vm = if (clocksFollowTestTime) {
+            MapViewModel(
+                settings, favorites, shortcuts, providers, style, location, online, offlineMaps,
+                elapsedRealtimeClock = { testScheduler.currentTime },
+            ) { 1_700_000_000_000L + testScheduler.currentTime }
+        } else {
+            MapViewModel(settings, favorites, shortcuts, providers, style, location, online, offlineMaps) { 1_700_000_000_000L }
+        }
         vm.setDarkTheme(false)
         advanceUntilIdle()
         return vm
@@ -250,6 +258,63 @@ class MapViewModelTest {
         assertEquals(MapViewModel.LOCATE_ZOOM, MapViewModel.locateZoom(12.0, precise), "street level for a precise fix")
         assertEquals(17.0, MapViewModel.locateZoom(17.0, precise), "a closer zoom is kept")
         assertEquals(MapViewModel.LOCATE_ZOOM, MapViewModel.locateZoom(12.0, precise.copy(accuracyMeters = null)))
+    }
+
+    @Test
+    fun `an old last-known fix moves the puck but is not taken for where the user is now`() = runTest(main.dispatcher) {
+        // Field QA: right after launch a pin at the user's position said «870 м от вас», nearby pharmacies were listed
+        // from 1,7 км instead of 900 м, and a route from «Моё местоположение» started off-route: the platform's last
+        // known fix, emitted first, was 26 minutes old.
+        location.permission = true
+        val vm = createVm(clocksFollowTestTime = true)
+        vm.onForeground()
+        runCurrent()
+        val old = GeoPoint(37.5610, 126.9750)
+        val now = testScheduler.currentTime
+        location.fixes.emit(LocationFix(old, 5f, null, null, timeMillis = 1_700_000_000_000L + now - 26 * 60_000L, elapsedRealtimeMillis = now - 26 * 60_000L))
+        runCurrent()
+        with(vm.state.value) {
+            assertFalse(distanceFromMe, "distances from a 26-minute-old fix are not presented as «от вас»")
+            assertEquals(camera.target, distanceReference)
+            assertNull(currentLocation, "not a route start for «Моё местоположение»")
+            assertEquals(old, myLocation?.point, "the puck still shows the last known position")
+        }
+
+        val here = GeoPoint(37.5547, 126.9707)
+        location.fixes.emit(LocationFix(here, 5f, null, null, timeMillis = 1_700_000_000_000L + now, elapsedRealtimeMillis = now))
+        runCurrent()
+        with(vm.state.value) {
+            assertEquals(here, currentLocation?.point)
+            assertTrue(distanceFromMe)
+            assertEquals(here, distanceReference)
+        }
+
+        // No newer fix for longer than the limit (signal lost indoors, app in the background): not current any more.
+        advanceTimeBy(MapViewModel.CURRENT_LOCATION_MAX_AGE_MS - 1_000)
+        assertEquals(here, vm.state.value.currentLocation?.point)
+        advanceTimeBy(2_000)
+        assertNull(vm.state.value.currentLocation)
+        assertEquals(here, vm.state.value.myLocation?.point)
+        vm.onBackground()
+    }
+
+    @Test
+    fun `approximate location stays current between the platform's rare updates`() = runTest(main.dispatcher) {
+        // Emulator QA: with approximate location only, Android throttles RusMap to one fix per 10 minutes
+        // («(COARSE) Request[@+10m0s0ms]»); a one-minute limit showed «от центра карты» for good.
+        location.permission = true
+        location.precise = false
+        val vm = createVm(clocksFollowTestTime = true)
+        vm.onForeground()
+        runCurrent()
+        val now = testScheduler.currentTime
+        val rough = GeoPoint(37.5547, 126.9707)
+        location.fixes.emit(LocationFix(rough, 2_000f, null, null, timeMillis = 1_700_000_000_000L + now - 5 * 60_000L, elapsedRealtimeMillis = now - 5 * 60_000L))
+        runCurrent()
+        assertTrue(vm.state.value.distanceFromMe, "a 5-minute-old approximate fix is the latest there will be")
+        advanceTimeBy(MapViewModel.APPROXIMATE_LOCATION_MAX_AGE_MS - 5 * 60_000L + 1_000)
+        assertFalse(vm.state.value.distanceFromMe, "but not once the next one is overdue")
+        vm.onBackground()
     }
 
     @Test

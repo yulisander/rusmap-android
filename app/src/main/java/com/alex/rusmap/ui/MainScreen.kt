@@ -199,7 +199,7 @@ fun rememberMainViewModels(): MainViewModels = MainViewModels(
     map = rusMapViewModel { c ->
         MapViewModel(
             c.settingsRepository, c.favoritesRepository, c.shortcutsRepository, c.providerRegistry,
-            c.styleLoader, c.locationClient, c.connectivity.isOnline, c.offlinePackages, c.wallClock,
+            c.styleLoader, c.locationClient, c.connectivity.isOnline, c.offlinePackages, c.elapsedRealtimeClock, c.wallClock,
         )
     },
     search = rusMapViewModel { c ->
@@ -394,7 +394,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
 
     fun routeTo(place: Place) {
         vms.route.setDestination(place.toWaypoint(unnamed))
-        if (routeState.origin == null) mapState.myLocation?.let { vms.route.setOriginToMyLocation(it, myLocationLabel) }
+        if (routeState.origin == null) mapState.currentLocation?.let { vms.route.setOriginToMyLocation(it, myLocationLabel) }
         vms.map.closeSheet()
         tab = MainTab.ROUTE
     }
@@ -517,7 +517,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             is DeepLink.Route -> {
                 fun LabeledPoint.toWaypoint() = Waypoint(point, label ?: CoordinateFormatter.decimal(point, 4))
                 vms.route.openLink(
-                    origin = link.from?.toWaypoint() ?: mapState.myLocation?.let { Waypoint(it.point, myLocationLabel) },
+                    origin = link.from?.toWaypoint() ?: mapState.currentLocation?.let { Waypoint(it.point, myLocationLabel) },
                     via = link.via.map { it.toWaypoint() },
                     destination = link.to.toWaypoint(),
                     mode = link.mode,
