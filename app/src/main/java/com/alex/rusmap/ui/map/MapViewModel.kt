@@ -99,6 +99,9 @@ class MapViewModel(
     private var resultsJob: Job? = null
     private var locationJob: Job? = null
     private var currentLocationExpiry: Job? = null
+
+    /** «Моё местоположение» was asked for before any fix was known: the next fix answers that request. */
+    private var locateAwaitingFix = false
     private var foreground = false
 
     private data class StyleRequest(
@@ -275,11 +278,15 @@ class MapViewModel(
         if (next == FollowMode.FOLLOW) {
             // The map follows the puck, which may show an old last-known fix: then it says so instead of passing it off
             // as the current position.
-            _state.value.myLocation?.let { fix ->
+            val fix = _state.value.myLocation
+            if (fix == null) {
+                locateAwaitingFix = true
+            } else {
                 moveCamera(CameraAction.MoveTo(fix.point, locateZoom(_state.value.camera.zoom, fix)))
                 if (_state.value.currentLocation == null) showMessage(MapMessage.LocationNotCurrent)
             }
         }
+        if (next == FollowMode.NONE) locateAwaitingFix = false
         if (next == FollowMode.NONE) moveCamera(CameraAction.ResetNorth)
     }
 
@@ -295,6 +302,7 @@ class MapViewModel(
             return
         }
         startLocationUpdates()
+        locateAwaitingFix = _state.value.myLocation == null
         _state.update { it.copy(followMode = FollowMode.FOLLOW) }
     }
 
@@ -311,7 +319,14 @@ class MapViewModel(
                 onLocationFix(fix)
                 if (first && _state.value.followMode == FollowMode.FOLLOW) {
                     moveCamera(CameraAction.MoveTo(fix.point, locateZoom(_state.value.camera.zoom, fix)))
-                    if (_state.value.currentLocation == null) showMessage(MapMessage.LocationNotCurrent)
+                }
+                // Only an explicit request gets the remark: coming back to the app while following restarts updates
+                // with the last known fix, often a few minutes old, and a fresh one follows within seconds.
+                if (locateAwaitingFix) {
+                    locateAwaitingFix = false
+                    if (_state.value.currentLocation == null && _state.value.followMode != FollowMode.NONE) {
+                        showMessage(MapMessage.LocationNotCurrent)
+                    }
                 }
                 first = false
             }

@@ -328,6 +328,36 @@ class MapViewModelTest {
     }
 
     @Test
+    fun `only a request for my location gets the remark about an old fix`() = runTest(main.dispatcher) {
+        // Self-review of the remark: coming back to the app while following restarts location updates with the last
+        // known fix, minutes old after a while in the background; the remark then came on every return although a fresh
+        // fix follows within a second, and it was already wrong by then.
+        location.permission = true
+        val vm = createVm(clocksFollowTestTime = true)
+        vm.onForeground()
+        runCurrent()
+        vm.onMyLocationPressed() // no fix known yet: the first one answers the request
+        val now = testScheduler.currentTime
+        val here = GeoPoint(37.5547, 126.9707)
+        location.fixes.emit(LocationFix(here, 5f, null, null, timeMillis = 1_700_000_000_000L + now - 26 * 60_000L, elapsedRealtimeMillis = now - 26 * 60_000L))
+        runCurrent()
+        assertEquals(MapMessage.LocationNotCurrent, vm.state.value.message, "the answer to the request is an old fix")
+        vm.onMessageShown()
+        location.fixes.emit(LocationFix(here, 5f, null, null, timeMillis = 1_700_000_000_000L + now, elapsedRealtimeMillis = now))
+        runCurrent()
+        assertNull(vm.state.value.message)
+
+        vm.onBackground()
+        advanceTimeBy(5 * 60_000L)
+        vm.onForeground() // the last known fix, now five minutes old, is delivered first
+        runCurrent()
+        assertEquals(FollowMode.FOLLOW, vm.state.value.followMode)
+        assertNull(vm.state.value.currentLocation)
+        assertNull(vm.state.value.message, "no remark when nobody asked")
+        vm.onBackground()
+    }
+
+    @Test
     fun `approximate location stays current between the platform's rare updates`() = runTest(main.dispatcher) {
         // Emulator QA: with approximate location only, Android throttles RusMap to one fix per 10 minutes
         // («(COARSE) Request[@+10m0s0ms]»); a one-minute limit showed «от центра карты» for good.
