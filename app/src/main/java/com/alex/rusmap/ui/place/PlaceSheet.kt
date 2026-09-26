@@ -289,7 +289,12 @@ private fun ActionRow(icon: ImageVector, label: String, onClick: () -> Unit) {
     }
 }
 
-/** Title/note/group editor used when saving a place ([isNew]) and when editing a favourite. */
+/**
+ * Title/note/group editor used when saving a place ([isNew]) and when editing a favourite.
+ *
+ * The typed values survive recreation. [stateKey] saves them under fixed keys, for callers that may show the dialog
+ * from another place in the composition after a rotation (null: keys follow the position, as usual).
+ */
 @Composable
 fun FavoriteEditorDialog(
     isNew: Boolean,
@@ -299,10 +304,11 @@ fun FavoriteEditorDialog(
     groups: List<FavoriteGroup>,
     onDismiss: () -> Unit,
     onSave: (title: String, note: String, groupId: Long?) -> Unit,
+    stateKey: String? = null,
 ) {
-    var title by rememberSaveable { mutableStateOf(initialTitle) }
-    var note by rememberSaveable { mutableStateOf(initialNote) }
-    var groupId by rememberSaveable { mutableStateOf(initialGroupId) }
+    var title by rememberSaveable(key = stateKey?.let { "$it.title" }) { mutableStateOf(initialTitle) }
+    var note by rememberSaveable(key = stateKey?.let { "$it.note" }) { mutableStateOf(initialNote) }
+    var groupId by rememberSaveable(key = stateKey?.let { "$it.group" }) { mutableStateOf(initialGroupId) }
     val titleError = title.isBlank()
     AlertDialog(
         onDismissRequest = onDismiss,

@@ -8,17 +8,21 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.assertWidthIsAtLeast
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasSetTextAction
+import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.StateRestorationTester
 import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithContentDescription
@@ -28,6 +32,8 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.SavedStateHandle
@@ -36,12 +42,17 @@ import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.model.AppSettings
 import com.alex.rusmap.core.domain.model.Avoidance
 import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.model.FavoriteGroup
+import com.alex.rusmap.core.domain.model.FavoritePlace
 import com.alex.rusmap.core.domain.model.FeatureAvailability
 import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.GroupColor
+import com.alex.rusmap.core.domain.model.GroupIcon
 import com.alex.rusmap.core.domain.model.PlaceNames
 import com.alex.rusmap.core.domain.model.RouteCapabilities
 import com.alex.rusmap.core.domain.model.RouteHistoryEntry
 import com.alex.rusmap.core.domain.model.SearchHistoryEntry
+import com.alex.rusmap.core.domain.model.Shortcut
 import com.alex.rusmap.core.domain.model.TravelMode
 import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.core.domain.model.Waypoint
@@ -59,6 +70,9 @@ import com.alex.rusmap.testing.FakeOfflineMaps
 import com.alex.rusmap.testing.FakeProviderSource
 import com.alex.rusmap.testing.FakeStyleSource
 import com.alex.rusmap.ui.common.OneShotMessageEffect
+import com.alex.rusmap.ui.favorites.FavoritesActions
+import com.alex.rusmap.ui.favorites.FavoritesScreen
+import com.alex.rusmap.ui.favorites.FavoritesViewModel
 import com.alex.rusmap.ui.history.HistoryScreen
 import com.alex.rusmap.ui.history.HistoryUiState
 import com.alex.rusmap.ui.history.HistoryViewModel
@@ -508,6 +522,111 @@ class ComposeScreensTest {
             assertEquals(null, purpose!!.value)
             assertEquals(null, page!!.value)
         }
+    }
+
+    private val noFavoritesActions = object : FavoritesActions {
+        override fun showOnMap(favorite: FavoritePlace) = Unit
+        override fun routeTo(favorite: FavoritePlace) = Unit
+        override fun showShortcut(shortcut: Shortcut) = Unit
+        override fun routeToShortcut(shortcut: Shortcut) = Unit
+    }
+
+    /**
+     * Favourites the way a rotated phone shows them: after each emulated restore the screen is composed again in the
+     * other host, because a phone in landscape is wide enough for the side pane. [vm] is read at every composition, so
+     * a test can swap it to emulate process death (a new view model that loads the lists again).
+     */
+    private class RotatingFavorites(val repository: FakeFavoritesRepository, var vm: FavoritesViewModel) {
+        var inPane = false // A plain var: only read when the content is composed again after a restore.
+    }
+
+    private fun setRotatingFavorites(tester: StateRestorationTester, screen: RotatingFavorites) {
+        tester.setContent {
+            val vm = screen.vm
+            val state by vm.state.collectAsState()
+            RusMapTheme(darkTheme = false) {
+                if (screen.inPane) {
+                    androidx.compose.foundation.layout.Row {
+                        androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.width(400.dp)) {
+                            FavoritesScreen(state, vm, noFavoritesActions)
+                        }
+                    }
+                } else {
+                    androidx.compose.material3.Surface { FavoritesScreen(state, vm, noFavoritesActions) }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun favoriteEditorSurvivesRotationAndProcessDeath() {
+        // Emulator QA (QA-040): Избранное → «Ещё» → «Изменить», a new title typed, rotation → the editor closed and the
+        // typed title was lost. The rotated phone also shows the screen in the side pane (another composition position).
+        val repository = FakeFavoritesRepository().apply {
+            favorites.value = listOf(FavoritePlace(1, null, "Namdaemun", "", GeoPoint(37.5597, 126.9752), null, null, null, 0, 0))
+        }
+        val screen = RotatingFavorites(repository, FavoritesViewModel(repository, FakeShortcutsRepository()))
+        val tester = StateRestorationTester(compose)
+        setRotatingFavorites(tester, screen)
+        val titleField = hasSetTextAction() and hasText("Название")
+        compose.onNodeWithContentDescription("Ещё").performClick()
+        compose.onNodeWithText("Изменить").performClick()
+        compose.onNode(titleField).performTextReplacement("NamdaemunMoy")
+
+        screen.inPane = true
+        tester.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Изменить место").assertIsDisplayed()
+        compose.onNode(titleField).assert(hasText("NamdaemunMoy"))
+
+        // Back to portrait after Android ended the app in the background: a new view model loads the places again.
+        screen.inPane = false
+        screen.vm = FavoritesViewModel(repository, FakeShortcutsRepository())
+        tester.emulateSavedInstanceStateRestore()
+        compose.onNodeWithText("Изменить место").assertIsDisplayed()
+        compose.onNode(titleField).assert(hasText("NamdaemunMoy"))
+        compose.onNodeWithText("Сохранить").performClick()
+        compose.runOnIdle { assertEquals(listOf("NamdaemunMoy"), repository.favorites.value.map { it.title }) }
+        assertEquals(0, compose.onAllNodesWithText("Изменить место").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun groupDialogsSurviveRotation() {
+        // Same class as QA-040: the group name dialog and the delete confirmation were kept in plain `remember`.
+        val repository = FakeFavoritesRepository().apply {
+            groups.value = listOf(FavoriteGroup(7, "Поездка", GroupColor.TEAL, GroupIcon.STAR, 0, 0))
+        }
+        val screen = RotatingFavorites(repository, FavoritesViewModel(repository, FakeShortcutsRepository()))
+        val tester = StateRestorationTester(compose)
+        setRotatingFavorites(tester, screen)
+        val nameField = hasSetTextAction() and hasText("Название группы")
+        fun rotate() {
+            screen.inPane = !screen.inPane
+            tester.emulateSavedInstanceStateRestore()
+        }
+
+        // A new group: the typed name stays and it is still a new group.
+        compose.onNodeWithText("Новая группа").performClick()
+        compose.onNode(nameField).performTextInput("Пусан")
+        rotate()
+        compose.onNode(nameField).assert(hasText("Пусан"))
+        compose.onNodeWithText("Сохранить").performClick()
+        compose.runOnIdle { assertEquals(listOf("Поездка", "Пусан"), repository.groups.value.map { it.name }) }
+
+        // An existing group: the dialog still edits that group.
+        compose.onNodeWithText("Поездка").performClick()
+        compose.onNodeWithText("Изменить группу").performClick()
+        compose.onNode(nameField).performTextReplacement("Поездка 2")
+        rotate()
+        compose.onNode(nameField).assert(hasText("Поездка 2"))
+        compose.onNodeWithText("Сохранить").performClick()
+        compose.runOnIdle { assertEquals(listOf("Поездка 2", "Пусан"), repository.groups.value.map { it.name }) }
+
+        // The delete confirmation stays open for the same group.
+        compose.onNodeWithText("Удалить группу").performClick()
+        rotate()
+        compose.onNodeWithText("Удалить группу «Поездка 2»? Места из неё останутся в избранном без группы.").assertIsDisplayed()
+        compose.onNodeWithText("Удалить").performClick()
+        compose.runOnIdle { assertEquals(listOf("Пусан"), repository.groups.value.map { it.name }) }
     }
 
     @Test

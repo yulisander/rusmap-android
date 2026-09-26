@@ -49,6 +49,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.Saver
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -85,9 +86,13 @@ interface FavoritesActions {
 
 @Composable
 fun FavoritesScreen(state: FavoritesUiState, vm: FavoritesViewModel, actions: FavoritesActions) {
-    var groupEditor by remember { mutableStateOf<GroupEditorTarget?>(null) }
-    var editing by remember { mutableStateOf<FavoritePlace?>(null) }
-    var deletingGroup by remember { mutableStateOf<FavoriteGroup?>(null) }
+    // Open dialogs survive recreation (rotation, process death), saved by id under fixed keys: a phone turned to
+    // landscape also moves this screen from the full-screen tab into the side pane, where position-based keys differ.
+    var groupEditor by rememberSaveable(key = "favorites.groupEditor", stateSaver = GroupEditorTargetSaver) {
+        mutableStateOf<GroupEditorTarget?>(null)
+    }
+    var editingId by rememberSaveable(key = "favorites.editing") { mutableStateOf<Long?>(null) }
+    var deletingGroupId by rememberSaveable(key = "favorites.deletingGroup") { mutableStateOf<Long?>(null) }
     val groupsById = state.groups.associateBy { it.id }
     LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = 24.dp)) {
         item {
@@ -135,12 +140,12 @@ fun FavoritesScreen(state: FavoritesUiState, vm: FavoritesViewModel, actions: Fa
         if (selectedGroup != null) {
             item {
                 Row(Modifier.padding(horizontal = 16.dp, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    TextButton(onClick = { groupEditor = GroupEditorTarget(selectedGroup) }) {
+                    TextButton(onClick = { groupEditor = GroupEditorTarget(selectedGroup.id) }) {
                         Icon(Icons.Filled.Edit, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.favorites_edit_group))
                     }
-                    TextButton(onClick = { deletingGroup = selectedGroup }) {
+                    TextButton(onClick = { deletingGroupId = selectedGroup.id }) {
                         Icon(Icons.Filled.Delete, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(stringResource(R.string.favorites_delete_group))
@@ -166,49 +171,61 @@ fun FavoritesScreen(state: FavoritesUiState, vm: FavoritesViewModel, actions: Fa
                 group = favorite.groupId?.let { groupsById[it] },
                 onShow = { actions.showOnMap(favorite) },
                 onRoute = { actions.routeTo(favorite) },
-                onEdit = { editing = favorite },
+                onEdit = { editingId = favorite.id },
                 onDelete = { vm.deleteFavorite(favorite) },
             )
             HorizontalDivider()
         }
     }
+    // After process death the dialogs wait for the lists to load; a place or group that is gone shows none.
     groupEditor?.let { target ->
-        GroupEditorDialog(
-            initial = target.group,
-            onDismiss = { groupEditor = null },
-            onSave = { name, color, icon ->
-                val group = target.group
-                if (group == null) vm.createGroup(name, color, icon) else vm.updateGroup(group.copy(name = name, color = color, icon = icon))
-                groupEditor = null
-            },
-        )
+        val group = target.groupId?.let { groupsById[it] }
+        if (target.groupId == null || group != null) {
+            GroupEditorDialog(
+                initial = group,
+                stateKey = "favorites.group.${target.groupId ?: "new"}",
+                onDismiss = { groupEditor = null },
+                onSave = { name, color, icon ->
+                    if (group == null) vm.createGroup(name, color, icon) else vm.updateGroup(group.copy(name = name, color = color, icon = icon))
+                    groupEditor = null
+                },
+            )
+        }
     }
-    editing?.let { favorite ->
+    editingId?.let { id -> state.favorites.firstOrNull { it.id == id } }?.let { favorite ->
         FavoriteEditorDialog(
             isNew = false,
             initialTitle = favorite.title,
             initialNote = favorite.note,
             initialGroupId = favorite.groupId,
             groups = state.groups,
-            onDismiss = { editing = null },
+            onDismiss = { editingId = null },
             onSave = { title, note, groupId ->
                 vm.updateFavorite(favorite.copy(title = title, note = note, groupId = groupId))
-                editing = null
+                editingId = null
             },
+            stateKey = "favorites.edit.${favorite.id}",
         )
     }
-    deletingGroup?.let { group ->
+    deletingGroupId?.let { groupsById[it] }?.let { group ->
         ConfirmDialog(
             title = stringResource(R.string.favorites_delete_group),
             text = stringResource(R.string.favorites_delete_group_confirm, group.name),
             confirmLabel = stringResource(R.string.action_delete),
             onConfirm = { vm.deleteGroup(group) },
-            onDismiss = { deletingGroup = null },
+            onDismiss = { deletingGroupId = null },
         )
     }
 }
 
-private data class GroupEditorTarget(val group: FavoriteGroup?)
+/** The group dialog: a new group (no id) or the group with [groupId]. */
+private data class GroupEditorTarget(val groupId: Long?)
+
+/** Saves the target as "new" or the group id. */
+private val GroupEditorTargetSaver: Saver<GroupEditorTarget?, String> = Saver(
+    save = { target -> target?.let { it.groupId?.toString() ?: "new" } },
+    restore = { saved -> if (saved == "new") GroupEditorTarget(null) else saved.toLongOrNull()?.let { GroupEditorTarget(it) } },
+)
 
 @Composable
 private fun ShortcutsRow(shortcuts: Map<ShortcutKind, Shortcut>, actions: FavoritesActions, onClear: (ShortcutKind) -> Unit) {
@@ -317,10 +334,16 @@ private fun FavoriteRow(
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun GroupEditorDialog(initial: FavoriteGroup?, onDismiss: () -> Unit, onSave: (String, GroupColor, GroupIcon) -> Unit) {
-    var name by rememberSaveable { mutableStateOf(initial?.name.orEmpty()) }
-    var color by rememberSaveable { mutableStateOf(initial?.color ?: GroupColor.TEAL) }
-    var icon by rememberSaveable { mutableStateOf(initial?.icon ?: GroupIcon.STAR) }
+fun GroupEditorDialog(
+    initial: FavoriteGroup?,
+    onDismiss: () -> Unit,
+    onSave: (String, GroupColor, GroupIcon) -> Unit,
+    stateKey: String? = null,
+) {
+    // Fixed keys ([stateKey]) keep the typed values when the dialog comes back elsewhere, see FavoriteEditorDialog.
+    var name by rememberSaveable(key = stateKey?.let { "$it.name" }) { mutableStateOf(initial?.name.orEmpty()) }
+    var color by rememberSaveable(key = stateKey?.let { "$it.color" }) { mutableStateOf(initial?.color ?: GroupColor.TEAL) }
+    var icon by rememberSaveable(key = stateKey?.let { "$it.icon" }) { mutableStateOf(initial?.icon ?: GroupIcon.STAR) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(stringResource(if (initial == null) R.string.favorites_new_group else R.string.favorites_edit_group)) },
