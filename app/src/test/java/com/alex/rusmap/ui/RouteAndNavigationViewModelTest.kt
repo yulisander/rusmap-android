@@ -272,6 +272,7 @@ class NavigationViewModelTest {
         val route = testLRoute()
         val offshore = Waypoint(GeoMath.destination(route.geometry.last(), 0.0, 1_100.0), "Море")
         vm.start(route, offshore)
+        assertEquals("Конец маршрута", vm.state.value.route?.steps?.last()?.instruction, "the last step as shown on the way")
         vm.setSpeed(8)
         advanceUntilIdle()
         with(vm.state.value) {
@@ -280,6 +281,8 @@ class NavigationViewModelTest {
         }
         assertEquals("Маршрут закончился: ближе дорог нет. До точки назначения 1,1 километра.", voice.spoken.last())
         assertFalse(NavigationViewModel.ARRIVED_SPEECH in voice.spoken)
+        assertTrue(voice.spoken.any { it.startsWith("Через") && it.endsWith("маршрут закончится") }, voice.spoken.toString())
+        assertFalse(voice.spoken.any { "прибудете" in it }, voice.spoken.toString())
     }
 
     @Test

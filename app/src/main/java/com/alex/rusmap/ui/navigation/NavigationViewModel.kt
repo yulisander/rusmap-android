@@ -190,7 +190,8 @@ class NavigationViewModel(
     /** Starts the simulated preview (kept under this name for existing callers). */
     fun start(route: Route, destination: Waypoint) = startSimulation(route, destination)
 
-    fun startSimulation(route: Route, destination: Waypoint, via: List<Waypoint> = emptyList()) {
+    fun startSimulation(planned: Route, destination: Waypoint, via: List<Waypoint> = emptyList()) {
+        val route = planned.endingFor(destination)
         beginSession()
         engine = GuidanceEngine(route, GuidanceConfig.SIMULATION)
         clearSavedSession()
@@ -229,7 +230,8 @@ class NavigationViewModel(
      *   asked for again from the first fix at once, instead of announcing its first turn and «Вы отклонились от маршрута»
      *   for a route they never took.
      */
-    fun startLive(route: Route, destination: Waypoint, via: List<Waypoint> = emptyList(), fromMyLocation: Boolean = false): Boolean {
+    fun startLive(planned: Route, destination: Waypoint, via: List<Waypoint> = emptyList(), fromMyLocation: Boolean = false): Boolean {
+        val route = planned.endingFor(destination)
         if (!locationSource.hasPermission()) {
             showMessage(NavMessage.LocationPermissionRequired)
             return false
@@ -628,6 +630,17 @@ class NavigationViewModel(
         }
     }
 
+    /**
+     * A route that stops short of the destination (see [NavUiState.arrivedShortOfMeters]) does not end «in the
+     * destination»: its last step reads «Конец маршрута», announced as «Через 300 метров маршрут закончится».
+     */
+    private fun Route.endingFor(destination: Waypoint): Route {
+        val end = geometry.lastOrNull() ?: return this
+        val last = steps.lastOrNull()?.takeIf { it.maneuver.type == ManeuverType.ARRIVE } ?: return this
+        if (GeoMath.distanceMeters(end, destination.point) < RouteUiState.FAR_FROM_ROUTE_METERS) return this
+        return copy(steps = steps.dropLast(1) + last.copy(instruction = END_OF_ROUTE_TEXT, spokenInstruction = END_OF_ROUTE_SPOKEN))
+    }
+
     /** How far the destination lies beyond the end of the route, when that is worth telling (see [arrivedShortOfMeters]). */
     private fun NavUiState.shortOfDestinationMeters(): Double? {
         val end = route?.geometry?.lastOrNull() ?: return null
@@ -661,7 +674,7 @@ class NavigationViewModel(
         )
         val result = providerSource.current().routes.route(request)
         if (token != session) return // stopped or restarted while the request was running
-        val newRoute = (result as? Outcome.Success)?.value?.let(RouteSelection::normalize)?.firstOrNull()
+        val newRoute = (result as? Outcome.Success)?.value?.let(RouteSelection::normalize)?.firstOrNull()?.endingFor(destination)
         if (newRoute != null) {
             engine?.replaceRoute(newRoute)
             distanceAlong = 0.0
@@ -791,6 +804,10 @@ class NavigationViewModel(
         const val START_SPEECH = "Начинаем симуляцию маршрута."
         const val START_LIVE_SPEECH = "Начинаем навигацию."
         const val ARRIVED_SPEECH = GuidanceEngine.ARRIVED_SPEECH
+
+        /** The last step of a route that stops short of the destination: shown, and announced ahead. */
+        const val END_OF_ROUTE_TEXT = "Конец маршрута"
+        const val END_OF_ROUTE_SPOKEN = "маршрут закончится"
 
         /** Instead of [ARRIVED_SPEECH] at the end of a route that stops short of the destination. */
         fun endOfRouteSpeech(shortOfMeters: Double) =
