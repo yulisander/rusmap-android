@@ -184,6 +184,43 @@ class MapViewModelTest {
     }
 
     @Test
+    fun `offline, a category repeated around the area just searched answers from that area's cache`() = runTest(main.dispatcher) {
+        // Emulator QA: «Аптеки» online at zoom 17 (two results), the fit zoomed out, then offline «Аптеки» again → «Нет
+        // соединения…»: the repeat asked for another area, and only the first one was in the cache.
+        val vm = createVm()
+        val first = BoundingBox(37.552, 126.968, 37.557, 126.973)
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.5545, 126.9705), 17.0), first, 0.5)
+        val pharmacies = listOf(testPlace("a", "Аптека 1", 37.553, 126.969), testPlace("b", "Аптека 2", 37.556, 126.972))
+        poi.result = Outcome.Success(pharmacies)
+        vm.onCategorySelected(PoiCategory.PHARMACY)
+        advanceUntilIdle()
+
+        val fitted = BoundingBox(37.550, 126.966, 37.559, 126.975)
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.5545, 126.9705), 16.3), fitted, 0.8)
+        poi.answer = { _, area -> if (area == first) Outcome.Success(pharmacies, DataOrigin.CACHED) else Outcome.Failure(AppError.Network) }
+        vm.onCategorySelected(PoiCategory.PHARMACY)
+        advanceUntilIdle()
+        with(assertNotNull(vm.state.value.results)) {
+            assertNull(error, "the answer from the cache, not «Нет соединения»")
+            assertEquals(2, places.size)
+            assertEquals(DataOrigin.CACHED, origin, "said to come from the cache")
+        }
+        assertEquals(listOf(first, fitted, first), poi.calls.map { it.second })
+
+        // Online nothing changes: the map as it is is asked for.
+        poi.answer = null
+        vm.onCategorySelected(PoiCategory.PHARMACY)
+        advanceUntilIdle()
+        assertEquals(fitted, poi.calls.last().second)
+        // Offline somewhere else: the honest error.
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.51, 127.035), 15.0), BoundingBox(37.50, 127.02, 37.52, 127.05), 2.0)
+        poi.answer = { _, _ -> Outcome.Failure(AppError.Network) }
+        vm.onCategorySelected(PoiCategory.PHARMACY)
+        advanceUntilIdle()
+        assertEquals(AppError.Network, vm.state.value.results?.error)
+    }
+
+    @Test
     fun `category search on a huge area asks to zoom in without a request`() = runTest(main.dispatcher) {
         val vm = createVm()
         vm.onCameraIdle(CameraPosition(GeoPoint(36.5, 127.5), 6.0), BoundingBox(33.0, 124.0, 39.0, 131.0), 2000.0)

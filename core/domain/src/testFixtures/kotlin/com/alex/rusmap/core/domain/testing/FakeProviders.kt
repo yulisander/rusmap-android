@@ -83,6 +83,9 @@ class FakePoiProvider(
     override val info: ProviderInfo = FAKE_PROVIDER_INFO
     val calls = mutableListOf<Pair<PoiCategory, BoundingBox>>()
 
+    /** Answers per request when set (e.g. a cached area vs. a new one while offline); otherwise [result]. */
+    var answer: ((PoiCategory, BoundingBox) -> Outcome<List<Place>>)? = null
+
     override suspend fun nearby(
         category: PoiCategory,
         area: BoundingBox,
@@ -90,7 +93,7 @@ class FakePoiProvider(
         limit: Int,
     ): Outcome<List<Place>> {
         calls += category to area
-        return result
+        return answer?.invoke(category, area) ?: result
     }
 }
 

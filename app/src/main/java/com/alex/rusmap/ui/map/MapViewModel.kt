@@ -114,6 +114,10 @@ class MapViewModel(
 
     /** Guidance or its preview drives the camera (tilted, heading-up): that camera is not kept for the next start. */
     private var navigationCamera = false
+
+    /** The area of the last category search that found something, per category (see [onCategorySelected]). */
+    private var lastCategoryArea: Pair<PoiCategory, BoundingBox>? = null
+
     private var foreground = false
 
     private data class StyleRequest(
@@ -583,9 +587,24 @@ class MapViewModel(
         closeSheet()
         _state.update { it.copy(results = ResultsState(ResultsKind.CATEGORY, null, category, loading = true)) }
         resultsJob = viewModelScope.launch {
-            val result = NearbySearchUseCase { providerSource.current().poi }(category, area, _state.value.camera.target)
+            val search = NearbySearchUseCase { providerSource.current().poi }
+            var answer = search(category, area, _state.value.camera.target)
+            var answered = area
+            // No network: the results fit moved the map, so the same category asks for another area than the one just
+            // searched. Around that area its answer is still in the cache — shown as such rather than «Нет соединения».
+            val earlier = lastCategoryArea?.takeIf { (c, a) -> c == category && a != area && area.center in a }?.second
+            val failed = answer as? Outcome.Failure
+            if (earlier != null && (failed?.error == AppError.Network || failed?.error == AppError.Timeout)) {
+                val cached = search(category, earlier, _state.value.camera.target)
+                if (cached is Outcome.Success) {
+                    answer = cached
+                    answered = earlier
+                }
+            }
+            val result = answer
             when (result) {
                 is Outcome.Success -> {
+                    if (result.value.isNotEmpty()) lastCategoryArea = category to answered
                     _state.update { it.copy(results = it.results?.copy(loading = false, places = result.value, origin = result.origin)) }
                     if (result.value.isEmpty()) showMessage(MapMessage.NearbyEmpty) else fitTo(result.value)
                 }
