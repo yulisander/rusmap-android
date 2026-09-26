@@ -27,6 +27,7 @@ import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SportsScore
 import androidx.compose.material.icons.filled.Stop
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilledIconButton
@@ -36,6 +37,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -52,6 +54,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.DialogProperties
 import com.alex.rusmap.R
 import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.core.domain.route.VoiceAvailability
@@ -305,4 +308,30 @@ private fun StatusLine(icon: ImageVector, text: String, actionLabel: String?, on
             if (actionLabel != null) TextButton(onClick = onAction) { Text(actionLabel) }
         }
     }
+}
+
+/**
+ * Offers to continue live navigation that Android interrupted (process death). It steps aside while [hidden] (the
+ * precise-location rationale or the permission request of «Продолжить» is on screen) and while a snackbar is shown:
+ * a message about continuing (precise location missing, location off, no fix, no route) must stay readable and its
+ * action reachable. Under the dialog's scrim a tap on «Настройки» dismissed the dialog and discarded the session, so a
+ * tap outside no longer does; only «Не нужно» or Back discard it.
+ */
+@Composable
+fun InterruptedNavigationDialog(
+    session: InterruptedSession,
+    snackbar: SnackbarHostState,
+    hidden: Boolean,
+    onResume: () -> Unit,
+    onDismiss: () -> Unit,
+) {
+    if (hidden || snackbar.currentSnackbarData != null) return
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(stringResource(R.string.nav_interrupted_title)) },
+        text = { Text(stringResource(R.string.nav_interrupted_text, session.destination.label)) },
+        confirmButton = { TextButton(onClick = onResume) { Text(stringResource(R.string.nav_interrupted_resume)) } },
+        dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.nav_interrupted_dismiss)) } },
+        properties = DialogProperties(dismissOnClickOutside = false),
+    )
 }

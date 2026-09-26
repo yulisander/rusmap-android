@@ -102,6 +102,7 @@ import com.alex.rusmap.ui.map.MapEvent
 import com.alex.rusmap.ui.map.MapMessage
 import com.alex.rusmap.ui.map.MapViewModel
 import com.alex.rusmap.ui.map.OverlayColors
+import com.alex.rusmap.ui.navigation.InterruptedNavigationDialog
 import com.alex.rusmap.ui.navigation.NavMessage
 import com.alex.rusmap.ui.navigation.NavigationViewModel
 import com.alex.rusmap.ui.panorama.PanoramaScreen
@@ -274,6 +275,8 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     var showLocationRationale by rememberSaveable { mutableStateOf(false) }
     var showNavigationRationale by rememberSaveable { mutableStateOf(false) }
     var pendingNavigationRouteId by rememberSaveable { mutableStateOf<String?>(null) }
+    // «Продолжить» on an interrupted session waits for the precise-location permission (rationale + system request).
+    var pendingNavigationResume by rememberSaveable { mutableStateOf(false) }
     var confirmDemo by rememberSaveable { mutableStateOf(false) }
     // Map height covered by the route planner (top) and results panel (bottom), measured on phones for camera fits.
     var routeObscured by remember { mutableStateOf<Pair<Dp, Dp>?>(null) }
@@ -338,6 +341,16 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         }
     }
 
+    /** Continues a session that Android interrupted; like starting, it needs precise location, asked for in context. */
+    fun resumeInterruptedNavigation() {
+        if (container.locationClient.hasPrecisePermission()) {
+            vms.navigation.resumeInterrupted()
+        } else {
+            pendingNavigationResume = true
+            showNavigationRationale = true
+        }
+    }
+
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) { result ->
         val granted = result.values.any { it }
         val activity = context.findActivity()
@@ -345,15 +358,18 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_FINE_LOCATION) &&
             !ActivityCompat.shouldShowRequestPermissionRationale(activity, Manifest.permission.ACCESS_COARSE_LOCATION)
         val navigationRouteId = pendingNavigationRouteId
+        val resumeNavigation = pendingNavigationResume
         pendingNavigationRouteId = null
-        vms.map.onLocationPermissionResult(granted, permanently, announce = navigationRouteId == null)
-        if (navigationRouteId != null) {
+        pendingNavigationResume = false
+        vms.map.onLocationPermissionResult(granted, permanently, announce = navigationRouteId == null && !resumeNavigation)
+        if (navigationRouteId != null || resumeNavigation) {
             // The route itself lives in RouteViewModel (kept across recreation); start it only if it is still selected.
             val route = routeState.selectedRoute?.takeIf { it.id == navigationRouteId }
             when {
                 !granted -> scope.launch { snackbar.showSnackbar(resources.getString(R.string.nav_permission_denied)) }
                 // Approximate location kept in the system dialog: asking again right away would only repeat the dialog.
                 result[Manifest.permission.ACCESS_FINE_LOCATION] != true -> showPreciseLocationRequired()
+                resumeNavigation -> vms.navigation.resumeInterrupted()
                 route != null -> startLiveNavigation(route)
             }
         }
@@ -942,6 +958,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             onDismissRequest = {
                 showNavigationRationale = false
                 pendingNavigationRouteId = null
+                pendingNavigationResume = false
             },
             title = { Text(stringResource(R.string.nav_permission_title)) },
             text = { Text(stringResource(R.string.nav_permission_text)) },
@@ -955,6 +972,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                 TextButton(onClick = {
                     showNavigationRationale = false
                     pendingNavigationRouteId = null
+                    pendingNavigationResume = false
                 }) { Text(stringResource(R.string.location_rationale_not_now)) }
             },
         )
@@ -962,16 +980,13 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
 
     val interrupted = navState.interrupted
     if (interrupted != null && !navState.active && !navState.resuming) {
-        AlertDialog(
-            onDismissRequest = vms.navigation::dismissInterrupted,
-            title = { Text(stringResource(R.string.nav_interrupted_title)) },
-            text = { Text(stringResource(R.string.nav_interrupted_text, interrupted.destination.label)) },
-            confirmButton = {
-                TextButton(onClick = vms.navigation::resumeInterrupted) { Text(stringResource(R.string.nav_interrupted_resume)) }
-            },
-            dismissButton = {
-                TextButton(onClick = vms.navigation::dismissInterrupted) { Text(stringResource(R.string.nav_interrupted_dismiss)) }
-            },
+        InterruptedNavigationDialog(
+            session = interrupted,
+            snackbar = snackbar,
+            // Waits for the rationale and the permission request of «Продолжить», and for a message about continuing.
+            hidden = showNavigationRationale || pendingNavigationResume || navState.message != null,
+            onResume = ::resumeInterruptedNavigation,
+            onDismiss = vms.navigation::dismissInterrupted,
         )
     }
 

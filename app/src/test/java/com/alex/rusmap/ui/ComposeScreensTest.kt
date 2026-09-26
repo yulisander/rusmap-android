@@ -2,12 +2,15 @@ package com.alex.rusmap.ui
 
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.width
+import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.MutableState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshots.Snapshot
 import androidx.compose.ui.platform.LocalDensity
@@ -56,6 +59,8 @@ import com.alex.rusmap.ui.common.OneShotMessageEffect
 import com.alex.rusmap.ui.map.MapUiState
 import com.alex.rusmap.ui.map.MapViewModel
 import com.alex.rusmap.ui.map.PlaceSheet
+import com.alex.rusmap.ui.navigation.InterruptedNavigationDialog
+import com.alex.rusmap.ui.navigation.InterruptedSession
 import com.alex.rusmap.ui.navigation.NavUiState
 import com.alex.rusmap.ui.navigation.NavigationActions
 import com.alex.rusmap.ui.navigation.NavigationOverlay
@@ -84,6 +89,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 import kotlinx.coroutines.flow.flowOf
+import kotlinx.coroutines.launch
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -380,6 +386,65 @@ class ComposeScreensTest {
         assertEquals(1, consumed, "consumed once, so it is not repeated after recreation")
         compose.mainClock.advanceTimeBy(10_000)
         assertEquals(0, compose.onAllNodesWithText("Доступ к геолокации не предоставлен").fetchSemanticsNodes().size)
+    }
+
+    @Test
+    fun interruptedNavigationDialogStepsAsideForItsMessages() {
+        // Field QA (QA-033): «Продолжить» with only approximate location posted «Для навигации нужна точная геолокация»
+        // under the dialog's scrim; a tap on its «Настройки» hit the scrim and discarded the interrupted session.
+        val snackbar = SnackbarHostState()
+        var hidden by mutableStateOf(false)
+        var dismissed = 0
+        var settingsOpened = 0
+        compose.mainClock.autoAdvance = false
+        compose.setContent {
+            val scope = rememberCoroutineScope()
+            RusMapTheme(darkTheme = false) {
+                androidx.compose.foundation.layout.Box(androidx.compose.ui.Modifier.fillMaxSize()) {
+                    SnackbarHost(snackbar)
+                    InterruptedNavigationDialog(
+                        session = InterruptedSession(Waypoint(GeoPoint(37.5599, 126.9753), "Намдэмун"), TravelMode.WALK),
+                        snackbar = snackbar,
+                        hidden = hidden,
+                        onResume = {
+                            scope.launch {
+                                val result = snackbar.showSnackbar(
+                                    "Для навигации нужна точная геолокация",
+                                    actionLabel = "Настройки",
+                                    duration = SnackbarDuration.Long,
+                                )
+                                if (result == SnackbarResult.ActionPerformed) settingsOpened++
+                            }
+                        },
+                        onDismiss = { dismissed++ },
+                    )
+                }
+            }
+        }
+        fun settle() {
+            Snapshot.sendApplyNotifications()
+            repeat(5) { compose.mainClock.advanceTimeByFrame() }
+        }
+        fun dialogs() = compose.onAllNodesWithText("Навигация была прервана").fetchSemanticsNodes().size
+        settle()
+        compose.onNodeWithText("Навигация была прервана").assertIsDisplayed()
+        compose.onNodeWithText("Продолжить").performClick()
+        settle()
+        compose.onNodeWithText("Для навигации нужна точная геолокация").assertIsDisplayed()
+        assertEquals(0, dialogs(), "the dialog must not cover the message about continuing (its action must be reachable)")
+        compose.onNodeWithText("Настройки").performClick()
+        settle()
+        assertEquals(1, settingsOpened)
+        assertEquals(0, dismissed, "the interrupted session is kept")
+        compose.onNodeWithText("Навигация была прервана").assertIsDisplayed()
+        // The precise-location rationale or the system permission request for it is on screen: the dialog waits.
+        hidden = true
+        settle()
+        assertEquals(0, dialogs())
+        hidden = false
+        settle()
+        compose.onNodeWithText("Навигация была прервана").assertIsDisplayed()
+        assertEquals(0, dismissed)
     }
 
     @Test
