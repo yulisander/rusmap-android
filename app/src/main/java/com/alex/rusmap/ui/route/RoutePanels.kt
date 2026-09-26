@@ -66,6 +66,7 @@ import com.alex.rusmap.R
 import com.alex.rusmap.core.domain.geo.PolylineCodec
 import com.alex.rusmap.core.domain.model.Avoidance
 import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.model.ManeuverType
 import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.TransitItinerary
 import com.alex.rusmap.core.domain.model.TransitVehicle
@@ -335,7 +336,9 @@ private fun RoutesContent(
             style = MaterialTheme.typography.titleSmall,
             modifier = Modifier.padding(horizontal = 16.dp).semantics { heading() },
         )
-        selected.steps.forEach { step ->
+        selected.steps.forEachIndexed { index, step ->
+            // A route that stops short of the destination does not end in it (as guidance says on the way).
+            val endsShort = farEndMeters != null && index == selected.steps.lastIndex && step.maneuver.type == ManeuverType.ARRIVE
             Row(
                 Modifier
                     .fillMaxWidth()
@@ -345,7 +348,11 @@ private fun RoutesContent(
             ) {
                 Icon(maneuverIcon(step.maneuver.type, step.maneuver.modifier), contentDescription = null)
                 Spacer(Modifier.width(12.dp))
-                Text(step.instruction, style = MaterialTheme.typography.bodyMedium, modifier = Modifier.weight(1f))
+                Text(
+                    if (endsShort) stringResource(R.string.route_step_end) else step.instruction,
+                    style = MaterialTheme.typography.bodyMedium,
+                    modifier = Modifier.weight(1f),
+                )
                 if (step.distanceMeters > 0) {
                     Spacer(Modifier.width(8.dp))
                     Text(formatDistance(step.distanceMeters, units), style = MaterialTheme.typography.labelMedium)

@@ -353,10 +353,15 @@ class ComposeScreensTest {
             compose.onAllNodesWithText("Маршрут начинается", substring = true).fetchSemanticsNodes().size,
             "120 m from the start is the usual way to a door",
         )
+        // The steps end with «Конец маршрута», as guidance says on the way — not «Вы прибыли в пункт назначения».
+        compose.onNodeWithText("Показать шаги").performScrollTo().performClick()
+        compose.onNodeWithText("Конец маршрута").performScrollTo().assertIsDisplayed()
+        assertEquals(0, compose.onAllNodesWithText("Вы прибыли в пункт назначения").fetchSemanticsNodes().size)
 
         state = state.copy(origin = Waypoint(GeoMath.destination(start, 180.0, 800.0), "Лес"), destination = Waypoint(end, "Вокзал"))
         compose.onNodeWithText("Маршрут начинается в 800 м от точки отправления: ближе дорог нет.").assertIsDisplayed()
         assertEquals(0, compose.onAllNodesWithText("Маршрут заканчивается", substring = true).fetchSemanticsNodes().size)
+        compose.onNodeWithText("Вы прибыли в пункт назначения").performScrollTo().assertIsDisplayed()
     }
 
     @Test

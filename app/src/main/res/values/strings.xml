@@ -232,6 +232,7 @@
     <string name="route_limitations">Без учёта пробок. Время в пути — оценка поставщика OSRM.</string>
     <string name="route_starts_far">Маршрут начинается в %1$s от точки отправления: ближе дорог нет.</string>
     <string name="route_ends_far">Маршрут заканчивается в %1$s от точки назначения: ближе дорог нет.</string>
+    <string name="route_step_end">Конец маршрута</string>
     <string name="route_provider_attribution">Маршруты: OSRM (FOSSGIS), данные © участники OpenStreetMap</string>
     <string name="route_saved_offline">Сохранённый маршрут из истории (без сети). Нажмите «Повторить», чтобы пересчитать.</string>
     <string name="route_my_location_unknown">Местоположение ещё не определено. Попробуйте через несколько секунд или выберите точку вручную.</string>

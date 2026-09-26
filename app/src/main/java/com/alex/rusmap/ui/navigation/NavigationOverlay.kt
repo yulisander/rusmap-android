@@ -53,6 +53,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.DialogProperties
 import com.alex.rusmap.R
@@ -96,11 +97,11 @@ fun NavigationOverlay(state: NavUiState, units: UnitSystem, actions: NavigationA
     BoxWithConstraints(Modifier.fillMaxSize().safeDrawingPadding()) {
         // A phone in landscape (often in a car mount): stacked above and below the map, the guidance cards and the
         // controls left only a thin strip of it. There they share a side column and the rest of the map stays visible.
-        if (maxWidth > maxHeight && maxHeight < SIDE_LAYOUT_MAX_HEIGHT) {
+        if (navigationUsesSideColumn(maxWidth, maxHeight)) {
             Column(
                 Modifier
                     .align(Alignment.TopStart)
-                    .width(minOf(maxWidth * 0.45f, 420.dp))
+                    .width(navigationSideColumnWidth(maxWidth))
                     .fillMaxHeight()
                     .verticalScroll(rememberScrollState())
                     .padding(12.dp),
@@ -122,6 +123,11 @@ fun NavigationOverlay(state: NavUiState, units: UnitSystem, actions: NavigationA
 }
 
 private val SIDE_LAYOUT_MAX_HEIGHT = 480.dp
+
+/** A landscape phone: the guidance cards and controls share a side column ([navigationSideColumnWidth]) at the left. */
+internal fun navigationUsesSideColumn(width: Dp, height: Dp) = width > height && height < SIDE_LAYOUT_MAX_HEIGHT
+
+internal fun navigationSideColumnWidth(width: Dp) = minOf(width * 0.45f, 420.dp)
 
 /** Mode banner, GPS status (live), the next manoeuvre and the one after it. */
 @Composable

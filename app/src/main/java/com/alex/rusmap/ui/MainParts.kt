@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CloudOff
 import androidx.compose.material.icons.filled.GridOn
@@ -27,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -89,6 +92,8 @@ import com.alex.rusmap.ui.navigation.NavUiState
 import com.alex.rusmap.ui.navigation.NavigationActions
 import com.alex.rusmap.ui.navigation.NavigationOverlay
 import com.alex.rusmap.ui.navigation.NavigationViewModel
+import com.alex.rusmap.ui.navigation.navigationSideColumnWidth
+import com.alex.rusmap.ui.navigation.navigationUsesSideColumn
 import com.alex.rusmap.ui.place.PlaceActions
 import com.alex.rusmap.ui.place.PlaceCard
 import com.alex.rusmap.ui.route.MyLocationPoint
@@ -178,7 +183,7 @@ fun MapLayer(
         navigationBearing = if (navState.active) navState.position?.bearing else null,
         fitPadding = fitPadding,
         navigationFit = joinArea,
-        navigationFitPadding = PaddingValues(start = 40.dp, top = 210.dp, end = 40.dp, bottom = 230.dp),
+        navigationFitPadding = navigationFitPadding(),
         contentDescription = stringResource(R.string.map_content_description),
         listener = object : MapHostListener {
             override fun onMapClick(point: GeoPoint, featureId: String?) = vm.onMapClick(point, featureId)
@@ -191,6 +196,21 @@ fun MapLayer(
         },
         modifier = Modifier.fillMaxSize(),
     )
+}
+
+/** Room the guidance overlay takes (see NavigationOverlay): a side column on a landscape phone, else top and bottom. */
+@Composable
+private fun navigationFitPadding(): PaddingValues {
+    val size = LocalWindowInfo.current.containerSize
+    return with(LocalDensity.current) {
+        val width = size.width.toDp()
+        val height = size.height.toDp()
+        if (navigationUsesSideColumn(width, height)) {
+            PaddingValues(start = navigationSideColumnWidth(width) + 24.dp, top = 24.dp, end = 40.dp, bottom = 24.dp)
+        } else {
+            PaddingValues(start = 40.dp, top = 210.dp, end = 40.dp, bottom = 230.dp)
+        }
+    }
 }
 
 @Composable
@@ -502,8 +522,10 @@ fun RoutePane(
     onShare: () -> Unit,
     onEnableDemo: () -> Unit,
 ) {
+    // Scrolls as a whole: on a phone in landscape the planner card took nearly all of the pane's height, and the results
+    // with «Начать навигацию» were left a strip of a few dozen dp.
     Column(
-        Modifier.fillMaxSize().statusBarsPadding().padding(8.dp),
+        Modifier.fillMaxSize().verticalScroll(rememberScrollState()).statusBarsPadding().padding(8.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         RoutePlannerCard(state = routeState, actions = routePlannerActions(routeVm, onPick))
@@ -512,7 +534,6 @@ fun RoutePane(
                 state = routeState,
                 units = units,
                 actions = routeResultActions(routeVm, onFitRoute, onStartNavigation, onStartPreview, onShare, onEnableDemo),
-                modifier = Modifier.weight(1f, fill = false),
                 maxHeight = PANE_LIST_MAX_HEIGHT,
             )
         }
