@@ -561,7 +561,9 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     // Frame each newly computed or selected route (also routes reopened from history).
     val routeKey = routeState.selectedRoute?.id ?: (routeState.result as? RouteResult.SavedOffline)?.entry?.id?.let { "saved-$it" }
     LaunchedEffect(routeKey) {
-        if (routeKey == null) return@LaunchedEffect
+        // During guidance the navigation camera owns the map: a rotation re-runs this effect, and the fit of the whole
+        // route replaced the guidance view until the next different fix.
+        if (routeKey == null || navState.active) return@LaunchedEffect
         routeBounds(routeState)?.let { vms.map.moveCamera(CameraAction.FitBounds(it, maxZoom = 17.0)) }
     }
 
