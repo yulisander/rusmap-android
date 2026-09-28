@@ -5,7 +5,10 @@ import com.alex.rusmap.core.domain.error.AppErrorException
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.util.RateLimiter
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.suspendCancellableCoroutine
+import kotlinx.coroutines.withContext
 import okhttp3.CacheControl
 import okhttp3.Call
 import okhttp3.Callback
@@ -36,11 +39,17 @@ data class HttpAnswer(val code: Int, val body: String, val origin: DataOrigin, v
  *  4. network failure → stale cached copy (marked [DataOrigin.CACHED]) or [AppError.Network]/[AppError.Timeout].
  * A fresh cached answer is marked [DataOrigin.CACHED] as well while [isOnline] says there is no network, so that it is
  * not presented as live. Cancellation of the coroutine cancels the OkHttp call.
+ *
+ * Reading an answer (and the disk cache) happens on [io], never on the caller's thread: view models call from the main
+ * thread, and when a server closes the connection after its answer, finishing the body writes to the TLS socket —
+ * Android then ends the app with `NetworkOnMainThreadException` (seen with Overpass on 2026-09-28). Only the wait for the
+ * rate limiter stays on the caller's dispatcher.
  */
 class HttpGateway(
     private val client: OkHttpClient,
     /** Whether the device has a network now (on Android: the default network has internet access). */
     private val isOnline: () -> Boolean = { true },
+    private val io: CoroutineDispatcher = Dispatchers.IO,
 ) {
 
     /**
@@ -59,11 +68,11 @@ class HttpGateway(
         val request = Request.Builder().url(url).header("Accept", accept).get()
             .apply { if (live) cacheControl(CacheControl.Builder().noCache().noStore().build()) }
             .build()
-        val fresh = if (live) null else cacheOnly(request, allowStale = false)
+        val fresh = if (live) null else withContext(io) { cacheOnly(request, allowStale = false) }
         if (fresh != null) return Outcome.Success(if (markCachedWhileOffline) fresh.copy(origin = cachedOrigin()) else fresh)
         return try {
             limiter?.acquire()
-            val (answer, retryAfter) = client.newCall(request).await().use { it.read(DataOrigin.LIVE) }
+            val (answer, retryAfter) = withContext(io) { client.newCall(request).await().use { it.read(DataOrigin.LIVE) } }
             if (answer.code == 429) {
                 val seconds = retryAfter ?: DEFAULT_COOL_DOWN_SECONDS
                 limiter?.coolDown(seconds * 1000)
@@ -76,7 +85,7 @@ class HttpGateway(
         } catch (e: AppErrorException) {
             Outcome.Failure(e.error)
         } catch (e: IOException) {
-            val stale = if (live) null else cacheOnly(request, allowStale = true)
+            val stale = if (live) null else withContext(io) { cacheOnly(request, allowStale = true) }
             when {
                 stale != null -> Outcome.Success(stale.copy(origin = DataOrigin.CACHED))
                 e is InterruptedIOException -> Outcome.Failure(AppError.Timeout)

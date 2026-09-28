@@ -6,7 +6,13 @@ import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.util.RateLimiter
+import kotlinx.coroutines.DelicateCoroutinesApi
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.newSingleThreadContext
 import kotlinx.coroutines.test.runTest
+import kotlinx.coroutines.withContext
+import okhttp3.Call
+import okhttp3.EventListener
 import okhttp3.mockwebserver.MockResponse
 import okhttp3.mockwebserver.MockWebServer
 import org.junit.After
@@ -25,6 +31,29 @@ class HttpGatewayTest {
 
     @Before fun start() = server.start()
     @After fun stop() = runCatching { server.shutdown() }.let { }
+
+    @OptIn(DelicateCoroutinesApi::class, ExperimentalCoroutinesApi::class)
+    @Test
+    fun `the answer is read off the caller's thread, also when the server closes the connection`() = runTest {
+        // Emulator, 2026-09-28: Overpass closed the connection after its answer, finishing the body on the main thread
+        // wrote to the TLS socket there, and Android ended the app with NetworkOnMainThreadException.
+        server.enqueue(jsonResponse("""{"ok":true}""").setHeader("Connection", "close"))
+        var readOn: String? = null
+        val client = testClient().newBuilder().eventListener(object : EventListener() {
+            override fun responseBodyEnd(call: Call, byteCount: Long) {
+                readOn = Thread.currentThread().name
+            }
+        }).build()
+        val caller = newSingleThreadContext("caller") // stands in for the main thread of a view model
+        val result = try {
+            withContext(caller) { HttpGateway(client).get(server.url("/x"), limiter = null) }
+        } finally {
+            caller.close()
+        }
+        assertEquals("""{"ok":true}""", assertIs<Outcome.Success<com.alex.rusmap.core.data.http.HttpAnswer>>(result).value.body)
+        val thread = readOn
+        assertTrue(thread != null && !thread.startsWith("caller"), "read on $thread")
+    }
 
     @Test
     fun `sends identifying user agent and returns body`() = runTest {

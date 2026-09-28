@@ -139,6 +139,7 @@ import com.alex.rusmap.ui.settings.ProvidersPage
 import com.alex.rusmap.ui.settings.SettingsMessage
 import com.alex.rusmap.ui.settings.SettingsViewModel
 import com.alex.rusmap.ui.settings.TransferPage
+import com.alex.rusmap.ui.signals.SignalMapInputs
 import com.alex.rusmap.ui.signals.TrafficSignalsPage
 import com.alex.rusmap.ui.signals.TrafficSignalsViewModel
 import com.alex.rusmap.ui.transit.TransitScreen
@@ -319,10 +320,20 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             vms.signals.onBackground()
         }
     }
-    // Signal countdowns need the user's current position, the map's zoom and — under live guidance — the route's direction.
-    val guidanceBearing = navState.position?.bearing?.takeIf { navState.active && navState.mode == NavMode.LIVE }
-    LaunchedEffect(mapState.currentLocation, mapState.camera.zoom, guidanceBearing) {
-        vms.signals.onMapInputs(mapState.currentLocation, mapState.camera.zoom, guidanceBearing)
+    // Traffic lights follow the map (its centre, area and zoom) and, under live guidance, the user and the route's direction.
+    val liveGuidance = navState.active && navState.mode == NavMode.LIVE
+    val guidanceBearing = navState.position?.bearing?.takeIf { liveGuidance }
+    LaunchedEffect(mapState.currentLocation, mapState.camera.zoom, mapState.camera.target, mapState.visibleArea, liveGuidance, guidanceBearing) {
+        vms.signals.onMapInputs(
+            SignalMapInputs(
+                fix = mapState.currentLocation,
+                zoom = mapState.camera.zoom,
+                center = mapState.camera.target,
+                visibleArea = mapState.visibleArea,
+                guidance = liveGuidance,
+                routeBearing = guidanceBearing,
+            ),
+        )
     }
     // Live guidance runs only while the app is visible (no background navigation): stop/start follow onStop/onStart.
     LifecycleStartEffect(Unit) {
@@ -841,6 +852,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                         },
                         vm = vms.map,
                         signals = signalsState.markers.takeIf { signalsState.enabled }.orEmpty(),
+                        staticSignals = signalsState.staticSignals.takeIf { signalsState.enabled }.orEmpty(),
                     )
                     when {
                         navState.active -> NavigationLayer(navState, settings.unitSystem, vms.navigation) {

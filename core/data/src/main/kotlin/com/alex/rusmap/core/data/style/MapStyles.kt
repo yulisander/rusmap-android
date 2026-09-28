@@ -34,12 +34,19 @@ object MapStyles {
 
     /**
      * The RusMap colours for a choice: [MapStyleChoice.AUTO] (the default) paints the provider's style with the day or
-     * night palette; a provider style chosen by name is shown as its authors made it.
+     * night palette; a provider style chosen by name keeps its authors' colours (only its borders change, see [borders]).
      */
     fun palette(choice: MapStyleChoice, darkTheme: Boolean): MapPalette? = when (choice) {
         MapStyleChoice.AUTO -> if (darkTheme) MapPalette.NIGHT else MapPalette.DAY
         else -> null
     }
+
+    /**
+     * The border colours for a choice, so that countries are told apart in every style: those of the palette, and for a
+     * provider style chosen by name the day or the night ones by how dark the style itself is.
+     */
+    fun borders(choice: MapStyleChoice, darkTheme: Boolean): BoundaryColors =
+        (palette(choice, darkTheme) ?: if (isDark(resolve(choice, darkTheme))) MapPalette.NIGHT else MapPalette.DAY).boundaries
 }
 
 /** Facts about a style needed by the map layer (3D buildings support). */
@@ -70,6 +77,18 @@ object StyleInspector {
                 ?.get("id")?.jsonPrimitive?.contentOrNull,
         )
     }
+
+    /**
+     * The topmost layer of the base map that is not a label ([layers]: id and type, bottom to top; the app's own
+     * `rusmap-…` layers do not count). Roads, bridges, buildings and borders lie at or below it, only labels above:
+     * symbols that belong on the ground go right above it. (The first label layer is no such place: OpenFreeMap Dark has
+     * its first label under all roads, Liberty its one-way arrows under the bridges.)
+     */
+    fun groundTop(layers: List<Pair<String, String>>): String? =
+        layers.lastOrNull { (id, type) -> type != "symbol" && !id.startsWith(APP_LAYER_PREFIX) }?.first
+
+    /** Prefix of the layers RusMap adds to a style. */
+    const val APP_LAYER_PREFIX = "rusmap-"
 }
 
 /**

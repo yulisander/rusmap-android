@@ -15,6 +15,7 @@ import com.alex.rusmap.core.domain.model.ServiceAlert
 import com.alex.rusmap.core.domain.model.SignalSite
 import com.alex.rusmap.core.domain.model.SignalSnapshot
 import com.alex.rusmap.core.domain.model.SignalSourceStatus
+import com.alex.rusmap.core.domain.model.StaticSignal
 import com.alex.rusmap.core.domain.model.TrafficSegment
 import com.alex.rusmap.core.domain.model.TransitArrival
 import com.alex.rusmap.core.domain.model.TransitItinerary
@@ -137,6 +138,17 @@ interface TrafficSignalProvider {
 
     /** The live state of [sites] as the source reports it now. */
     suspend fun signals(sites: List<SignalSite>): Outcome<SignalSnapshot>
+}
+
+/** Where traffic lights stand (OpenStreetMap): static positions only, never a phase or a time. */
+interface StaticSignalProvider {
+    val info: ProviderInfo
+
+    /**
+     * The traffic lights of [area] and a little around it (a source that works by tiles answers with its whole tiles,
+     * so that a map moved a little already has them). The caller asks only for street-level areas.
+     */
+    suspend fun signalsIn(area: BoundingBox): Outcome<List<StaticSignal>>
 }
 
 /** Street-level imagery (Roadview-like). */

@@ -159,8 +159,17 @@ class StylePainterTest {
         assertEquals(MapPalette.DAY, MapStyles.palette(MapStyleChoice.AUTO, darkTheme = false))
         assertEquals(MapPalette.NIGHT, MapStyles.palette(MapStyleChoice.AUTO, darkTheme = true))
         listOf(MapStyleChoice.LIBERTY, MapStyleChoice.BRIGHT, MapStyleChoice.POSITRON, MapStyleChoice.DARK, MapStyleChoice.FIORD)
-            .forEach { assertNull(MapStyles.palette(it, darkTheme = false), "$it is shown as its authors made it") }
+            .forEach { assertNull(MapStyles.palette(it, darkTheme = false), "$it keeps its authors' colours") }
         assertEquals("not json", StylePainter.paint("not json", MapPalette.DAY))
+        // Borders are RusMap's in every style: by the theme for the default, by the style's own darkness otherwise.
+        assertEquals(MapPalette.DAY.boundaries, MapStyles.borders(MapStyleChoice.AUTO, darkTheme = false))
+        assertEquals(MapPalette.NIGHT.boundaries, MapStyles.borders(MapStyleChoice.AUTO, darkTheme = true))
+        listOf(MapStyleChoice.LIBERTY, MapStyleChoice.BRIGHT, MapStyleChoice.POSITRON).forEach {
+            assertEquals(MapPalette.DAY.boundaries, MapStyles.borders(it, darkTheme = true), "$it")
+        }
+        listOf(MapStyleChoice.DARK, MapStyleChoice.FIORD).forEach {
+            assertEquals(MapPalette.NIGHT.boundaries, MapStyles.borders(it, darkTheme = false), "$it")
+        }
     }
 
     @Test

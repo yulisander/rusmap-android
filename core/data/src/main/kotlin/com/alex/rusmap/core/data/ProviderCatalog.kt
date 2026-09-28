@@ -54,14 +54,25 @@ object ProviderCatalog {
             "от 3 символов, позиция для приоритета результатов округляется примерно до 1 км.",
     )
 
+    val OSM_TRAFFIC_SIGNALS = ProviderInfo(
+        id = "osm-traffic-signals",
+        displayName = "Светофоры OpenStreetMap (Overpass API)",
+        attribution = "Светофоры: © участники OpenStreetMap (ODbL), Overpass API",
+        termsUrl = "https://dev.overpass-api.de/overpass-doc/en/preface/commons.html",
+        limitations = "Только положение светофоров, без цвета и времени. Запрашиваются тайлами на крупном масштабе " +
+            "(от 15), с паузой после движения карты, не чаще 1 запроса в 5 секунд; хранятся на устройстве неделю. " +
+            "Покрытие зависит от разметки OpenStreetMap.",
+    )
+
     val SEOUL_TDATA_SIGNALS = ProviderInfo(
         id = "seoul-tdata-signals",
         displayName = "Сигналы светофоров Сеула (T-DATA, C-ITS)",
         attribution = "Сигналы светофоров: Seoul T-DATA (서울교통빅데이터플랫폼), CC BY",
         termsUrl = "https://t-data.seoul.go.kr/userguide/trafficpolicy.do",
         limitations = "Нужен собственный бесплатный ключ T-DATA (ввод в «Ещё → Светофоры»). Ключ разработки — 1 000 " +
-            "запросов в сутки, рабочий — 100 000; один запрос — один перекрёсток впереди. Покрытие — перекрёстки C-ITS " +
-            "Сеула. Данные справочные: возможны задержки и перерывы, таймер показывается только по свежим данным.",
+            "запросов в сутки, рабочий — 100 000; один запрос — один перекрёсток: впереди при ведении или у центра карты " +
+            "при просмотре (масштаб 16+). Покрытие — перекрёстки C-ITS Сеула. Данные справочные: возможны задержки и " +
+            "перерывы, таймер показывается только по свежим данным.",
     )
 
     val DEMO = ProviderInfo(
@@ -72,5 +83,5 @@ object ProviderCatalog {
         limitations = "Не являются реальными данными. Не используйте для поездок.",
     )
 
-    val all: List<ProviderInfo> = listOf(OPENFREEMAP, NOMINATIM, OSRM_FOSSGIS, OVERPASS, PHOTON, SEOUL_TDATA_SIGNALS)
+    val all: List<ProviderInfo> = listOf(OPENFREEMAP, NOMINATIM, OSRM_FOSSGIS, OVERPASS, PHOTON, OSM_TRAFFIC_SIGNALS, SEOUL_TDATA_SIGNALS)
 }

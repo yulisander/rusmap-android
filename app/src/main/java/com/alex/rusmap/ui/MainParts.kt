@@ -49,6 +49,7 @@ import com.alex.rusmap.core.domain.model.MapStyleChoice
 import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.SignalSourceStatus
+import com.alex.rusmap.core.domain.model.StaticSignal
 import com.alex.rusmap.core.domain.model.ShortcutKind
 import com.alex.rusmap.core.domain.model.TravelMode
 import com.alex.rusmap.core.domain.model.UnitSystem
@@ -113,6 +114,7 @@ import com.alex.rusmap.ui.search.PickTarget
 import com.alex.rusmap.ui.search.SearchActions
 import com.alex.rusmap.ui.search.SearchPurpose
 import com.alex.rusmap.ui.signals.signalDescription
+import com.alex.rusmap.ui.signals.staticSignalDescription
 
 /** Floating cards stay readable on tablets instead of stretching across the whole map. */
 private val PANEL_MAX_WIDTH = 640.dp
@@ -132,8 +134,10 @@ fun MapLayer(
     colors: OverlayColors,
     fitPadding: PaddingValues,
     vm: MapViewModel,
-    /** Traffic signal countdowns to draw (fresh live data for the user's approach only). */
+    /** Live traffic-signal countdowns to draw (fresh data only). */
     signals: List<SignalMarker> = emptyList(),
+    /** Traffic lights from OpenStreetMap: positions only. */
+    staticSignals: List<StaticSignal> = emptyList(),
 ) {
     if (mapState.initialCamera == null) return
     val resources = LocalResources.current
@@ -178,6 +182,7 @@ fun MapLayer(
         buildings3d = mapState.settings.buildings3d,
         // Only while a category's results are open (and not under guidance): the ordinary map stays uncluttered.
         searchArea = mapState.results?.anchor?.takeIf { !navState.active }?.let { SearchAreaOverlay(it.point, it.radiusMeters) },
+        staticSignals = staticSignals,
     )
     MapLibreHost(
         startCamera = mapState.camera,
@@ -197,6 +202,7 @@ fun MapLayer(
         contentDescription = stringResource(R.string.map_content_description),
         signals = signals,
         describeSignal = { marker -> signalDescription(resources, marker) },
+        describeStaticSignal = { signal, center -> staticSignalDescription(resources, signal, center, mapState.settings.unitSystem) },
         listener = object : MapHostListener {
             override fun onMapClick(point: GeoPoint, featureId: String?) = vm.onMapClick(point, featureId)
             override fun onMapLongClick(point: GeoPoint) = vm.onMapLongPress(point)

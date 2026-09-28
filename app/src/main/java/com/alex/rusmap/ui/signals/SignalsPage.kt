@@ -2,9 +2,12 @@ package com.alex.rusmap.ui.signals
 
 import android.content.res.Resources
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -22,6 +25,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalResources
@@ -36,8 +40,13 @@ import com.alex.rusmap.R
 import com.alex.rusmap.core.data.ProviderCatalog
 import com.alex.rusmap.core.data.signal.SeoulSignalProvider
 import com.alex.rusmap.core.domain.error.AppError
+import com.alex.rusmap.core.domain.geo.GeoMath
+import com.alex.rusmap.core.domain.model.DataOrigin
+import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.SignalPhase
 import com.alex.rusmap.core.domain.model.SignalSourceStatus
+import com.alex.rusmap.core.domain.model.StaticSignal
+import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.core.domain.signal.SignalFreshness
 import com.alex.rusmap.core.domain.signal.SignalMarker
 import com.alex.rusmap.data.signals.SignalKeyStore
@@ -48,23 +57,63 @@ import com.alex.rusmap.ui.common.SectionHeader
 import com.alex.rusmap.ui.common.SwitchRow
 import com.alex.rusmap.ui.common.errorMessage
 import com.alex.rusmap.ui.common.formatDateTime
+import com.alex.rusmap.ui.common.formatDistance
 import com.alex.rusmap.ui.settings.MorePageScaffold
 import kotlinx.coroutines.launch
 
 /** T-DATA's page for the signal API (key application and documentation). */
 private const val TDATA_API_PAGE = "https://t-data.seoul.go.kr/dataprovide/trafficdataviewopenapi.do?data_id=10381"
 
-/** What TalkBack reads for a countdown marker: the colour in words and the seconds left. */
-fun signalDescription(resources: Resources, marker: SignalMarker): String = resources.getString(
-    R.string.signal_marker_description,
-    resources.getString(
+/**
+ * What TalkBack reads for a countdown marker: the colour in words and the seconds left — under guidance as the signal
+ * ahead, when browsing with the arm its approach comes from («подъезд с севера»).
+ */
+fun signalDescription(resources: Resources, marker: SignalMarker): String {
+    val phase = resources.getString(
         when (marker.phase) {
             SignalPhase.RED -> R.string.signal_phase_red
             SignalPhase.YELLOW -> R.string.signal_phase_yellow
             SignalPhase.GREEN -> R.string.signal_phase_green
         },
-    ),
-    resources.getQuantityString(R.plurals.signal_seconds, marker.secondsLeft, marker.secondsLeft),
+    )
+    val seconds = resources.getQuantityString(R.plurals.signal_seconds, marker.secondsLeft, marker.secondsLeft)
+    return if (marker.ahead) {
+        resources.getString(R.string.signal_marker_description, phase, seconds)
+    } else {
+        resources.getString(R.string.signal_marker_arm_description, resources.getString(armRes(marker.travelBearingDegrees)), phase, seconds)
+    }
+}
+
+/** The arm an approach comes from: traffic travelling south (180°) comes from the north. */
+internal fun armRes(travelBearingDegrees: Double): Int {
+    val from = Math.floorMod(Math.round(travelBearingDegrees + 180.0).toInt(), 360)
+    return ARMS[Math.floorMod(Math.round(from / 45.0).toInt(), 8)]
+}
+
+private val ARMS = listOf(
+    R.string.signal_from_north, R.string.signal_from_north_east, R.string.signal_from_east, R.string.signal_from_south_east,
+    R.string.signal_from_south, R.string.signal_from_south_west, R.string.signal_from_west, R.string.signal_from_north_west,
+)
+
+/** Closer to the centre of the map than this, an OpenStreetMap light is said to be at the centre. */
+private const val AT_CENTER_METERS = 15.0
+
+/**
+ * What TalkBack reads for an OpenStreetMap traffic light: that its signal is unknown, and how far and which way it is
+ * from the centre of the map, so that the lights read one after another can be told apart.
+ */
+fun staticSignalDescription(resources: Resources, signal: StaticSignal, center: GeoPoint?, units: UnitSystem): String {
+    val what = resources.getString(R.string.signal_static_description)
+    center ?: return what
+    val meters = GeoMath.distanceMeters(center, signal.location)
+    if (meters < AT_CENTER_METERS) return resources.getString(R.string.signal_static_at_center, what)
+    val toward = TOWARDS[Math.floorMod(Math.round(GeoMath.bearingDegrees(center, signal.location) / 45.0).toInt(), 8)]
+    return resources.getString(R.string.signal_static_where, what, formatDistance(meters, units), resources.getString(toward))
+}
+
+private val TOWARDS = listOf(
+    R.string.signal_to_north, R.string.signal_to_north_east, R.string.signal_to_east, R.string.signal_to_south_east,
+    R.string.signal_to_south, R.string.signal_to_south_west, R.string.signal_to_west, R.string.signal_to_north_west,
 )
 
 /** A failed request of the signal source in words: a refused key and the daily budget are said as such. */
@@ -107,11 +156,23 @@ fun TrafficSignalsPage(
                 style = MaterialTheme.typography.titleSmall,
             )
             SwitchRow(stringResource(R.string.signals_show_on_map), checked = state.enabled, onChange = onEnabled)
+            Text(stringResource(R.string.signals_seconds_need_key), style = MaterialTheme.typography.bodyMedium)
+            SignalLegend()
             Text(
                 stringResource(R.string.signals_how_it_works, (SignalFreshness.TTL_MILLIS / 1000).toInt()),
                 style = MaterialTheme.typography.bodyMedium,
             )
             InfoBanner(stringResource(R.string.signals_disclaimer), icon = Icons.Filled.Warning)
+            state.staticError?.let {
+                Text(
+                    stringResource(R.string.signals_static_error, errorMessage(resources, it)),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+            if (state.staticOrigin == DataOrigin.CACHED) {
+                Text(stringResource(R.string.signals_static_cached), style = MaterialTheme.typography.bodySmall)
+            }
             state.lastAnswerMillis?.let {
                 Text(stringResource(R.string.signals_last_answer, formatDateTime(it)), style = MaterialTheme.typography.bodySmall)
             }
@@ -124,6 +185,10 @@ fun TrafficSignalsPage(
             }
 
             SectionHeader(stringResource(R.string.signals_source_section))
+            val osm = ProviderCatalog.OSM_TRAFFIC_SIGNALS
+            Text(osm.displayName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+            Text(osm.attribution, style = MaterialTheme.typography.bodySmall)
+            Text(osm.limitations, style = MaterialTheme.typography.bodySmall)
             Text(source.displayName, style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
             Text(source.attribution, style = MaterialTheme.typography.bodySmall)
             Text(source.limitations, style = MaterialTheme.typography.bodySmall)
@@ -178,5 +243,28 @@ fun TrafficSignalsPage(
             TextButton(onClick = { ExternalActions.openWeb(context, TDATA_API_PAGE) }) { Text(stringResource(R.string.signals_open_portal)) }
             TextButton(onClick = { ExternalActions.openWeb(context, source.termsUrl) }) { Text(stringResource(R.string.providers_terms)) }
         }
+    }
+}
+
+/**
+ * What the two kinds of marker mean, shown on the settings page only (the map itself carries no text): the neutral
+ * OpenStreetMap symbol and a countdown drawn as an example — labelled so, and never on the map.
+ */
+@Composable
+private fun SignalLegend() {
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(stringResource(R.string.signals_legend_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.width(36.dp), contentAlignment = Alignment.Center) { StaticSignalIcon() }
+            Text(stringResource(R.string.signals_legend_static), style = MaterialTheme.typography.bodyMedium)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val example = SignalMarker("example", GeoPoint(0.0, 0.0), SignalPhase.RED, 12, 0.0, 0.0)
+            Box(Modifier.width(36.dp), contentAlignment = Alignment.Center) {
+                SignalCountdownMarker(example, stringResource(R.string.signals_legend_live_example))
+            }
+            Text(stringResource(R.string.signals_legend_live), style = MaterialTheme.typography.bodyMedium)
+        }
+        Text(stringResource(R.string.signals_legend_modes), style = MaterialTheme.typography.bodySmall)
     }
 }

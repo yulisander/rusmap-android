@@ -1,24 +1,34 @@
 package com.alex.rusmap.ui
 
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.size
+import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.onAllNodesWithContentDescription
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.SignalPhase
 import com.alex.rusmap.core.domain.model.SignalSourceStatus
+import com.alex.rusmap.core.domain.model.StaticSignal
+import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.core.domain.signal.SignalMarker
 import com.alex.rusmap.ui.signals.SignalCountdownMarker
 import com.alex.rusmap.ui.signals.SignalsUiState
+import com.alex.rusmap.ui.signals.StaticSignalSemantics
 import com.alex.rusmap.ui.signals.markerCenter
 import com.alex.rusmap.ui.signals.phaseColors
 import com.alex.rusmap.ui.signals.placeMarkers
 import com.alex.rusmap.ui.signals.signalDescription
+import com.alex.rusmap.ui.signals.staticSignalDescription
 import com.alex.rusmap.ui.theme.RusMapTheme
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -74,6 +84,78 @@ class SignalMarkersTest {
             ),
             texts.take(4),
         )
+    }
+
+    @Test
+    fun browsingMarkersSayWhichArmTheirApproachComesFrom() {
+        val texts = mutableListOf<String>()
+        compose.setContent {
+            val resources = LocalResources.current
+            listOf(180.0, 270.0, 0.0, 90.0, 225.0).forEach { travel ->
+                texts += signalDescription(resources, marker(SignalPhase.RED, 12).copy(travelBearingDegrees = travel, ahead = false))
+            }
+        }
+        compose.waitForIdle()
+        assertEquals(
+            listOf(
+                "Светофор, подъезд с севера: красный, 12 секунд",
+                "Светофор, подъезд с востока: красный, 12 секунд",
+                "Светофор, подъезд с юга: красный, 12 секунд",
+                "Светофор, подъезд с запада: красный, 12 секунд",
+                "Светофор, подъезд с северо-востока: красный, 12 секунд",
+            ),
+            texts.take(5),
+        )
+    }
+
+    @Test
+    fun staticLightsSayTheirSignalIsUnknownAndWhereTheyAreFromTheCentreOfTheMap() {
+        val center = GeoPoint(37.5650, 126.9850)
+        val texts = mutableListOf<String>()
+        compose.setContent {
+            val resources = LocalResources.current
+            texts += staticSignalDescription(resources, StaticSignal("osm:N1", GeoMath.destination(center, 0.0, 120.0)), center, UnitSystem.METRIC)
+            texts += staticSignalDescription(resources, StaticSignal("osm:N2", GeoMath.destination(center, 225.0, 1_500.0)), center, UnitSystem.METRIC)
+            texts += staticSignalDescription(resources, StaticSignal("osm:N3", GeoMath.destination(center, 90.0, 5.0)), center, UnitSystem.METRIC)
+            texts += staticSignalDescription(resources, StaticSignal("osm:N4", center), null, UnitSystem.METRIC)
+        }
+        compose.waitForIdle()
+        assertEquals(
+            listOf(
+                "Светофор по данным OpenStreetMap, сигнал неизвестен, 120 м к северу от центра карты",
+                "Светофор по данным OpenStreetMap, сигнал неизвестен, 1,5 км к юго-западу от центра карты",
+                "Светофор по данным OpenStreetMap, сигнал неизвестен, в центре карты",
+                "Светофор по данным OpenStreetMap, сигнал неизвестен",
+            ),
+            texts.take(4),
+        )
+    }
+
+    @Test
+    fun staticLightsOnTheMapGetATalkBackNodeEachAndNoText() {
+        val center = GeoPoint(37.5650, 126.9850)
+        val north = StaticSignal("osm:N1", GeoMath.destination(center, 0.0, 120.0))
+        val east = StaticSignal("osm:N2", GeoMath.destination(center, 90.0, 60.0))
+        val offMap = StaticSignal("osm:N3", GeoMath.destination(center, 180.0, 400.0))
+        val sameCorner = StaticSignal("osm:N4", GeoMath.destination(center, 0.0, 128.0)) // drawn as one symbol with N1
+        val onScreen = mapOf(north to Offset(100f, 40f), east to Offset(150f, 120f), offMap to Offset(100f, 5_000f), sameCorner to Offset(104f, 44f))
+        compose.setContent {
+            val resources = LocalResources.current
+            Box(Modifier.size(200.dp)) {
+                StaticSignalSemantics(
+                    signals = listOf(offMap, sameCorner, east, north),
+                    idleVersion = 0,
+                    center = { center },
+                    project = { point -> onScreen.entries.first { it.key.location == point }.value },
+                    describe = { signal, from -> staticSignalDescription(resources, signal, from, UnitSystem.METRIC) },
+                )
+            }
+        }
+        compose.onNodeWithContentDescription("Светофор по данным OpenStreetMap, сигнал неизвестен, 120 м к северу от центра карты").assertExists()
+        compose.onNodeWithContentDescription("Светофор по данным OpenStreetMap, сигнал неизвестен, 60 м к востоку от центра карты").assertExists()
+        assertEquals(0, compose.onAllNodesWithContentDescription("400 м", substring = true).fetchSemanticsNodes().size, "off the map: no node")
+        assertEquals(1, compose.onAllNodesWithContentDescription("к северу", substring = true).fetchSemanticsNodes().size, "one node per symbol")
+        assertEquals(0, compose.onAllNodesWithText("Светофор", substring = true, useUnmergedTree = true).fetchSemanticsNodes().size, "nothing is written on the map")
     }
 
     @Test

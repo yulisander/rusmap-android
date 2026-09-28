@@ -1,6 +1,7 @@
 package com.alex.rusmap.core.domain.signal
 
 import com.alex.rusmap.core.domain.geo.GeoMath
+import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.LocationFix
 import com.alex.rusmap.core.domain.model.SignalIndication
@@ -8,6 +9,7 @@ import com.alex.rusmap.core.domain.model.SignalMovement
 import com.alex.rusmap.core.domain.model.SignalPhase
 import com.alex.rusmap.core.domain.model.SignalSite
 import com.alex.rusmap.core.domain.model.SignalSnapshot
+import com.alex.rusmap.core.domain.model.StaticSignal
 import kotlin.math.abs
 import kotlin.math.ceil
 
@@ -105,7 +107,22 @@ data class SignalMarker(
     val distanceMeters: Double,
     /** Direction of travel of the approach it belongs to (degrees from north): where the marker is drawn. */
     val travelBearingDegrees: Double,
+    /**
+     * True under guidance: the signal of the user's own approach at an intersection ahead. False when browsing the map:
+     * one of the approaches of an intersection, drawn on its own arm.
+     */
+    val ahead: Boolean = true,
 )
+
+/**
+ * Zoom levels at which the signal layers start, with a margin for the camera's arithmetic: after a zoom button or a link
+ * the camera can report 14.999999999999998 for 15, and a limit of exactly 15 would then hide a layer at random.
+ */
+object ZoomThreshold {
+    const val TOLERANCE = 0.01
+
+    fun reached(zoom: Double, threshold: Double): Boolean = zoom >= threshold - TOLERANCE
+}
 
 /**
  * Which countdowns may be shown. A marker needs a fresh indication with a countdown for the straight-ahead movement of
@@ -142,8 +159,8 @@ object SignalDisplayPolicy {
         zoom: Double,
         nowMillis: Long,
     ): List<SignalMarker> {
-        if (user == null || headingDegrees == null || zoom < MIN_ZOOM) return emptyList()
-        val limit = if (zoom >= STREET_ZOOM) MAX_MARKERS_STREET else MAX_MARKERS_DISTRICT
+        if (user == null || headingDegrees == null || !ZoomThreshold.reached(zoom, MIN_ZOOM)) return emptyList()
+        val limit = if (ZoomThreshold.reached(zoom, STREET_ZOOM)) MAX_MARKERS_STREET else MAX_MARKERS_DISTRICT
         return indications
             .filter { SignalFreshness.isFresh(it, nowMillis) }
             .groupBy { it.indication.intersectionId }
@@ -163,13 +180,59 @@ object SignalDisplayPolicy {
             val bearing = it.indication.travelBearingDegrees
             bearing != null && it.indication.movement in THROUGH && angleBetween(bearing, heading) <= APPROACH_TOLERANCE_DEGREES
         }
+        return approachMarker(id, location, approach, now, distance, ahead = true)
+    }
+
+    /**
+     * The countdown of one approach from its indications: one phase, countdowns that agree, time left — else nothing
+     * (never a guess between two phases, never a next phase after this one ran out).
+     */
+    private fun approachMarker(id: String, location: GeoPoint, approach: List<TimedIndication>, now: Long, distance: Double, ahead: Boolean): SignalMarker? {
+        val travel = approach.firstOrNull()?.indication?.travelBearingDegrees ?: return null
         val phase = approach.map { it.indication.phase }.distinct().singleOrNull() ?: return null
         val remaining = approach.map { it.remainingAt(now) ?: return null }
         if (remaining.max() - remaining.min() > MAX_DISAGREEMENT_MILLIS) return null
         val left = remaining.min()
         if (left <= 0) return null
-        return SignalMarker(id, location, phase, ceil(left / 1000.0).toInt(), distance, approach.first().indication.travelBearingDegrees ?: heading)
+        return SignalMarker(id, location, phase, ceil(left / 1000.0).toInt(), distance, travel, ahead)
     }
+
+    /** Browsing the map (no guidance): live countdowns from this zoom on. */
+    const val BROWSE_MIN_ZOOM = 16.0
+
+    /** Browsing: at most this many intersections with live countdowns, nearest to the centre of the map. */
+    const val BROWSE_MAX_INTERSECTIONS = 3
+
+    /**
+     * Browsing the map, with no direction of travel to go by: every approach of an intersection that has a fresh,
+     * unambiguous straight-ahead countdown gets its own marker, drawn on its own arm ([SignalMarker.ahead] false) —
+     * none is picked for the user. Approaches with conflicting or expired data are left out.
+     */
+    fun approachMarkers(indications: List<TimedIndication>, center: GeoPoint, area: BoundingBox?, zoom: Double, nowMillis: Long): List<SignalMarker> {
+        if (!ZoomThreshold.reached(zoom, BROWSE_MIN_ZOOM)) return emptyList()
+        return indications
+            .filter { SignalFreshness.isFresh(it, nowMillis) && it.indication.movement in THROUGH && it.indication.travelBearingDegrees != null }
+            .groupBy { it.indication.intersectionId }
+            .mapNotNull { (id, group) ->
+                val location = group.first().indication.location
+                if (area != null && location !in area) return@mapNotNull null
+                val distance = GeoMath.distanceMeters(center, location)
+                val markers = group
+                    .groupBy { Math.floorMod(Math.round(it.indication.travelBearingDegrees!!).toInt(), 360) }
+                    .values.mapNotNull { approach -> approachMarker(id, location, approach, nowMillis, distance, ahead = false) }
+                    .sortedBy { it.travelBearingDegrees }
+                if (markers.isEmpty()) null else distance to markers
+            }
+            .sortedBy { (distance, _) -> distance }
+            .take(BROWSE_MAX_INTERSECTIONS)
+            .flatMap { (_, markers) -> markers }
+    }
+
+    /** Browsing: the source's intersections on the map to ask about, nearest to its centre first. */
+    fun browseTargets(sites: List<SignalSite>, center: GeoPoint, area: BoundingBox?, max: Int): List<SignalSite> = sites
+        .filter { area == null || it.location in area }
+        .sortedBy { GeoMath.distanceMeters(center, it.location) }
+        .take(max.coerceAtLeast(0))
 
     private val THROUGH = setOf(SignalMovement.STRAIGHT, SignalMovement.ALL)
 
@@ -194,6 +257,30 @@ object SignalDisplayPolicy {
     fun angleBetween(a: Double, b: Double): Double {
         val d = abs(((a - b) % 360.0 + 360.0) % 360.0)
         return if (d > 180.0) 360.0 - d else d
+    }
+}
+
+/**
+ * Traffic lights from OpenStreetMap: positions only. They are asked for by fixed tiles of [TILE_ZOOM] (cacheable, a few
+ * per street-level map) and shown from [MIN_ZOOM] on — all those loaded, a little beyond the map, so that panning finds
+ * them in place; where a live countdown of an intersection is shown, its static lights within [DEDUP_METERS] give way.
+ */
+object StaticSignalPolicy {
+    const val MIN_ZOOM = 15.0
+    const val TILE_ZOOM = 14
+
+    /** A map needing more tiles than this is not street level: nothing is asked. */
+    const val MAX_TILES = 6
+
+    /** How long the map must rest before its area is asked about. */
+    const val DEBOUNCE_MILLIS = 500L
+
+    const val DEDUP_METERS = 60.0
+
+    fun visible(signals: List<StaticSignal>, zoom: Double, live: List<SignalMarker>): List<StaticSignal> {
+        if (!ZoomThreshold.reached(zoom, MIN_ZOOM)) return emptyList()
+        val liveAt = live.map { it.location }.distinct()
+        return signals.filter { signal -> liveAt.none { GeoMath.distanceMeters(it, signal.location) <= DEDUP_METERS } }
     }
 }
 

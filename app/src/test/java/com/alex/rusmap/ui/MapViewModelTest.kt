@@ -2,6 +2,7 @@ package com.alex.rusmap.ui
 
 import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
+import com.alex.rusmap.core.data.style.MapPalette
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.geo.GeoMath
@@ -108,6 +109,21 @@ class MapViewModelTest {
         vm.setMapStyle(MapStyleChoice.POSITRON)
         advanceUntilIdle()
         assertEquals("https://tiles.openfreemap.org/styles/positron", style.requests.last().first)
+    }
+
+    @Test
+    fun `every style gets distinct country borders, only the default look is recoloured`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        assertEquals(MapPalette.DAY, style.palettes.last())
+        assertEquals(MapPalette.DAY.boundaries, style.borders.last())
+        vm.setMapStyle(MapStyleChoice.FIORD)
+        advanceUntilIdle()
+        assertNull(style.palettes.last(), "a style chosen by name keeps its colours")
+        assertEquals(MapPalette.NIGHT.boundaries, style.borders.last(), "a dark style gets the night borders in the light theme too")
+        vm.setMapStyle(MapStyleChoice.POSITRON)
+        vm.setDarkTheme(true)
+        advanceUntilIdle()
+        assertEquals(MapPalette.DAY.boundaries, style.borders.last(), "a light style gets the day borders in the dark theme too")
     }
 
     @Test

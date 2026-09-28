@@ -12,10 +12,15 @@ import com.alex.rusmap.core.data.osrm.OsrmRouteProvider
 import com.alex.rusmap.core.data.overpass.OverpassPoiProvider
 import com.alex.rusmap.core.data.photon.PhotonAutocompleteProvider
 import com.alex.rusmap.core.data.signal.DailyRequestBudget
+import com.alex.rusmap.core.data.signal.NoSignalTileCache
+import com.alex.rusmap.core.data.signal.NoStaticSignals
 import com.alex.rusmap.core.data.signal.NoTrafficSignals
+import com.alex.rusmap.core.data.signal.OverpassEndpoint
+import com.alex.rusmap.core.data.signal.OverpassStaticSignalProvider
 import com.alex.rusmap.core.data.signal.RequestCountStore
 import com.alex.rusmap.core.data.signal.SeoulSignalProvider
 import com.alex.rusmap.core.data.signal.SignalSiteCache
+import com.alex.rusmap.core.data.signal.StaticSignalTileCache
 import com.alex.rusmap.core.domain.model.AppSettings
 import com.alex.rusmap.core.domain.model.PoiSource
 import com.alex.rusmap.core.domain.model.ProviderEndpoints
@@ -26,6 +31,7 @@ import com.alex.rusmap.core.domain.provider.IndoorProvider
 import com.alex.rusmap.core.domain.provider.PanoramaProvider
 import com.alex.rusmap.core.domain.provider.PoiProvider
 import com.alex.rusmap.core.domain.provider.RouteProvider
+import com.alex.rusmap.core.domain.provider.StaticSignalProvider
 import com.alex.rusmap.core.domain.provider.TrafficProvider
 import com.alex.rusmap.core.domain.provider.TrafficSignalProvider
 import com.alex.rusmap.core.domain.provider.TransitProvider
@@ -59,6 +65,8 @@ data class Providers(
     val autocomplete: AutocompleteProvider? = null,
     /** Live traffic signal timing: a real source with the user's key, or none (never a demo). */
     val trafficSignals: TrafficSignalProvider = NoTrafficSignals,
+    /** Where traffic lights stand (OpenStreetMap): positions only. */
+    val staticSignals: StaticSignalProvider = NoStaticSignals,
 )
 
 /** Current providers; implemented by [ProviderRegistry] and by fakes in tests. */
@@ -67,8 +75,15 @@ interface ProviderSource {
     fun current(): Providers = providers.value
 }
 
-/** What the traffic signal source keeps between runs: the intersection list and the day's request count. */
-class SignalStorage(val sites: SignalSiteCache, val requestCounts: RequestCountStore)
+/**
+ * What the traffic signal sources keep between runs: the live source's intersection list and the day's request count,
+ * and the tiles of OpenStreetMap traffic lights.
+ */
+class SignalStorage(
+    val sites: SignalSiteCache,
+    val requestCounts: RequestCountStore,
+    val staticTiles: StaticSignalTileCache = NoSignalTileCache,
+)
 
 /**
  * Builds provider adapters from settings. Endpoints are user-configurable (policy requirement: services
@@ -157,6 +172,22 @@ class ProviderRegistry(
             demoMode = key.demoMode,
             autocomplete = autocomplete,
             trafficSignals = trafficSignals(key),
+            staticSignals = staticSignals(e.overpassUrl),
+        )
+    }
+
+    /**
+     * OpenStreetMap traffic lights from the configured Overpass server. The public default is load-balanced over two
+     * servers, and one of them can be overloaded (HTTP 504 for minutes): then the two are asked directly in turn.
+     */
+    private fun staticSignals(overpassUrl: String): StaticSignalProvider {
+        val configured = safeUrl(overpassUrl, ProviderEndpoints.DEFAULT.overpassUrl)
+        val urls = listOf(configured) + if (configured.toString() == ProviderEndpoints.DEFAULT.overpassUrl) DEFAULT_OVERPASS_SERVERS.map { it.toHttpUrl() } else emptyList()
+        return OverpassStaticSignalProvider(
+            endpoints = urls.map { OverpassEndpoint(it, limiter(it, OverpassPoiProvider.MIN_INTERVAL_MS)) },
+            http = http,
+            tiles = signalStorage?.staticTiles ?: NoSignalTileCache,
+            wallClock = wallClock,
         )
     }
 
@@ -180,6 +211,9 @@ class ProviderRegistry(
 
     private companion object {
         const val DEFAULT_MAX_WAIT_MS = 5_000L
+
+        /** The two servers behind the default public Overpass address (same service and terms). */
+        val DEFAULT_OVERPASS_SERVERS = listOf("https://z.overpass-api.de/api/", "https://lz4.overpass-api.de/api/")
     }
 
     private fun safeUrl(value: String, fallback: String): HttpUrl =

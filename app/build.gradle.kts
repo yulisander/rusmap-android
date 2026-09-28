@@ -15,6 +15,10 @@ val providerContact: String = providers.gradleProperty("rusmap.providerContact")
 // an APK can be read out of it; the key entered in the app (Ещё → Светофоры) is kept in private storage instead.
 val signalApiKey: String = providers.gradleProperty("rusmap.signalApiKey").getOrElse("")
 
+// Optional: build for one ABI only (see ndk.abiFilters below).
+val singleAbi: String? = providers.gradleProperty("rusmap.abiFilter").orNull
+    ?.also { require(it in setOf("arm64-v8a", "armeabi-v7a", "x86_64")) { "rusmap.abiFilter: arm64-v8a, armeabi-v7a or x86_64" } }
+
 android {
     namespace = "com.alex.rusmap"
     compileSdk = 37
@@ -23,14 +27,15 @@ android {
         applicationId = "com.alex.rusmap"
         minSdk = 26
         targetSdk = 37
-        versionCode = 1
-        versionName = "0.1.0"
+        versionCode = 2
+        versionName = "0.2.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PROVIDER_CONTACT", "\"${providerContact.replace("\"", "")}\"")
         buildConfigField("String", "SIGNAL_API_KEY", "\"${signalApiKey.filter { it.code in 0x21..0x7e && it != '"' && it != '\\' }}\"")
         ndk {
-            // 32-bit x86 emulators are obsolete; keep ARM (phones) and x86_64 (emulators/Chromebooks).
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+            // 32-bit x86 emulators are obsolete; keep ARM (phones) and x86_64 (emulators/Chromebooks). A single-ABI APK
+            // (e.g. a small phone-only release to share) is built with -Prusmap.abiFilter=arm64-v8a.
+            abiFilters += singleAbi?.let { listOf(it) } ?: listOf("arm64-v8a", "armeabi-v7a", "x86_64")
         }
     }
 

@@ -569,11 +569,39 @@
     <!-- Traffic signals (live SPaT from a real source only) -->
     <string name="signals_title">Светофоры</string>
     <string name="signals_more_subtitle">Таймеры сигналов на карте, источник данных и ключ</string>
-    <string name="signals_show_on_map">Показывать таймеры светофоров на карте</string>
+    <string name="signals_show_on_map">Показывать светофоры на карте</string>
+    <string name="signals_seconds_need_key">Положение светофоров берётся из OpenStreetMap и видно на крупном масштабе без маршрута и ключа. Цвет сигнала и секунды до смены требуют ключа T-DATA и есть только для перекрёстков C-ITS Сеула.</string>
+    <string name="signals_legend_title">Обозначения</string>
+    <string name="signals_legend_static">Светофор по данным OpenStreetMap: только положение, цвет и время неизвестны</string>
+    <string name="signals_legend_live">Живые данные T-DATA: цвет текущей фазы и секунды до смены (только свежие данные)</string>
+    <string name="signals_legend_live_example">Пример обозначения: красный, 12 секунд</string>
+    <string name="signals_legend_modes">При ведении по маршруту — только сигнал вашего подъезда к перекрёстку впереди. При просмотре карты — по кружку на каждый подъезд перекрёстка у центра карты, каждый у своего въезда (масштаб 16 и крупнее).</string>
+    <string name="signals_static_error">Светофоры OpenStreetMap не загружены: %1$s</string>
+    <string name="signals_static_cached">Светофоры OpenStreetMap показаны из сохранённых данных.</string>
+    <string name="signal_static_description">Светофор по данным OpenStreetMap, сигнал неизвестен</string>
+    <string name="signal_static_where">%1$s, %2$s %3$s от центра карты</string>
+    <string name="signal_static_at_center">%1$s, в центре карты</string>
+    <string name="signal_to_north">к северу</string>
+    <string name="signal_to_north_east">к северо-востоку</string>
+    <string name="signal_to_east">к востоку</string>
+    <string name="signal_to_south_east">к юго-востоку</string>
+    <string name="signal_to_south">к югу</string>
+    <string name="signal_to_south_west">к юго-западу</string>
+    <string name="signal_to_west">к западу</string>
+    <string name="signal_to_north_west">к северо-западу</string>
+    <string name="signal_marker_arm_description">Светофор, подъезд %1$s: %2$s, %3$s</string>
+    <string name="signal_from_north">с севера</string>
+    <string name="signal_from_north_east">с северо-востока</string>
+    <string name="signal_from_east">с востока</string>
+    <string name="signal_from_south_east">с юго-востока</string>
+    <string name="signal_from_south">с юга</string>
+    <string name="signal_from_south_west">с юго-запада</string>
+    <string name="signal_from_west">с запада</string>
+    <string name="signal_from_north_west">с северо-запада</string>
     <string name="signals_status_live">Источник подключён: %1$s</string>
-    <string name="signals_status_not_configured">Источник не подключён: нужен ваш ключ API T-DATA (Сеул). Без живых данных таймеры не показываются.</string>
+    <string name="signals_status_not_configured">Секунды не подключены: нужен ваш ключ API T-DATA (Сеул). Светофоры OpenStreetMap показываются и без ключа — без цвета и времени.</string>
     <string name="signals_status_debug">Тестовые данные отладочной сборки — это не настоящие сигналы.</string>
-    <string name="signals_how_it_works">Таймер появляется только во время движения, на крупном масштабе карты и только по свежим данным (не старше %1$d с) для перекрёстка впереди в вашем направлении. Если направление или данные не определены, таймер не показывается; следующая фаза не предсказывается. Показывается сигнал движения прямо.</string>
+    <string name="signals_how_it_works">Таймер показывается только по свежим данным (не старше %1$d с) и только для сигнала движения прямо. Если данные устарели, противоречат друг другу или фаза закончилась, таймер исчезает — следующая фаза не предсказывается.</string>
     <string name="signals_disclaimer">Таймеры светофоров — справочная информация из открытых данных C-ITS. Данные могут запаздывать, прерываться или не совпадать с фактическим сигналом. Всегда ориентируйтесь на светофор перед вами, дорожные знаки и обстановку и не отвлекайтесь на экран во время движения.</string>
     <string name="signals_source_section">Источник данных</string>
     <string name="signals_key_missing">Ключ не задан.</string>
@@ -587,7 +615,7 @@
     <string name="signals_limit_title">Суточный лимит ключа</string>
     <string name="signals_limit_development">Ключ разработки: 1 000 запросов в сутки</string>
     <string name="signals_limit_operating">Рабочий ключ: 100 000 запросов в сутки</string>
-    <string name="signals_limit_note">Один запрос — один перекрёсток впереди, не чаще раза в 3 с. Запросы прекращаются до исчерпания лимита и возобновляются в полночь по корейскому времени.</string>
+    <string name="signals_limit_note">Один запрос — один перекрёсток (впереди при ведении или у центра карты при просмотре), не чаще раза в 3 с. Запросы прекращаются до исчерпания лимита и возобновляются в полночь по корейскому времени.</string>
     <string name="signals_last_answer">Последний ответ источника: %1$s</string>
     <string name="signals_last_error">Последний запрос не удался: %1$s</string>
     <string name="signals_error_key">ключ не принят сервисом (HTTP %1$d)</string>
@@ -605,9 +633,9 @@
         <item quantity="many">%d секунд</item>
         <item quantity="other">%d секунды</item>
     </plurals>
-    <string name="layers_signals">Светофоры: таймер сигнала</string>
-    <string name="layers_signals_live">Живые данные: %1$s</string>
-    <string name="layers_signals_not_configured">Источник не подключён — нужен ключ API (Ещё → Светофоры)</string>
+    <string name="layers_signals">Светофоры</string>
+    <string name="layers_signals_live">OpenStreetMap и живые секунды: %1$s</string>
+    <string name="layers_signals_not_configured">OpenStreetMap, без цвета и секунд; секунды — с ключом T-DATA (Сеул)</string>
     <string name="layers_signals_debug">Тестовые данные отладочной сборки</string>
     <string name="layers_signals_open">Источник данных, ключ и ограничения</string>
 </resources>

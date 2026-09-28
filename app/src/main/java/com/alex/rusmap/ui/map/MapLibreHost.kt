@@ -38,8 +38,10 @@ import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.CameraPosition
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.LocationFix
+import com.alex.rusmap.core.domain.model.StaticSignal
 import com.alex.rusmap.core.domain.signal.SignalMarker
 import com.alex.rusmap.ui.signals.SignalMarkersOverlay
+import com.alex.rusmap.ui.signals.StaticSignalSemantics
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -97,6 +99,8 @@ fun MapLibreHost(
     signals: List<SignalMarker> = emptyList(),
     /** What TalkBack reads for a countdown (colour and seconds in words). */
     describeSignal: (SignalMarker) -> String = { "" },
+    /** What TalkBack reads for an OpenStreetMap traffic light (drawn by the map itself), given the centre of the map. */
+    describeStaticSignal: (StaticSignal, GeoPoint?) -> String = { _, _ -> "" },
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -117,6 +121,8 @@ fun MapLibreHost(
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
     // Changes with every camera move: overlays positioned by the map's projection (signal countdowns) follow it.
     var cameraVersion by remember { mutableIntStateOf(0) }
+    // Changes when the camera comes to rest: accessibility nodes of the map's own symbols are placed again.
+    var idleVersion by remember { mutableIntStateOf(0) }
     // Increments with every setStyle(): callbacks of superseded style loads are ignored, because a replaced
     // Style throws IllegalStateException ("newer style is loading/has loaded") on any further use.
     val styleGeneration = remember { intArrayOf(0) }
@@ -147,6 +153,7 @@ fun MapLibreHost(
             }
             m.addOnCameraIdleListener {
                 cameraVersion++
+                idleVersion++
                 currentListener.onCameraIdle(m.cameraPosition.toDomain(), m.visibleArea(), m.metersPerPixel())
             }
             map = m
@@ -179,6 +186,7 @@ fun MapLibreHost(
     LaunchedEffect(loadedStyle, render.simulated) { loadedStyle?.update { MapOverlays.setSimulated(it, render.simulated) } }
     LaunchedEffect(loadedStyle, render.buildings3d) { loadedStyle?.update { MapOverlays.setBuildings3d(it, render.buildings3d) } }
     LaunchedEffect(loadedStyle, render.searchArea) { loadedStyle?.update { MapOverlays.setSearchArea(it, render.searchArea) } }
+    LaunchedEffect(loadedStyle, render.staticSignals) { loadedStyle?.update { MapOverlays.setStaticSignals(it, render.staticSignals) } }
 
     // Location puck: activated per style, enabled only with a granted permission.
     LaunchedEffect(map, loadedStyle, locationPermission) {
@@ -282,6 +290,17 @@ fun MapLibreHost(
     Box(modifier.semantics { this.contentDescription = contentDescription }) {
         AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
         val m = map
+        if (m != null && render.staticSignals.isNotEmpty() && loadedStyle != null) {
+            StaticSignalSemantics(
+                signals = render.staticSignals,
+                idleVersion = idleVersion,
+                center = { m.cameraPosition.target?.let { GeoPoint(it.latitude, it.longitude) } },
+                project = { point ->
+                    runCatching { m.projection.toScreenLocation(LatLng(point.latitude, point.longitude)) }.getOrNull()?.let { Offset(it.x, it.y) }
+                },
+                describe = describeStaticSignal,
+            )
+        }
         if (m != null && signals.isNotEmpty()) {
             SignalMarkersOverlay(
                 markers = signals,

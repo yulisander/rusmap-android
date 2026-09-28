@@ -37,6 +37,12 @@ data class SignalIndication(
     val observedAtMillis: Long,
 )
 
+/**
+ * A traffic light mapped in OpenStreetMap (`highway=traffic_signals`): where it stands — nothing about its colour or
+ * timing, which OpenStreetMap does not know.
+ */
+data class StaticSignal(val id: String, val location: GeoPoint)
+
 /** A signalised intersection covered by a live source. */
 data class SignalSite(val id: String, val name: String?, val location: GeoPoint)
 

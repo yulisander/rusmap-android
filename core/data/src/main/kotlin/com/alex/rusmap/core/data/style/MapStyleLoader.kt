@@ -17,19 +17,23 @@ sealed interface StyleLoad {
 
 /** Source of map styles (the real loader, or a fake in view-model tests). */
 fun interface StyleSource {
-    /** [palette]: repaint the provider's style with the RusMap colours; null keeps the provider's own look. */
-    suspend fun load(url: String, language: LabelLanguage, palette: MapPalette?): StyleLoad
+    /**
+     * [palette]: repaint the provider's style with the RusMap colours; null keeps the provider's own colours. The
+     * administrative boundaries are always RusMap's: the palette's, or [borders] without one.
+     */
+    suspend fun load(url: String, language: LabelLanguage, palette: MapPalette?, borders: BoundaryColors): StyleLoad
 }
 
 /**
  * Downloads a style JSON (through the cached API client, so it also works offline after the first
- * start), localises its labels, paints it with a [MapPalette] if asked and extracts the facts the map layer needs.
+ * start), localises its labels, paints it with a [MapPalette] if asked (else only its borders) and extracts the facts
+ * the map layer needs.
  */
 class MapStyleLoader(private val http: HttpGateway) : StyleSource {
     /** Style hosts are user-configurable, so requests are paced per host even though OpenFreeMap has no limit. */
     private val limiters = ConcurrentHashMap<String, RateLimiter>()
 
-    override suspend fun load(url: String, language: LabelLanguage, palette: MapPalette?): StyleLoad {
+    override suspend fun load(url: String, language: LabelLanguage, palette: MapPalette?, borders: BoundaryColors): StyleLoad {
         val httpUrl = url.toHttpUrlOrNull() ?: return StyleLoad.Unavailable(url, AppError.InvalidInput("style-url"))
         val limiter = limiters.getOrPut(httpUrl.host) { RateLimiter(MIN_INTERVAL_MS) }
         // The map shows its own offline banner: a fresh style from the cache is not marked as cached offline.
@@ -41,7 +45,8 @@ class MapStyleLoader(private val http: HttpGateway) : StyleSource {
                 val facts = runCatching { StyleInspector.inspect(response.body) }.getOrNull()
                     ?: return StyleLoad.Unavailable(url, AppError.Parse)
                 val localized = StyleLocalizer.localize(response.body, language)
-                StyleLoad.Remote(url, palette?.let { StylePainter.paint(localized, it) } ?: localized, facts, response.origin)
+                val painted = palette?.let { StylePainter.paint(localized, it) } ?: StylePainter.borders(localized, borders)
+                StyleLoad.Remote(url, painted, facts, response.origin)
             }
         }
     }

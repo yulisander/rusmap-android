@@ -125,14 +125,27 @@ class EndpointAndStyleLoaderTest {
         try {
             server.enqueue(jsonResponse("""{"version":8,"sources":{},"layers":[{"id":"l","type":"symbol","layout":{"text-field":"{name}"}}]}"""))
             val loader = com.alex.rusmap.core.data.style.MapStyleLoader(testGateway())
-            val ok = loader.load(server.url("/styles/liberty").toString(), LabelLanguage.RUSSIAN_WITH_LOCAL, null)
+            val borders = com.alex.rusmap.core.data.style.MapPalette.DAY.boundaries
+            val ok = loader.load(server.url("/styles/liberty").toString(), LabelLanguage.RUSSIAN_WITH_LOCAL, null, borders)
             assertTrue(ok is com.alex.rusmap.core.data.style.StyleLoad.Remote && ok.json.contains("name:ru"), ok.toString())
             assertFalse(ok.json.contains(com.alex.rusmap.core.data.style.MapPalette.DAY.labels.place), "no palette: the provider's colours")
             server.enqueue(jsonResponse("""{"version":8,"sources":{},"layers":[{"id":"bg","type":"background","paint":{"background-color":"#fff"}}]}"""))
-            val painted = loader.load(server.url("/styles/liberty").toString(), LabelLanguage.RUSSIAN_WITH_LOCAL, com.alex.rusmap.core.data.style.MapPalette.DAY)
+            val painted = loader.load(server.url("/styles/liberty").toString(), LabelLanguage.RUSSIAN_WITH_LOCAL, com.alex.rusmap.core.data.style.MapPalette.DAY, borders)
             assertTrue(painted is com.alex.rusmap.core.data.style.StyleLoad.Remote && painted.json.contains(com.alex.rusmap.core.data.style.MapPalette.DAY.background))
+            // A style chosen by name keeps its colours, but its borders are replaced by the distinct RusMap ones.
+            server.enqueue(
+                jsonResponse(
+                    """{"version":8,"sources":{"openmaptiles":{"type":"vector","url":"https://x.org/planet"}},"layers":[""" +
+                        """{"id":"boundary_2","type":"line","source":"openmaptiles","source-layer":"boundary","paint":{"line-color":"#aaaaaa"}},""" +
+                        """{"id":"road","type":"line","source":"openmaptiles","source-layer":"transportation","paint":{"line-color":"#123456"}}]}""",
+                ),
+            )
+            val named = loader.load(server.url("/styles/positron").toString(), LabelLanguage.LOCAL, null, borders)
+            assertTrue(named is com.alex.rusmap.core.data.style.StyleLoad.Remote, named.toString())
+            assertTrue(named.json.contains("\"${com.alex.rusmap.core.data.style.BoundaryLayers.PREFIX}country\"") && !named.json.contains("boundary_2"), named.json)
+            assertTrue(named.json.contains("#123456"), "the road keeps its colour")
             server.enqueue(jsonResponse("gone", code = 404))
-            val missing = loader.load(server.url("/styles/none").toString(), LabelLanguage.LOCAL, null)
+            val missing = loader.load(server.url("/styles/none").toString(), LabelLanguage.LOCAL, null, borders)
             assertEquals(
                 com.alex.rusmap.core.data.style.StyleLoad.Unavailable(server.url("/styles/none").toString(), com.alex.rusmap.core.domain.error.AppError.Http(404)),
                 missing,

@@ -31,6 +31,12 @@ data class LabelColors(
 )
 
 /**
+ * Administrative boundaries: countries strongest (with a halo in the land colour's opposite), regions weaker, local
+ * divisions weakest; disputed and maritime country borders keep the country colour but are drawn dashed/dotted.
+ */
+data class BoundaryColors(val country: String, val halo: String, val region: String, val local: String)
+
+/**
  * Colours of the RusMap look of the basemap, applied by [StylePainter] to an OpenMapTiles-schema style (OpenFreeMap):
  * each road class has its own colour (motorway red-orange → trunk orange → primary amber → secondary yellow → tertiary
  * pale yellow → streets white), buildings have their own fill and a darker outline in a hue that neither land nor
@@ -53,6 +59,7 @@ data class MapPalette(
     /** Tunnels are drawn in their class colour mixed this much towards [background]. */
     val tunnelFade: Double,
     val labels: LabelColors,
+    val boundaries: BoundaryColors,
 ) {
     init {
         require(RoadClass.entries.all { it in roads }) { "every road class needs colours" }
@@ -91,6 +98,7 @@ data class MapPalette(
                 halo = "#FFFFFF",
                 waterHalo = "#FFFFFF",
             ),
+            boundaries = BoundaryColors(country = "#7A2E8E", halo = "#FFFFFF", region = "#A08DB5", local = "#B9ADC6"),
         )
 
         /** Night: dark slate land, slate-blue buildings with a light outline, muted warm roads, light labels. */
@@ -125,6 +133,7 @@ data class MapPalette(
                 halo = "#1D2227",
                 waterHalo = "#0F2C47",
             ),
+            boundaries = BoundaryColors(country = "#E596EE", halo = "#0B0E12", region = "#7C7292", local = "#5E5870"),
         )
     }
 }

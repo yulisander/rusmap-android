@@ -38,10 +38,10 @@ AVD="${RUSMAP_AVD_NAME}_${PROFILE}"
 RAM_MB="${RUSMAP_AVD_RAM_MB:-2048}"
 BOOT_TIMEOUT_S="${RUSMAP_BOOT_TIMEOUT_S:-600}"
 PORT="${RUSMAP_EMULATOR_PORT:-5584}"
-# Host-side software rendering (SwiftShader): needs no GPU. "-gpu guest" renders on the guest's two vCPUs and overloaded
-# the AVD ("system isn't responding"). Known limitation of software GL here: MapLibre symbol layers (map labels, icon
-# pins) are not drawn correctly, while fills, lines, circles, raster tiles and the app UI are.
-GPU_MODE="${RUSMAP_EMULATOR_GPU:-swiftshader_indirect}"
+# Host-side software rendering: needs no GPU. ANGLE over SwiftShader-Vulkan ("swangle_indirect") draws MapLibre's symbol
+# layers (labels, icons, dashed lines) correctly; plain SwiftShader GL ("swiftshader_indirect", the default before
+# 2026-09-28) drew fills and lines but no labels or icons. "-gpu host" needs a display, "-gpu guest" overloaded the AVD.
+GPU_MODE="${RUSMAP_EMULATOR_GPU:-swangle_indirect}"
 SERIAL="emulator-${PORT}"
 PACKAGE="com.alex.rusmap"
 COMPONENT="${PACKAGE}/.MainActivity"

@@ -5,6 +5,7 @@ import com.alex.rusmap.core.data.demo.DemoPanoramaProvider
 import com.alex.rusmap.core.data.demo.DemoTrafficProvider
 import com.alex.rusmap.core.data.demo.DemoTransitProvider
 import com.alex.rusmap.core.data.demo.ProviderRequired
+import com.alex.rusmap.core.data.style.BoundaryColors
 import com.alex.rusmap.core.data.style.MapPalette
 import com.alex.rusmap.core.data.style.StyleFacts
 import com.alex.rusmap.core.data.style.StyleLoad
@@ -110,11 +111,14 @@ class FakeStyleSource(var fail: AppError? = null, var json: String = """{"versio
     val requests = mutableListOf<Pair<String, LabelLanguage>>()
     /** The palette of each request (null: the provider's own colours). */
     val palettes = mutableListOf<MapPalette?>()
+    /** The border colours of each request. */
+    val borders = mutableListOf<BoundaryColors>()
     /** [DataOrigin.CACHED]: the style came as an old copy from the cache (the style server did not answer). */
     var origin: DataOrigin = DataOrigin.LIVE
-    override suspend fun load(url: String, language: LabelLanguage, palette: MapPalette?): StyleLoad {
+    override suspend fun load(url: String, language: LabelLanguage, palette: MapPalette?, borders: BoundaryColors): StyleLoad {
         requests += url to language
         palettes += palette
+        this.borders += borders
         val error = fail
         return if (error != null) StyleLoad.Unavailable(url, error) else StyleLoad.Remote(url, json, TEST_STYLE_FACTS, origin)
     }

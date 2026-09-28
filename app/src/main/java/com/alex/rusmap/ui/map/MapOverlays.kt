@@ -7,10 +7,14 @@ import android.graphics.Paint
 import android.graphics.Path
 import androidx.core.graphics.createBitmap
 import com.alex.rusmap.core.data.style.StyleFacts
+import com.alex.rusmap.core.data.style.StyleInspector
 import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.CongestionLevel
 import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.StaticSignal
 import com.alex.rusmap.core.domain.model.TrafficSegment
+import com.alex.rusmap.core.domain.signal.StaticSignalPolicy
+import com.alex.rusmap.core.domain.signal.ZoomThreshold
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
 import org.maplibre.android.style.layers.FillLayer
@@ -20,6 +24,7 @@ import org.maplibre.android.style.layers.LineLayer
 import org.maplibre.android.style.layers.Property
 import org.maplibre.android.style.layers.PropertyFactory
 import org.maplibre.android.style.layers.SymbolLayer
+import org.maplibre.android.style.sources.GeoJsonOptions
 import org.maplibre.android.style.sources.GeoJsonSource
 import org.maplibre.android.maps.Style
 import org.maplibre.geojson.Feature
@@ -65,6 +70,8 @@ data class MapRenderModel(
     val simulated: GeoPoint? = null,
     val buildings3d: Boolean = true,
     val searchArea: SearchAreaOverlay? = null,
+    /** Traffic lights from OpenStreetMap: a neutral traffic-light symbol, no colour or time. */
+    val staticSignals: List<StaticSignal> = emptyList(),
 )
 
 /**
@@ -82,6 +89,9 @@ internal object MapOverlays {
     const val SRC_SELECTED = "rusmap-selected"
     const val SRC_SIMULATED = "rusmap-simulated"
     const val SRC_SEARCH_AREA = "rusmap-search-area"
+    const val SRC_STATIC_SIGNALS = "rusmap-static-signals"
+    const val LAYER_STATIC_SIGNALS = "rusmap-static-signals-layer"
+    private const val IMG_STATIC_SIGNAL = "rusmap-static-signal"
 
     const val LAYER_FAVORITES = "rusmap-favorites-layer"
     const val LAYER_RESULTS = "rusmap-results-layer"
@@ -99,6 +109,14 @@ internal object MapOverlays {
             SRC_ROUTE_ALT, SRC_ROUTE, SRC_TRAFFIC, SRC_MEASURE, SRC_FAVORITES, SRC_WAYPOINTS, SRC_RESULTS, SRC_SELECTED, SRC_SIMULATED,
             SRC_SEARCH_AREA,
         ).forEach { id -> if (style.getSource(id) == null) style.addSource(GeoJsonSource(id, empty)) }
+        // The lights of one intersection merge into one symbol until the zoom is close enough to tell them apart.
+        if (style.getSource(SRC_STATIC_SIGNALS) == null) {
+            val clustered = GeoJsonOptions().withCluster(true)
+                .withClusterRadius(STATIC_SIGNAL_CLUSTER_RADIUS)
+                .withClusterMaxZoom(STATIC_SIGNAL_CLUSTER_MAX_ZOOM)
+            style.addSource(GeoJsonSource(SRC_STATIC_SIGNALS, empty, clustered))
+        }
+        style.addImage(IMG_STATIC_SIGNAL, staticSignalBitmap(context))
 
         // The searched circle lies under the map's labels (and everything of ours): a faint tint and a dashed edge.
         val searchFill = FillLayer("rusmap-search-area-fill", SRC_SEARCH_AREA).withProperties(
@@ -111,11 +129,25 @@ internal object MapOverlays {
             PropertyFactory.lineOpacity(0.75f),
             PropertyFactory.lineDasharray(arrayOf(3f, 2f)),
         )
+        // OpenStreetMap traffic lights: always drawn (one symbol per intersection, see the clustering above), over every
+        // road, bridge and building of the base map but under its labels, which they neither move nor cover, and under
+        // everything else the app draws.
+        val staticSignals = SymbolLayer(LAYER_STATIC_SIGNALS, SRC_STATIC_SIGNALS).withProperties(
+            PropertyFactory.iconImage(IMG_STATIC_SIGNAL),
+            PropertyFactory.iconSize(Expression.interpolate(Expression.linear(), Expression.zoom(), Expression.stop(15, 0.8f), Expression.stop(17, 1.0f), Expression.stop(19, 1.2f))),
+            PropertyFactory.iconAllowOverlap(true),
+            PropertyFactory.iconIgnorePlacement(true),
+        )
+        staticSignals.minZoom = (StaticSignalPolicy.MIN_ZOOM - ZoomThreshold.TOLERANCE).toFloat()
         val firstLabels = facts?.firstSymbolLayerId?.takeIf { style.getLayer(it) != null }
         listOf(searchFill, searchEdge).forEach { layer ->
             if (style.getLayer(layer.id) == null) {
                 if (firstLabels != null) style.addLayerBelow(layer, firstLabels) else style.addLayer(layer)
             }
+        }
+        if (style.getLayer(LAYER_STATIC_SIGNALS) == null) {
+            val ground = StyleInspector.groundTop(style.layers.map { it.id to if (it is SymbolLayer) "symbol" else "other" })
+            if (ground != null) style.addLayerAbove(staticSignals, ground) else style.addLayer(staticSignals)
         }
 
         if (facts != null && !facts.hasExtrusionLayer && facts.openMapTilesSourceId != null) {
@@ -241,6 +273,8 @@ internal object MapOverlays {
 
     fun setSimulated(style: Style, point: GeoPoint?) = set(style, SRC_SIMULATED, listOfNotNull(point?.let(::point)))
 
+    fun setStaticSignals(style: Style, signals: List<StaticSignal>) = set(style, SRC_STATIC_SIGNALS, signals.map { point(it.location) })
+
     fun setSearchArea(style: Style, area: SearchAreaOverlay?) = set(style, SRC_SEARCH_AREA, listOfNotNull(area?.let {
         val ring = GeoMath.circle(it.center, it.radiusMeters).let { points -> points + points.first() }
         Feature.fromGeometry(Polygon.fromLngLats(listOf(ring.map { p -> Point.fromLngLat(p.longitude, p.latitude) })))
@@ -269,6 +303,40 @@ internal object MapOverlays {
         CongestionLevel.HEAVY -> "#C62828"
         CongestionLevel.BLOCKED -> "#4A148C"
     }
+
+    /**
+     * The OpenStreetMap traffic-light symbol drawn in code: a dark housing with a white edge and three unlit grey lamps —
+     * recognisably a traffic light, with no colour that could pass for a live signal.
+     */
+    internal fun staticSignalBitmap(context: Context): Bitmap {
+        val density = context.resources.displayMetrics.density
+        val width = (13 * density).toInt()
+        val height = (27 * density).toInt()
+        val bitmap = createBitmap(width, height)
+        val canvas = Canvas(bitmap)
+        val edge = 1.5f * density
+        val body = android.graphics.RectF(edge, edge, width - edge, height - edge)
+        val radius = 4f * density
+        canvas.drawRoundRect(body, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = STATIC_SIGNAL_BODY })
+        canvas.drawRoundRect(body, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = 0xFFFFFFFF.toInt()
+            style = Paint.Style.STROKE
+            strokeWidth = edge
+        })
+        val lamp = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = STATIC_SIGNAL_LAMP }
+        listOf(0.26f, 0.5f, 0.74f).forEach { f -> canvas.drawCircle(width / 2f, height * f, 2.6f * density, lamp) }
+        return bitmap
+    }
+
+    /** Housing and unlit lamps of the static symbol (also used by the legend). */
+    const val STATIC_SIGNAL_BODY = 0xFF263238.toInt()
+    const val STATIC_SIGNAL_LAMP = 0xFF90A4AE.toInt()
+
+    /** Lights closer than this on screen (pixels of a 512-pixel tile, about dp; about the symbol's size) share one symbol ... */
+    private const val STATIC_SIGNAL_CLUSTER_RADIUS = 18
+
+    /** ... up to this zoom; closer, every light has its own. */
+    private const val STATIC_SIGNAL_CLUSTER_MAX_ZOOM = 18
 
     /** A simple original map pin (circle + point) drawn in code; no third-party marker assets. */
     private fun pinBitmap(context: Context, color: Int, sizeDp: Float): Bitmap {

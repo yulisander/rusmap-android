@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alex.rusmap.core.data.offline.OfflineStyles
+import com.alex.rusmap.core.data.style.BoundaryColors
 import com.alex.rusmap.core.data.style.MapPalette
 import com.alex.rusmap.core.data.style.MapStyles
 import com.alex.rusmap.core.data.style.OfflineFallbackStyle
@@ -138,8 +139,10 @@ class MapViewModel(
         val dark: Boolean,
         val retry: Int,
         val offline: OfflineUsage?,
-        /** The RusMap colours ([MapStyles.palette]); null shows a provider style chosen by name as it is. */
+        /** The RusMap colours ([MapStyles.palette]); null keeps the colours of a provider style chosen by name. */
         val palette: MapPalette?,
+        /** Country and regional borders ([MapStyles.borders]): RusMap's in every style. */
+        val borders: BoundaryColors,
     )
 
     /** An imported package that currently replaces the online basemap, with its file path. */
@@ -171,7 +174,8 @@ class MapViewModel(
             ) { settings, dark, base, retry, offline ->
                 dark?.let {
                     StyleRequest(
-                        MapStyles.resolve(settings.mapStyle, it), settings.labelLanguage, base, it, retry, offline, MapStyles.palette(settings.mapStyle, it),
+                        MapStyles.resolve(settings.mapStyle, it), settings.labelLanguage, base, it, retry, offline,
+                        MapStyles.palette(settings.mapStyle, it), MapStyles.borders(settings.mapStyle, it),
                     )
                 }
             }.distinctUntilChanged().collectLatest { request -> request?.let { loadStyle(it) } }
@@ -213,7 +217,7 @@ class MapViewModel(
         val style = if (offline != null) {
             packageStyle(offline, url, request)
         } else {
-            when (val loaded = styleSource.load(url, request.language, request.palette)) {
+            when (val loaded = styleSource.load(url, request.language, request.palette, request.borders)) {
                 is StyleLoad.Remote -> StyleState.Ready(loaded.json, loaded.facts, loaded.origin)
                 is StyleLoad.Unavailable -> StyleState.Fallback(OfflineFallbackStyle.json(request.dark), loaded.error)
             }
@@ -228,14 +232,14 @@ class MapViewModel(
     private suspend fun packageStyle(offline: OfflineUsage, url: String, request: StyleRequest): StyleState {
         val pkg = offline.pkg
         if (!pkg.format.vector) return StyleState.Package(OfflineStyles.raster(pkg, offline.path, request.dark), null, pkg)
-        val regular = styleSource.load(url, request.language, request.palette) as? StyleLoad.Remote
+        val regular = styleSource.load(url, request.language, request.palette, request.borders) as? StyleLoad.Remote
         if (regular != null) {
             val patched = regular.facts.openMapTilesSourceId?.let { OfflineStyles.vectorFromStyle(regular.json, it, offline.path) }
             if (patched != null) return StyleState.Package(patched, regular.facts, pkg)
         }
         val facts = StyleFacts(hasExtrusionLayer = false, openMapTilesSourceId = OfflineStyles.SOURCE_ID, firstSymbolLayerId = null)
         val minimal = OfflineStyles.vectorMinimal(pkg, offline.path, request.dark)
-        return StyleState.Package(request.palette?.let { StylePainter.paint(minimal, it) } ?: minimal, facts, pkg)
+        return StyleState.Package(request.palette?.let { StylePainter.paint(minimal, it) } ?: StylePainter.borders(minimal, request.borders), facts, pkg)
     }
 
     fun retryStyle() = styleRetry.update { it + 1 }

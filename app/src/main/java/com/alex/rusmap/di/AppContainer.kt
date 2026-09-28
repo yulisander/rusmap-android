@@ -12,6 +12,7 @@ import com.alex.rusmap.core.data.http.HttpGateway
 import com.alex.rusmap.core.data.http.UserAgent
 import com.alex.rusmap.core.data.signal.FileRequestCountStore
 import com.alex.rusmap.core.data.signal.FileSignalSiteCache
+import com.alex.rusmap.core.data.signal.FileSignalTileCache
 import com.alex.rusmap.core.data.style.MapStyleLoader
 import com.alex.rusmap.core.domain.repository.FavoritesRepository
 import com.alex.rusmap.core.domain.repository.HistoryRepository
@@ -88,6 +89,8 @@ class AppContainer(private val app: Application) {
             signalStorage = SignalStorage(
                 sites = FileSignalSiteCache(File(app.noBackupFilesDir, "signal-sites.json")),
                 requestCounts = FileRequestCountStore(File(app.noBackupFilesDir, "signal-requests.txt")),
+                // Public OpenStreetMap positions that can be fetched again: the cache directory.
+                staticTiles = FileSignalTileCache(File(app.cacheDir, "osm-signals")),
             ),
             // Debug builds only (the release version returns null): a fake source for checking the markers by eye.
             debugSignals = DebugHooks.trafficSignals(app, wallClock),

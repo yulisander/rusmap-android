@@ -19,7 +19,8 @@ import kotlin.math.roundToInt
  *   that covers several classes gets a `match` on `class`, so e.g. primary and trunk roads differ inside one layer;
  * - `building` fills get the palette's fill and outline (and stay at every zoom, so flat buildings remain when 3D
  *   buildings are off), extrusions its extrusion colour;
- * - water, waterways, parks, wood, grass, residential areas and the background get theirs; labels get readable colours.
+ * - water, waterways, parks, wood, grass, residential areas and the background get theirs; labels get readable colours;
+ * - administrative boundaries are replaced by [BoundaryLayers] (distinct country borders, weaker regions).
  *
  * Layers it cannot classify safely (rail, paths, an unknown filter over a zoom-dependent colour, …) keep the provider's
  * colours. Invalid input is returned unchanged.
@@ -27,11 +28,23 @@ import kotlin.math.roundToInt
 object StylePainter {
     private val json = Json { ignoreUnknownKeys = true }
 
-    fun paint(styleJson: String, palette: MapPalette): String {
+    fun paint(styleJson: String, palette: MapPalette): String = withLayers(styleJson) { layers, sources ->
+        val painted = layers.map { element -> (element as? JsonObject)?.let { paintLayer(it, palette) } ?: element }
+        BoundaryLayers.replace(painted, sources, palette.boundaries)
+    }
+
+    /**
+     * A provider style chosen by name keeps its own colours; only its administrative boundaries are replaced by
+     * [BoundaryLayers] in [colors], so that countries are told apart in every style. Invalid input is returned unchanged.
+     */
+    fun borders(styleJson: String, colors: BoundaryColors): String = withLayers(styleJson) { layers, sources ->
+        BoundaryLayers.replace(layers, sources, colors)
+    }
+
+    private fun withLayers(styleJson: String, change: (List<JsonElement>, JsonObject?) -> List<JsonElement>): String {
         val root = runCatching { json.parseToJsonElement(styleJson) }.getOrNull() as? JsonObject ?: return styleJson
         val layers = root["layers"] as? JsonArray ?: return styleJson
-        val painted = layers.map { element -> (element as? JsonObject)?.let { paintLayer(it, palette) } ?: element }
-        return JsonObject(root + ("layers" to JsonArray(painted))).toString()
+        return JsonObject(root + ("layers" to JsonArray(change(layers, root["sources"] as? JsonObject)))).toString()
     }
 
     internal fun paintLayer(layer: JsonObject, palette: MapPalette): JsonObject {
