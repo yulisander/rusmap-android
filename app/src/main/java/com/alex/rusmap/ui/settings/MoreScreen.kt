@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.ImportExport
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.PrivacyTip
+import androidx.compose.material.icons.filled.Traffic
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.HorizontalDivider
@@ -63,7 +64,7 @@ import com.alex.rusmap.ui.common.SectionHeader
 import com.alex.rusmap.ui.common.SwitchRow
 import java.time.LocalDate
 
-enum class MorePage { ROOT, HISTORY, PROVIDERS, PRIVACY, LICENSES, TRANSFER, CACHE, OFFLINE }
+enum class MorePage { ROOT, HISTORY, PROVIDERS, PRIVACY, LICENSES, TRANSFER, CACHE, OFFLINE, SIGNALS }
 
 @Composable
 fun MorePageScaffold(title: String, onBack: () -> Unit, content: @Composable () -> Unit) {
@@ -131,6 +132,7 @@ fun MoreRoot(state: SettingsUiState, vm: SettingsViewModel, open: (MorePage) -> 
             NavigationRow(stringResource(R.string.settings_cache), stringResource(R.string.settings_cache_subtitle), Icons.Filled.Cached) { open(MorePage.CACHE) }
             NavigationRow(stringResource(R.string.offline_title), stringResource(R.string.offline_subtitle), Icons.Filled.Layers) { open(MorePage.OFFLINE) }
             NavigationRow(stringResource(R.string.settings_providers), stringResource(R.string.settings_providers_subtitle), Icons.Filled.Cloud) { open(MorePage.PROVIDERS) }
+            NavigationRow(stringResource(R.string.signals_title), stringResource(R.string.signals_more_subtitle), Icons.Filled.Traffic) { open(MorePage.SIGNALS) }
             HorizontalDivider()
             SectionHeader(stringResource(R.string.settings_demo))
             SwitchRow(

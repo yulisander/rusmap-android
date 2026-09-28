@@ -22,8 +22,11 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
-/** A received HTTP answer (any status) with where it came from. */
-data class HttpAnswer(val code: Int, val body: String, val origin: DataOrigin)
+/**
+ * A received HTTP answer (any status) with where it came from. [dateMillis] is the server's clock from its `Date` header
+ * (whole seconds), when it sent one.
+ */
+data class HttpAnswer(val code: Int, val body: String, val origin: DataOrigin, val dateMillis: Long? = null)
 
 /**
  * Single entry point for provider HTTP calls:
@@ -43,15 +46,20 @@ class HttpGateway(
     /**
      * @param markCachedWhileOffline false where the screen already says that the device is offline (the map style: the map
      *   shows its own offline banner).
+     * @param live true for data that is only valid as it is now (traffic signal timing): never read from or written to the
+     *   cache, and no old copy when the network fails.
      */
     suspend fun get(
         url: HttpUrl,
         limiter: RateLimiter?,
         accept: String = "application/json",
         markCachedWhileOffline: Boolean = true,
+        live: Boolean = false,
     ): Outcome<HttpAnswer> {
-        val request = Request.Builder().url(url).header("Accept", accept).get().build()
-        val fresh = cacheOnly(request, allowStale = false)
+        val request = Request.Builder().url(url).header("Accept", accept).get()
+            .apply { if (live) cacheControl(CacheControl.Builder().noCache().noStore().build()) }
+            .build()
+        val fresh = if (live) null else cacheOnly(request, allowStale = false)
         if (fresh != null) return Outcome.Success(if (markCachedWhileOffline) fresh.copy(origin = cachedOrigin()) else fresh)
         return try {
             limiter?.acquire()
@@ -68,7 +76,7 @@ class HttpGateway(
         } catch (e: AppErrorException) {
             Outcome.Failure(e.error)
         } catch (e: IOException) {
-            val stale = cacheOnly(request, allowStale = true)
+            val stale = if (live) null else cacheOnly(request, allowStale = true)
             when {
                 stale != null -> Outcome.Success(stale.copy(origin = DataOrigin.CACHED))
                 e is InterruptedIOException -> Outcome.Failure(AppError.Timeout)
@@ -109,12 +117,17 @@ class HttpGateway(
             if (source.request(MAX_BODY_BYTES + 1)) throw AppErrorException(AppError.Parse)
             source.buffer.readUtf8()
         }
-        return HttpAnswer(code, text, origin) to parseRetryAfter(header("Retry-After"))
+        return HttpAnswer(code, text, origin, dateMillis = parseDate(header("Date"))) to parseRetryAfter(header("Retry-After"))
     }
 
     companion object {
         const val MAX_BODY_BYTES = 4L * 1024 * 1024
         const val DEFAULT_COOL_DOWN_SECONDS = 60L
+
+        /** An HTTP date (`Date` header) as epoch milliseconds, or null. */
+        fun parseDate(value: String?): Long? = value?.takeIf { it.isNotBlank() }?.let {
+            runCatching { ZonedDateTime.parse(it.trim(), DateTimeFormatter.RFC_1123_DATE_TIME).toInstant().toEpochMilli() }.getOrNull()
+        }
 
         /** `Retry-After` is either delta-seconds or an HTTP date. */
         fun parseRetryAfter(value: String?, now: ZonedDateTime = ZonedDateTime.now()): Long? {

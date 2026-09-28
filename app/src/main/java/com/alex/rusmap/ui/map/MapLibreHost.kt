@@ -6,17 +6,21 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.Location
 import android.util.Log
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLayoutDirection
@@ -34,6 +38,8 @@ import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.CameraPosition
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.LocationFix
+import com.alex.rusmap.core.domain.signal.SignalMarker
+import com.alex.rusmap.ui.signals.SignalMarkersOverlay
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -87,6 +93,10 @@ fun MapLibreHost(
     contentDescription: String,
     listener: MapHostListener,
     modifier: Modifier = Modifier,
+    /** Traffic signal countdowns drawn over the map (empty unless a live source reports fresh data). */
+    signals: List<SignalMarker> = emptyList(),
+    /** What TalkBack reads for a countdown (colour and seconds in words). */
+    describeSignal: (SignalMarker) -> String = { "" },
 ) {
     val context = LocalContext.current
     val density = LocalDensity.current
@@ -105,6 +115,8 @@ fun MapLibreHost(
     }
     var map by remember { mutableStateOf<MapLibreMap?>(null) }
     var loadedStyle by remember { mutableStateOf<Style?>(null) }
+    // Changes with every camera move: overlays positioned by the map's projection (signal countdowns) follow it.
+    var cameraVersion by remember { mutableIntStateOf(0) }
     // Increments with every setStyle(): callbacks of superseded style loads are ignored, because a replaced
     // Style throws IllegalStateException ("newer style is loading/has loaded") on any further use.
     val styleGeneration = remember { intArrayOf(0) }
@@ -129,8 +141,12 @@ fun MapLibreHost(
                 currentListener.onMapLongClick(latLng.toGeoPoint())
                 true
             }
-            m.addOnCameraMoveListener { currentListener.onCameraMove(m.cameraPosition.toDomain(), m.metersPerPixel()) }
+            m.addOnCameraMoveListener {
+                cameraVersion++
+                currentListener.onCameraMove(m.cameraPosition.toDomain(), m.metersPerPixel())
+            }
             m.addOnCameraIdleListener {
+                cameraVersion++
                 currentListener.onCameraIdle(m.cameraPosition.toDomain(), m.visibleArea(), m.metersPerPixel())
             }
             map = m
@@ -162,6 +178,7 @@ fun MapLibreHost(
     LaunchedEffect(loadedStyle, render.measure) { loadedStyle?.update { MapOverlays.setMeasure(it, render.measure) } }
     LaunchedEffect(loadedStyle, render.simulated) { loadedStyle?.update { MapOverlays.setSimulated(it, render.simulated) } }
     LaunchedEffect(loadedStyle, render.buildings3d) { loadedStyle?.update { MapOverlays.setBuildings3d(it, render.buildings3d) } }
+    LaunchedEffect(loadedStyle, render.searchArea) { loadedStyle?.update { MapOverlays.setSearchArea(it, render.searchArea) } }
 
     // Location puck: activated per style, enabled only with a granted permission.
     LaunchedEffect(map, loadedStyle, locationPermission) {
@@ -262,10 +279,20 @@ fun MapLibreHost(
         onCommandConsumed(cmd.id)
     }
 
-    AndroidView(
-        factory = { mapView },
-        modifier = modifier.semantics { this.contentDescription = contentDescription },
-    )
+    Box(modifier.semantics { this.contentDescription = contentDescription }) {
+        AndroidView(factory = { mapView }, modifier = Modifier.fillMaxSize())
+        val m = map
+        if (m != null && signals.isNotEmpty()) {
+            SignalMarkersOverlay(
+                markers = signals,
+                cameraVersion = cameraVersion,
+                project = { point ->
+                    runCatching { m.projection.toScreenLocation(LatLng(point.latitude, point.longitude)) }.getOrNull()?.let { Offset(it.x, it.y) }
+                },
+                describe = describeSignal,
+            )
+        }
+    }
 }
 
 private fun applyCommand(map: MapLibreMap, action: CameraAction, padding: IntArray, flat: Boolean = false) {

@@ -5,6 +5,7 @@ import com.alex.rusmap.core.data.nominatim.NominatimGeocoder
 import com.alex.rusmap.core.data.nominatim.NominatimParser
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.GeoPoint
@@ -154,16 +155,30 @@ class NominatimTest {
     }
 
     @Test
-    fun `category search uses special phrase in a bounded viewbox`() = runTest {
+    fun `category search asks for the nearest places around the point in a bounded box`() = runTest {
         server.enqueue(jsonResponse(Fixtures.read("nominatim_category_pharmacy.json")))
-        val result = geocoder().nearby(PoiCategory.PHARMACY, BoundingBox(37.555, 126.965, 37.575, 126.995))
+        val centre = GeoPoint(37.5663, 126.9779)
+        val result = geocoder().nearby(PoiCategory.PHARMACY, centre, 2_000.0)
         val places = assertIs<Outcome.Success<List<Place>>>(result).value
         assertEquals(3, places.size)
         assertTrue(places.all { it.typeLabel == "Аптека" && it.category == PoiCategory.PHARMACY })
         val url = server.takeRequest().requestUrl!!
-        assertEquals("[pharmacy]", url.queryParameter("q"))
+        // A hidden category with coordinates: Nominatim's search *near* a point (nearest first), not any 40 of the area.
+        assertEquals("[amenity=pharmacy] 37.56630,126.97790", url.queryParameter("q"))
         assertEquals("1", url.queryParameter("bounded"))
         assertEquals("40", url.queryParameter("limit"))
+        val (west, north, east, south) = url.queryParameter("viewbox")!!.split(',').map { it.toDouble() }
+        val box = BoundingBox(south, west, north, east)
+        GeoMath.circle(centre, 2_000.0, 360).forEach { assertTrue(it in box, "the box holds the whole 2 km circle: $it") }
+        assertTrue(GeoMath.distanceMeters(centre, GeoPoint(north, centre.longitude)) < 2_100.0, "and not much more")
+    }
+
+    @Test
+    fun `every category has a hidden OSM tag for the search near a point`() {
+        PoiCategory.entries.forEach { category ->
+            val query = NominatimGeocoder.nearbyCategoryQuery(category, GeoPoint(-33.8688, 151.2093))
+            assertTrue(Regex("""^\[[a-z_]+=[a-z_]+] -33\.86880,151\.20930$""").matches(query), query)
+        }
     }
 
     @Test

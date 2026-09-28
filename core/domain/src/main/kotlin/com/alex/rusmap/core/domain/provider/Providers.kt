@@ -12,6 +12,9 @@ import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.RouteCapabilities
 import com.alex.rusmap.core.domain.model.RouteRequest
 import com.alex.rusmap.core.domain.model.ServiceAlert
+import com.alex.rusmap.core.domain.model.SignalSite
+import com.alex.rusmap.core.domain.model.SignalSnapshot
+import com.alex.rusmap.core.domain.model.SignalSourceStatus
 import com.alex.rusmap.core.domain.model.TrafficSegment
 import com.alex.rusmap.core.domain.model.TransitArrival
 import com.alex.rusmap.core.domain.model.TransitItinerary
@@ -78,16 +81,19 @@ interface AutocompleteProvider {
     suspend fun suggest(request: SuggestRequest): Outcome<List<Place>>
 }
 
-/** Category search around the visible map area. */
+/** Category search around a point. */
 interface PoiProvider {
     val info: ProviderInfo
 
-    /** Maximum bbox diagonal the provider accepts, to avoid heavy queries. */
-    val maxAreaDiagonalMeters: Double
-
+    /**
+     * Places of [category] around [center], restricted to [radiusMeters] as far as the service allows (a service that only
+     * takes a box also answers with places in its corners: callers filter by distance). Where the service can, the nearest
+     * [limit] places are returned rather than any [limit] places of the area.
+     */
     suspend fun nearby(
         category: PoiCategory,
-        area: BoundingBox,
+        center: GeoPoint,
+        radiusMeters: Double,
         languages: List<String> = SearchRequest.DEFAULT_LANGUAGES,
         limit: Int = 40,
     ): Outcome<List<Place>>
@@ -111,6 +117,26 @@ interface TransitProvider {
 interface TrafficProvider {
     val availability: FeatureAvailability
     suspend fun trafficAlong(route: Route): Outcome<List<TrafficSegment>>
+}
+
+/**
+ * Live traffic signal phase and timing (SPaT) around a point. Implementations only pass on what a real source reports,
+ * with its timestamps: there is no fallback that makes phases up from a cycle plan, a clock or an average.
+ */
+interface TrafficSignalProvider {
+    val status: SignalSourceStatus
+
+    /** How often the source may be asked (its update interval and quota). */
+    val pollIntervalMillis: Long
+
+    /** How many intersections one poll may ask about (a per-intersection API spends a request on each). */
+    val maxSitesPerPoll: Int
+
+    /** Signalised intersections the source covers within [radiusMeters] of [center] (static data, cached by the source). */
+    suspend fun sitesNear(center: GeoPoint, radiusMeters: Double): Outcome<List<SignalSite>>
+
+    /** The live state of [sites] as the source reports it now. */
+    suspend fun signals(sites: List<SignalSite>): Outcome<SignalSnapshot>
 }
 
 /** Street-level imagery (Roadview-like). */

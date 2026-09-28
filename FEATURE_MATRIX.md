@@ -21,7 +21,8 @@ RusMap **не является KakaoMap** и не заявляет парите�
 | Координаты центра / точки, копирование | implemented | `CoordinateFormatter` (десятичные и Г/М/С), тест `FormatTest` |
 | 3D-вид и объёмные здания | implemented | наклон 60°, `fill-extrusion` по `render_height` (OpenMapTiles) — свой слой, если в стиле нет (`MapOverlays.install`) |
 | Спутниковый снимок (Skyview) | provider-required | нет бесплатного снимка с подходящими условиями; в UI не показывается кнопка-обманка |
-| Несколько стилей, тёмная тема | implemented | 5 стилей OpenFreeMap + «Авто», тема системы/светлая/тёмная; тест `MapViewModelTest` (смена URL стиля) |
+| Несколько стилей, тёмная тема | implemented | 5 стилей OpenFreeMap + «RusMap: контрастная» (по умолчанию, день/ночь по теме), тема системы/светлая/тёмная; тест `MapViewModelTest` (смена URL стиля) |
+| Выразительная карта: цвет по классу дорог, здания с контуром | implemented | `DT/style/StylePainter.kt`, `MapPalette.kt`: перекраска слоёв стиля OpenFreeMap через style spec (по `source-layer` и классам из фильтров, `match` по `class` внутри общих слоёв), здания с fill+outline на всех масштабах, вода/зелень/фон/подписи; ночная палитра; тесты `StylePainterTest` на реальных стилях liberty/dark (ΔE, контраст WCAG), снимки до/после — `results_opus55/screenshots` |
 | Русские подписи с корейскими оригиналами | implemented | `DT/style/StyleLocalizer.kt` (`name:ru` + `name`), тест `StyleAndOverpassTest` |
 | Атрибуция и лицензии | implemented | постоянная подпись на карте, экран «О приложении и лицензии», ссылка fixthemap |
 | Моё местоположение, режимы следования | implemented | `LocationClient` (LocationManager), `FollowMode`, разрешение по нажатию с пояснением; тест `MapViewModelTest` |
@@ -39,7 +40,7 @@ RusMap **не является KakaoMap** и не заявляет парите�
 | Подсказки при вводе | partial | локальные (история, избранное, «Дом/Работа», категории, координаты) + необязательный Photon-совместимый сервис, который пользователь указывает сам (по умолчанию выключен; от 3 символов, пауза 450 мс, ≤ 2 запросов/с, позиция округляется до ~1 км, атрибуция). Nominatim никогда не получает текст при вводе, хосты OSMF для подсказок запрещены; тесты `PhotonTest`, `SearchViewModelTest`. Готового бесплатного сервиса по умолчанию нет |
 | Недавние запросы, очистка | implemented | Room, удаление по одному и целиком; тесты `RoomRepositoriesTest`, `SearchViewModelTest` |
 | Обратное геокодирование (долгое нажатие) | implemented | тест `MapViewModelTest` (найдено/не найдено/ошибка) |
-| Категории рядом (еда, кафе, больницы, аптеки, АЗС, парковки, станции, магазины, жильё, достопримечательности) | partial | Nominatim `[phrase]` + `bounded=1`, фразы проверены на живом API 2026-09-25; Overpass — опционально; тест `NominatimTest` |
+| Категории рядом (еда, кафе, больницы, аптеки, АЗС, парковки, станции, магазины, жильё, достопримечательности) | implemented | радиус 2 км от текущего местоположения (иначе от центра карты): Nominatim `q=[key=value] lat,lon` (поиск рядом с точкой, ближайшие первыми; проверено на живом API 2026-09-28) + `bounded` квадрат вокруг круга, Overpass — `around:2000`; клиентский фильтр Haversine ≤ 2000 м и сортировка по расстоянию (`D/usecase/NearbySearchUseCase.kt`), круг 2 км на карте во время поиска, пустое состояние; тесты `UseCaseTest` (1 999/2 000/2 001 м), `MapViewModelTest`, `NominatimTest` |
 | Карточка места: названия, тип, адрес, контакты, часы работы | implemented | `A/ui/place/PlaceSheet.kt`; ссылки только http(s)/tel/mailto; тест `ComposeScreensTest` |
 | Отзывы, рейтинги, фото, меню | out-of-scope | нет открытого источника; вместо этого ссылка «Сообщить об ошибке на карте» |
 | Поделиться местом | implemented | Android Sharesheet: текст + ссылка OSM + `rusmap://place`; тест `SearchAndLinksTest` |
@@ -64,6 +65,7 @@ RusMap **не является KakaoMap** и не заявляет парите�
 | Уведомления о перебоях | provider-required | `TransitProvider.serviceAlerts`; демо с пометкой «ДЕМО» |
 | Схема метро | out-of-scope | требует прав на схемы; не показывается |
 | Пробки | provider-required | `TrafficProvider`; демо — условная раскраска построенного маршрута с пометкой «ДЕМО» |
+| Светофоры с таймером (фаза и секунды до смены) | provider-required | только живые SPaT Seoul T-DATA с ключом пользователя (`DT/signal/SeoulSignalProvider.kt`), TTL 5 с, без экстраполяции следующей фазы, сигнал «прямо» для подхода по курсу, LOD, a11y-описание; без ключа ничего не показывается, демо-данных нет (фейк — только в debug-сборке); тесты `SignalTimingTest`, `SeoulSignalTest`, `TrafficSignalsViewModelTest`, `SignalMarkersTest`; исследование — `docs/traffic-signals-research.md` |
 | Такси, парковки онлайн, цены на топливо, CCTV, прокат велосипедов | out-of-scope | нет открытых данных без ключей |
 
 ## Roadview, помещения

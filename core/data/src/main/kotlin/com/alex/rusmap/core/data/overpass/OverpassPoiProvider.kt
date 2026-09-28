@@ -5,7 +5,6 @@ import com.alex.rusmap.core.data.http.HttpGateway
 import com.alex.rusmap.core.data.osm.OsmTagLabels
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
-import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.OsmRef
@@ -23,6 +22,7 @@ import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import okhttp3.HttpUrl
 import java.util.Locale
+import kotlin.math.roundToInt
 
 @Serializable
 internal data class OverpassResponse(val elements: List<OverpassElement> = emptyList(), val remark: String? = null)
@@ -51,17 +51,17 @@ class OverpassPoiProvider(
     private val cache: TtlLruCache<String, List<Place>> = TtlLruCache(maxEntries = 50, ttlMillis = 30 * 60 * 1000L),
 ) : PoiProvider {
     override val info: ProviderInfo = ProviderCatalog.OVERPASS
-    override val maxAreaDiagonalMeters: Double = 10_000.0
 
     override suspend fun nearby(
         category: PoiCategory,
-        area: BoundingBox,
+        center: GeoPoint,
+        radiusMeters: Double,
         languages: List<String>,
         limit: Int,
     ): Outcome<List<Place>> {
         val url = interpreterBaseUrl.newBuilder()
             .addPathSegment("interpreter")
-            .addQueryParameter("data", buildQuery(category, area, limit.coerceIn(1, 100)))
+            .addQueryParameter("data", buildQuery(category, center, radiusMeters, limit.coerceIn(1, 100)))
             .build()
         val key = url.toString()
         // A copy kept from an earlier answer: not live while the device is offline.
@@ -91,10 +91,20 @@ class OverpassPoiProvider(
         const val MIN_INTERVAL_MS = 5_000L
         private val json = Json { ignoreUnknownKeys = true; explicitNulls = false; coerceInputValues = true }
 
-        fun buildQuery(category: PoiCategory, area: BoundingBox, limit: Int): String {
-            val bbox = listOf(area.south, area.west, area.north, area.east).joinToString(",") { "%.5f".format(Locale.ROOT, it) }
-            val statements = OsmTagLabels.overpassFilters(category).joinToString("") { "nwr$it($bbox);" }
-            return "[out:json][timeout:20];($statements);out center tags $limit;"
+        /** Places this close are asked for on their own first, so that a dense area's limit does not drop the nearest. */
+        const val INNER_RADIUS_METERS = 500.0
+
+        /**
+         * Overpass filters by a true radius (`around`), but its output limit takes any [limit] matches, not the nearest:
+         * the places within [INNER_RADIUS_METERS] are output first, then up to [limit] from the whole circle (the
+         * duplicates are dropped by the caller, which sorts by distance).
+         */
+        fun buildQuery(category: PoiCategory, center: GeoPoint, radiusMeters: Double, limit: Int): String {
+            val point = "%.5f,%.5f".format(Locale.ROOT, center.latitude, center.longitude)
+            fun within(meters: Double) =
+                OsmTagLabels.overpassFilters(category).joinToString("") { "nwr$it(around:${meters.roundToInt()},$point);" }
+            val inner = minOf(INNER_RADIUS_METERS, radiusMeters)
+            return "[out:json][timeout:20];(${within(inner)});out center tags $limit;(${within(radiusMeters)});out center tags $limit;"
         }
 
         /** Returns null when Overpass reports a runtime error/timeout in `remark`. */

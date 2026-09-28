@@ -7,11 +7,13 @@ import android.graphics.Paint
 import android.graphics.Path
 import androidx.core.graphics.createBitmap
 import com.alex.rusmap.core.data.style.StyleFacts
+import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.CongestionLevel
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.TrafficSegment
 import org.maplibre.android.style.expressions.Expression
 import org.maplibre.android.style.layers.CircleLayer
+import org.maplibre.android.style.layers.FillLayer
 import org.maplibre.android.style.layers.FillExtrusionLayer
 import org.maplibre.android.style.layers.Layer
 import org.maplibre.android.style.layers.LineLayer
@@ -24,6 +26,7 @@ import org.maplibre.geojson.Feature
 import org.maplibre.geojson.FeatureCollection
 import org.maplibre.geojson.LineString
 import org.maplibre.geojson.Point
+import org.maplibre.geojson.Polygon
 
 enum class WaypointKind { ORIGIN, VIA, DESTINATION }
 
@@ -45,7 +48,12 @@ data class OverlayColors(
     val measure: Int,
     val simulated: Int,
     val building: Int,
+    /** Outline and (faint) fill of the circle a category search looks in. */
+    val searchArea: Int = route,
 )
+
+/** The circle a category search looks in (shown only while its results are open). */
+data class SearchAreaOverlay(val center: GeoPoint, val radiusMeters: Double)
 
 /** Everything the map draws on top of the basemap. */
 data class MapRenderModel(
@@ -56,6 +64,7 @@ data class MapRenderModel(
     val measure: List<GeoPoint> = emptyList(),
     val simulated: GeoPoint? = null,
     val buildings3d: Boolean = true,
+    val searchArea: SearchAreaOverlay? = null,
 )
 
 /**
@@ -72,6 +81,7 @@ internal object MapOverlays {
     const val SRC_RESULTS = "rusmap-results"
     const val SRC_SELECTED = "rusmap-selected"
     const val SRC_SIMULATED = "rusmap-simulated"
+    const val SRC_SEARCH_AREA = "rusmap-search-area"
 
     const val LAYER_FAVORITES = "rusmap-favorites-layer"
     const val LAYER_RESULTS = "rusmap-results-layer"
@@ -87,7 +97,26 @@ internal object MapOverlays {
         style.addImage(IMG_PIN_SELECTED, pinBitmap(context, colors.selectedPin, 36f))
         listOf(
             SRC_ROUTE_ALT, SRC_ROUTE, SRC_TRAFFIC, SRC_MEASURE, SRC_FAVORITES, SRC_WAYPOINTS, SRC_RESULTS, SRC_SELECTED, SRC_SIMULATED,
+            SRC_SEARCH_AREA,
         ).forEach { id -> if (style.getSource(id) == null) style.addSource(GeoJsonSource(id, empty)) }
+
+        // The searched circle lies under the map's labels (and everything of ours): a faint tint and a dashed edge.
+        val searchFill = FillLayer("rusmap-search-area-fill", SRC_SEARCH_AREA).withProperties(
+            PropertyFactory.fillColor(colors.searchArea),
+            PropertyFactory.fillOpacity(0.07f),
+        )
+        val searchEdge = LineLayer("rusmap-search-area-edge", SRC_SEARCH_AREA).withProperties(
+            PropertyFactory.lineColor(colors.searchArea),
+            PropertyFactory.lineWidth(2f),
+            PropertyFactory.lineOpacity(0.75f),
+            PropertyFactory.lineDasharray(arrayOf(3f, 2f)),
+        )
+        val firstLabels = facts?.firstSymbolLayerId?.takeIf { style.getLayer(it) != null }
+        listOf(searchFill, searchEdge).forEach { layer ->
+            if (style.getLayer(layer.id) == null) {
+                if (firstLabels != null) style.addLayerBelow(layer, firstLabels) else style.addLayer(layer)
+            }
+        }
 
         if (facts != null && !facts.hasExtrusionLayer && facts.openMapTilesSourceId != null) {
             val buildings = FillExtrusionLayer(LAYER_BUILDINGS_3D, facts.openMapTilesSourceId)
@@ -211,6 +240,11 @@ internal object MapOverlays {
         set(style, SRC_MEASURE, points.map(::point) + listOfNotNull(points.takeIf { it.size >= 2 }?.let(::line)))
 
     fun setSimulated(style: Style, point: GeoPoint?) = set(style, SRC_SIMULATED, listOfNotNull(point?.let(::point)))
+
+    fun setSearchArea(style: Style, area: SearchAreaOverlay?) = set(style, SRC_SEARCH_AREA, listOfNotNull(area?.let {
+        val ring = GeoMath.circle(it.center, it.radiusMeters).let { points -> points + points.first() }
+        Feature.fromGeometry(Polygon.fromLngLats(listOf(ring.map { p -> Point.fromLngLat(p.longitude, p.latitude) })))
+    }))
 
     /** Shows/hides our own and the style's building extrusions. */
     fun setBuildings3d(style: Style, visible: Boolean) {

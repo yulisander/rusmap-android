@@ -72,9 +72,15 @@ data class AppSettings(
     val endpoints: ProviderEndpoints = ProviderEndpoints.DEFAULT,
     val mapCacheSizeMb: Int = DEFAULT_MAP_CACHE_MB,
     val onboardingCompleted: Boolean = false,
+    /** Countdowns of traffic signals on the map (only with a configured live source). */
+    val trafficSignals: Boolean = true,
+    /** Requests a day the signal source's key allows (a T-DATA development key: 1 000; an operating account: 100 000). */
+    val signalDailyLimit: Int = DEFAULT_SIGNAL_DAILY_LIMIT,
 ) {
     companion object {
         const val DEFAULT_MAP_CACHE_MB = 100
         val MAP_CACHE_CHOICES_MB = listOf(50, 100, 250)
+        const val DEFAULT_SIGNAL_DAILY_LIMIT = 1_000
+        val SIGNAL_DAILY_LIMIT_CHOICES = listOf(1_000, 100_000)
     }
 }

@@ -10,6 +10,8 @@ import com.alex.rusmap.BuildConfig
 import com.alex.rusmap.core.data.http.HttpClients
 import com.alex.rusmap.core.data.http.HttpGateway
 import com.alex.rusmap.core.data.http.UserAgent
+import com.alex.rusmap.core.data.signal.FileRequestCountStore
+import com.alex.rusmap.core.data.signal.FileSignalSiteCache
 import com.alex.rusmap.core.data.style.MapStyleLoader
 import com.alex.rusmap.core.domain.repository.FavoritesRepository
 import com.alex.rusmap.core.domain.repository.HistoryRepository
@@ -26,11 +28,14 @@ import com.alex.rusmap.data.location.LocationClient
 import com.alex.rusmap.data.navigation.DiskLiveSessionStore
 import com.alex.rusmap.data.offline.OfflinePackageStore
 import com.alex.rusmap.data.providers.ProviderRegistry
+import com.alex.rusmap.data.providers.SignalStorage
 import com.alex.rusmap.data.repository.DataStoreSettingsRepository
 import com.alex.rusmap.data.repository.RoomFavoritesRepository
 import com.alex.rusmap.data.repository.RoomHistoryRepository
 import com.alex.rusmap.data.repository.RoomShortcutsRepository
 import com.alex.rusmap.data.repository.RoomUserDataRepository
+import com.alex.rusmap.data.signals.SignalKeyStore
+import com.alex.rusmap.debug.DebugHooks
 import com.alex.rusmap.platform.AndroidVoiceGuide
 import com.alex.rusmap.platform.BinaryDocumentSource
 import com.alex.rusmap.platform.ContentResolverBinarySource
@@ -71,8 +76,22 @@ class AppContainer(private val app: Application) {
     val historyRepository: HistoryRepository by lazy { RoomHistoryRepository(database, wallClock) }
     val userDataRepository: UserDataRepository by lazy { RoomUserDataRepository(database) }
 
+    /** The user's key for the traffic-signal API: a private file outside backups (see [SignalKeyStore]). */
+    val signalKeyStore: SignalKeyStore by lazy {
+        SignalKeyStore(File(app.noBackupFilesDir, "signal-api-key"), buildTimeKey = BuildConfig.SIGNAL_API_KEY)
+    }
+
     val providerRegistry: ProviderRegistry by lazy {
-        ProviderRegistry(settingsRepository.settings, httpGateway, appScope, wallClock)
+        ProviderRegistry(
+            settingsRepository.settings, httpGateway, appScope, wallClock,
+            signalKey = signalKeyStore.key,
+            signalStorage = SignalStorage(
+                sites = FileSignalSiteCache(File(app.noBackupFilesDir, "signal-sites.json")),
+                requestCounts = FileRequestCountStore(File(app.noBackupFilesDir, "signal-requests.txt")),
+            ),
+            // Debug builds only (the release version returns null): a fake source for checking the markers by eye.
+            debugSignals = DebugHooks.trafficSignals(app, wallClock),
+        )
     }
     val styleLoader: MapStyleLoader by lazy { MapStyleLoader(httpGateway) }
     val locationClient: LocationClient by lazy { LocationClient(app) }

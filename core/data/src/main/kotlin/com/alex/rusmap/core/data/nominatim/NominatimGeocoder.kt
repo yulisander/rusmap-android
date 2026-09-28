@@ -5,6 +5,7 @@ import com.alex.rusmap.core.data.http.HttpGateway
 import com.alex.rusmap.core.data.osm.OsmTagLabels
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.GeoPoint
@@ -39,9 +40,6 @@ class NominatimGeocoder(
     override val info: ProviderInfo = ProviderCatalog.NOMINATIM
     override val capabilities = GeocoderCapabilities(supportsAutocomplete = false, maxResults = MAX_LIMIT)
 
-    /** Nominatim only allows amenity-only searches in a "small enough" viewbox. */
-    override val maxAreaDiagonalMeters: Double = 25_000.0
-
     override suspend fun search(request: SearchRequest): Outcome<List<Place>> {
         val query = TextNormalizer.sanitizeQuery(request.query)
         if (query.length < MIN_QUERY_LENGTH) return Outcome.Failure(AppError.InvalidInput("query-too-short"))
@@ -74,17 +72,25 @@ class NominatimGeocoder(
         }
     }
 
+    /**
+     * The category as a hidden `[key=value]` filter followed by the coordinates of [center]: Nominatim then searches
+     * *near* that point and answers with the nearest places first (checked against the public API: the nearest pharmacy
+     * at Seoul City Hall was 318 m away, while the plain phrase `[pharmacy]` in the same box returned 40 pharmacies from
+     * all over it, the nearest at 527 m). The box around the circle (`bounded=1`) keeps the answer near; places in its
+     * corners are dropped by the caller.
+     */
     override suspend fun nearby(
         category: PoiCategory,
-        area: BoundingBox,
+        center: GeoPoint,
+        radiusMeters: Double,
         languages: List<String>,
         limit: Int,
     ): Outcome<List<Place>> {
         val url = endpoint("search")
-            .addQueryParameter("q", OsmTagLabels.nominatimPhrase(category))
+            .addQueryParameter("q", nearbyCategoryQuery(category, center))
             .commonParams(languages)
             .addQueryParameter("limit", limit.coerceIn(1, MAX_LIMIT).toString())
-            .addQueryParameter("viewbox", area.toViewbox())
+            .addQueryParameter("viewbox", GeoMath.boxAround(center, radiusMeters + VIEWBOX_MARGIN_METERS).toViewbox())
             .addQueryParameter("bounded", "1")
             .build()
         return fetch(url) { NominatimParser.parseSearch(it) }
@@ -140,6 +146,14 @@ class NominatimGeocoder(
 
         internal fun nearbyQuery(query: String): String =
             if (TextNormalizer.normalize(query) in METRO_WORDS) OsmTagLabels.nominatimPhrase(PoiCategory.TRANSIT) else query
+
+        /** Rounding the box to 4 decimals (up to 6 m) must not cut off the edge of the circle. */
+        private const val VIEWBOX_MARGIN_METERS = 25.0
+
+        /** E.g. `[amenity=pharmacy] 37.56630,126.97790` (latitude first, about 1 m precision). */
+        internal fun nearbyCategoryQuery(category: PoiCategory, center: GeoPoint): String =
+            "[${OsmTagLabels.osmTag(category)}] " +
+                "%.5f,%.5f".format(Locale.ROOT, center.latitude, center.longitude)
 
         /** Rounded so small pans reuse cached answers; order: west,north,east,south. */
         fun BoundingBox.toViewbox(): String =

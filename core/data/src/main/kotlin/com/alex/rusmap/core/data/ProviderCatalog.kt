@@ -54,6 +54,16 @@ object ProviderCatalog {
             "от 3 символов, позиция для приоритета результатов округляется примерно до 1 км.",
     )
 
+    val SEOUL_TDATA_SIGNALS = ProviderInfo(
+        id = "seoul-tdata-signals",
+        displayName = "Сигналы светофоров Сеула (T-DATA, C-ITS)",
+        attribution = "Сигналы светофоров: Seoul T-DATA (서울교통빅데이터플랫폼), CC BY",
+        termsUrl = "https://t-data.seoul.go.kr/userguide/trafficpolicy.do",
+        limitations = "Нужен собственный бесплатный ключ T-DATA (ввод в «Ещё → Светофоры»). Ключ разработки — 1 000 " +
+            "запросов в сутки, рабочий — 100 000; один запрос — один перекрёсток впереди. Покрытие — перекрёстки C-ITS " +
+            "Сеула. Данные справочные: возможны задержки и перерывы, таймер показывается только по свежим данным.",
+    )
+
     val DEMO = ProviderInfo(
         id = "demo",
         displayName = "Демо-данные RusMap",
@@ -62,5 +72,5 @@ object ProviderCatalog {
         limitations = "Не являются реальными данными. Не используйте для поездок.",
     )
 
-    val all: List<ProviderInfo> = listOf(OPENFREEMAP, NOMINATIM, OSRM_FOSSGIS, OVERPASS, PHOTON)
+    val all: List<ProviderInfo> = listOf(OPENFREEMAP, NOMINATIM, OSRM_FOSSGIS, OVERPASS, PHOTON, SEOUL_TDATA_SIGNALS)
 }

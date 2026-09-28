@@ -10,6 +10,11 @@ plugins {
 // deployments). Empty by default so that no personal data is hard-coded: pass -Prusmap.providerContact=<url>.
 val providerContact: String = providers.gradleProperty("rusmap.providerContact").getOrElse("")
 
+// Optional developer key for Seoul's T-DATA traffic-signal API, for one's own builds only: pass
+// -Prusmap.signalApiKey=<key> or set it in ~/.gradle/gradle.properties (never in this repository). A key compiled into
+// an APK can be read out of it; the key entered in the app (Ещё → Светофоры) is kept in private storage instead.
+val signalApiKey: String = providers.gradleProperty("rusmap.signalApiKey").getOrElse("")
+
 android {
     namespace = "com.alex.rusmap"
     compileSdk = 37
@@ -22,6 +27,7 @@ android {
         versionName = "0.1.0"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PROVIDER_CONTACT", "\"${providerContact.replace("\"", "")}\"")
+        buildConfigField("String", "SIGNAL_API_KEY", "\"${signalApiKey.filter { it.code in 0x21..0x7e && it != '"' && it != '\\' }}\"")
         ndk {
             // 32-bit x86 emulators are obsolete; keep ARM (phones) and x86_64 (emulators/Chromebooks).
             abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")

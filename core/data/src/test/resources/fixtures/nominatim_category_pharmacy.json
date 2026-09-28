@@ -1,27 +1,27 @@
 [
  {
-  "place_id": 421363632,
+  "place_id": 223658417,
   "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
   "osm_type": "node",
-  "osm_id": 13959926671,
-  "lat": "37.5684250",
-  "lon": "126.9666315",
+  "osm_id": 12072640053,
+  "lat": "37.5636817",
+  "lon": "126.9764461",
   "category": "amenity",
   "type": "pharmacy",
   "place_rank": 30,
-  "importance": 7.29800869763793e-05,
+  "importance": -0.0029948823182243743,
   "addresstype": "amenity",
-  "name": "서대문권약국",
-  "display_name": "서대문권약국, 경교장길, 평동, 교남동, 종로구, Сеул, 03181, Республика Корея",
+  "name": "덕수궁돌담약국",
+  "display_name": "덕수궁돌담약국, 서소문로, 태평로2가, 소공동, 중구, Сеул, 04515, Республика Корея",
   "address": {
-   "amenity": "서대문권약국",
-   "road": "경교장길",
-   "quarter": "평동",
-   "suburb": "교남동",
-   "borough": "종로구",
+   "amenity": "덕수궁돌담약국",
+   "road": "서소문로",
+   "quarter": "태평로2가",
+   "suburb": "소공동",
+   "borough": "중구",
    "city": "Сеул",
    "ISO3166-2-lvl4": "KR-11",
-   "postcode": "03181",
+   "postcode": "04515",
    "country": "Республика Корея",
    "country_code": "kr"
   },
@@ -29,38 +29,39 @@
    "healthcare": "pharmacy"
   },
   "namedetails": {
-   "name": "서대문권약국"
+   "name": "덕수궁돌담약국"
   },
   "boundingbox": [
-   "37.5683750",
-   "37.5684750",
-   "126.9665815",
-   "126.9666815"
+   "37.5636317",
+   "37.5637317",
+   "126.9763961",
+   "126.9764961"
   ]
  },
  {
-  "place_id": 221510774,
+  "place_id": 421706838,
   "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
   "osm_type": "node",
-  "osm_id": 13681878958,
-  "lat": "37.5681049",
-  "lon": "126.9663577",
+  "osm_id": 13995106875,
+  "lat": "37.5649922",
+  "lon": "126.9815343",
   "category": "amenity",
   "type": "pharmacy",
   "place_rank": 30,
-  "importance": 7.29800869763793e-05,
+  "importance": -0.003862444475977633,
   "addresstype": "amenity",
-  "name": "일등약국",
-  "display_name": "일등약국, 경교장길, 평동, 교남동, 종로구, Сеул, 03181, Республика Корея",
+  "name": "이층약국",
+  "display_name": "이층약국, 81, 남대문로, 명동1가, 명동, 중구, Сеул, 04533, Республика Корея",
   "address": {
-   "amenity": "일등약국",
-   "road": "경교장길",
-   "quarter": "평동",
-   "suburb": "교남동",
-   "borough": "종로구",
+   "amenity": "이층약국",
+   "house_number": "81",
+   "road": "남대문로",
+   "quarter": "명동1가",
+   "suburb": "명동",
+   "borough": "중구",
    "city": "Сеул",
    "ISO3166-2-lvl4": "KR-11",
-   "postcode": "03181",
+   "postcode": "04533",
    "country": "Республика Корея",
    "country_code": "kr"
   },
@@ -68,38 +69,39 @@
    "healthcare": "pharmacy"
   },
   "namedetails": {
-   "name": "일등약국"
+   "name": "이층약국"
   },
   "boundingbox": [
-   "37.5680549",
-   "37.5681549",
-   "126.9663077",
-   "126.9664077"
+   "37.5649422",
+   "37.5650422",
+   "126.9814843",
+   "126.9815843"
   ]
  },
  {
-  "place_id": 421363638,
+  "place_id": 421708755,
   "licence": "Data © OpenStreetMap contributors, ODbL 1.0. http://osm.org/copyright",
   "osm_type": "node",
-  "osm_id": 13959926677,
-  "lat": "37.5676044",
-  "lon": "126.9680652",
+  "osm_id": 13995187737,
+  "lat": "37.5646250",
+  "lon": "126.9828325",
   "category": "amenity",
   "type": "pharmacy",
   "place_rank": 30,
-  "importance": 7.29800869763793e-05,
+  "importance": -0.00520914400357198,
   "addresstype": "amenity",
-  "name": "건강한세상약국",
-  "display_name": "건강한세상약국, 새문안로, 평동, 교남동, 종로구, Сеул, 03181, Республика Корея",
+  "name": "명동스타약국",
+  "display_name": "명동스타약국, 84, 남대문로, 명동1가, 명동, 중구, Сеул, 04534, Республика Корея",
   "address": {
-   "amenity": "건강한세상약국",
-   "road": "새문안로",
-   "quarter": "평동",
-   "suburb": "교남동",
-   "borough": "종로구",
+   "amenity": "명동스타약국",
+   "house_number": "84",
+   "road": "남대문로",
+   "quarter": "명동1가",
+   "suburb": "명동",
+   "borough": "중구",
    "city": "Сеул",
    "ISO3166-2-lvl4": "KR-11",
-   "postcode": "03181",
+   "postcode": "04534",
    "country": "Республика Корея",
    "country_code": "kr"
   },
@@ -107,13 +109,13 @@
    "healthcare": "pharmacy"
   },
   "namedetails": {
-   "name": "건강한세상약국"
+   "name": "명동스타약국"
   },
   "boundingbox": [
-   "37.5675544",
-   "37.5676544",
-   "126.9680152",
-   "126.9681152"
+   "37.5645750",
+   "37.5646750",
+   "126.9827825",
+   "126.9828825"
   ]
  }
 ]

@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle
 import app.cash.turbine.test
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.Address
 import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.CameraPosition
@@ -23,6 +24,7 @@ import com.alex.rusmap.core.domain.testing.FakeGeocoder
 import com.alex.rusmap.core.domain.testing.FakePoiProvider
 import com.alex.rusmap.core.domain.testing.FakeSettingsRepository
 import com.alex.rusmap.core.domain.testing.FakeShortcutsRepository
+import com.alex.rusmap.core.domain.testing.PoiCall
 import com.alex.rusmap.core.domain.testing.testPlace
 import com.alex.rusmap.core.domain.usecase.PlaceSearchUseCase
 import com.alex.rusmap.data.offline.OfflineMapsState
@@ -38,6 +40,8 @@ import com.alex.rusmap.ui.map.MapEvent
 import com.alex.rusmap.ui.map.MapMessage
 import com.alex.rusmap.ui.map.MapUiState
 import com.alex.rusmap.ui.map.MapViewModel
+import com.alex.rusmap.ui.map.NearbyAnchor
+import com.alex.rusmap.ui.map.NearbyAnchorKind
 import com.alex.rusmap.ui.map.ReverseState
 import com.alex.rusmap.ui.map.StyleState
 import kotlin.test.assertEquals
@@ -169,79 +173,165 @@ class MapViewModelTest {
     }
 
     @Test
-    fun `category search shows results and fits the camera`() = runTest(main.dispatcher) {
+    fun `category search keeps places within 2 km of the map centre, nearest first, and fits the camera`() = runTest(main.dispatcher) {
         val vm = createVm()
-        vm.onCameraIdle(CameraPosition(GeoPoint(37.565, 126.98), 15.0), seoulArea, 2.0)
-        poi.result = Outcome.Success(listOf(testPlace("a", "Аптека 1", 37.56, 126.97), testPlace("b", "Аптека 2", 37.57, 126.99)))
+        val centre = GeoPoint(37.565, 126.98)
+        vm.onCameraIdle(CameraPosition(centre, 15.0), seoulArea, 2.0)
+        val near = testPlace("a", "Аптека 1", 37.566, 126.981)
+        val nearest = testPlace("b", "Аптека 2", 37.5652, 126.9802)
+        // A box-shaped answer also covers its corners: 2,5 km away, outside the circle.
+        val corner = testPlace("c", "Аптека 3", 37.5815, 126.9985)
+        poi.result = Outcome.Success(listOf(near, corner, nearest))
         vm.onCategorySelected(PoiCategory.PHARMACY)
-        assertTrue(vm.state.value.results!!.loading)
+        with(assertNotNull(vm.state.value.results)) {
+            assertTrue(loading)
+            assertEquals(NearbyAnchor(centre, NearbyAnchorKind.MAP_CENTER), anchor, "the searched circle shows at once")
+        }
+        val searching = assertIs<CameraAction.FitBounds>(vm.state.value.cameraCommand?.action).box
+        assertEquals(GeoMath.boxAround(centre, 2_000.0), searching, "while it looks, the map frames the whole circle")
         advanceUntilIdle()
         val results = assertNotNull(vm.state.value.results)
         assertEquals(PoiCategory.PHARMACY, results.category)
-        assertEquals(2, results.places.size)
-        assertIs<CameraAction.FitBounds>(vm.state.value.cameraCommand?.action)
-        assertEquals(PoiCategory.PHARMACY, poi.calls.single().first)
+        assertEquals(listOf("b", "a"), results.places.map { it.id }, "only within 2 km, nearest first")
+        assertEquals(PoiCall(PoiCategory.PHARMACY, centre, 2_000.0), poi.calls.single(), "a nearby request, not the whole view")
+        val box = assertIs<CameraAction.FitBounds>(vm.state.value.cameraCommand?.action).box
+        assertTrue(centre in box && near.location in box && nearest.location in box)
+        assertFalse(corner.location in box, "the camera does not frame what is not listed")
     }
 
     @Test
-    fun `offline, a category repeated around the area just searched answers from that area's cache`() = runTest(main.dispatcher) {
-        // Emulator QA: «Аптеки» online at zoom 17 (two results), the fit zoomed out, then offline «Аптеки» again → «Нет
-        // соединения…»: the repeat asked for another area, and only the first one was in the cache.
+    fun `category search looks around the user's current position, wherever the map is`() = runTest(main.dispatcher) {
+        location.permission = true
+        val vm = createVm(clocksFollowTestTime = true)
+        vm.onForeground()
+        runCurrent()
+        val now = testScheduler.currentTime
+        val here = GeoPoint(37.5547, 126.9707)
+        location.fixes.emit(LocationFix(here, 5f, null, null, timeMillis = 1_700_000_000_000L + now, elapsedRealtimeMillis = now))
+        runCurrent()
+        // The user looks at Busan while standing in Seoul.
+        vm.onCameraIdle(CameraPosition(GeoPoint(35.1796, 129.0756), 14.0), BoundingBox(35.16, 129.05, 35.20, 129.10), 4.0)
+        vm.onCategorySelected(PoiCategory.CAFE)
+        runCurrent()
+        assertEquals(here, poi.calls.last().center, "around the user, not the map")
+        assertEquals(NearbyAnchor(here, NearbyAnchorKind.MY_LOCATION), vm.state.value.results?.anchor)
+
+        // The user walks on: the same category measures from the new position.
+        val later = GeoPoint(37.5600, 126.9750)
+        location.fixes.emit(LocationFix(later, 5f, null, null, timeMillis = 1_700_000_000_000L + now, elapsedRealtimeMillis = now))
+        runCurrent()
+        vm.onCategorySelected(PoiCategory.CAFE)
+        runCurrent()
+        assertEquals(later, poi.calls.last().center)
+
+        // The fix grows old (no signal): the centre of the map stands in for it.
+        advanceTimeBy(MapViewModel.CURRENT_LOCATION_MAX_AGE_MS + 1_000)
+        assertNull(vm.state.value.currentLocation)
+        vm.onCategorySelected(PoiCategory.CAFE)
+        runCurrent()
+        assertEquals(GeoPoint(35.1796, 129.0756), poi.calls.last().center)
+        assertEquals(NearbyAnchorKind.MAP_CENTER, vm.state.value.results?.anchor?.kind)
+        vm.onBackground()
+    }
+
+    @Test
+    fun `without a location a repeated category searches around the map's new centre`() = runTest(main.dispatcher) {
         val vm = createVm()
-        val first = BoundingBox(37.552, 126.968, 37.557, 126.973)
-        vm.onCameraIdle(CameraPosition(GeoPoint(37.5545, 126.9705), 17.0), first, 0.5)
-        val pharmacies = listOf(testPlace("a", "Аптека 1", 37.553, 126.969), testPlace("b", "Аптека 2", 37.556, 126.972))
+        val first = GeoPoint(37.5663, 126.9779)
+        val moved = GeoPoint(37.5172, 127.0473)
+        vm.onCameraIdle(CameraPosition(first, 15.0), null, 2.0)
+        vm.onCategorySelected(PoiCategory.FOOD)
+        advanceUntilIdle()
+        vm.onCameraIdle(CameraPosition(moved, 15.0), null, 2.0)
+        vm.onCategorySelected(PoiCategory.FOOD)
+        advanceUntilIdle()
+        assertEquals(listOf(first, moved), poi.calls.map { it.center })
+        assertTrue(poi.calls.all { it.radiusMeters == 2_000.0 })
+    }
+
+    @Test
+    fun `nothing within 2 km shows an empty list and frames the searched circle`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        val centre = GeoPoint(37.30, 126.40)
+        vm.onCameraIdle(CameraPosition(centre, 14.0), null, 4.0)
+        poi.result = Outcome.Success(listOf(testPlace("far", "Аптека вдали", 37.33, 126.40)))
+        vm.onCategorySelected(PoiCategory.PHARMACY)
+        advanceUntilIdle()
+        with(assertNotNull(vm.state.value.results)) {
+            assertFalse(loading)
+            assertNull(error)
+            assertTrue(places.isEmpty(), "3,3 km away is not «рядом»")
+            assertEquals(centre, anchor?.point)
+        }
+        val box = assertIs<CameraAction.FitBounds>(vm.state.value.cameraCommand?.action).box
+        assertEquals(2_000.0, GeoMath.distanceMeters(centre, GeoPoint(box.north, centre.longitude)), 1.0, "the circle is framed")
+        assertNull(vm.state.value.message, "the results panel says so; no extra snackbar")
+    }
+
+    @Test
+    fun `offline, a category repeated near the point just searched answers from that search's cache`() = runTest(main.dispatcher) {
+        // Emulator QA: «Аптеки» online, the fit moved the map, then offline «Аптеки» again → «Нет соединения…»: the repeat
+        // asked around another point, and only the first one was in the cache.
+        val vm = createVm()
+        val first = GeoPoint(37.5545, 126.9705)
+        vm.onCameraIdle(CameraPosition(first, 17.0), null, 0.5)
+        val pharmacies = listOf(
+            testPlace("a", "Аптека 1", 37.553, 126.969),
+            testPlace("b", "Аптека 2", 37.556, 126.972),
+            GeoMath.destination(first, 90.0, 1_900.0).let { testPlace("c", "Аптека 3", it.latitude, it.longitude) },
+        )
         poi.result = Outcome.Success(pharmacies)
         vm.onCategorySelected(PoiCategory.PHARMACY)
         advanceUntilIdle()
+        assertEquals(3, vm.state.value.results?.places?.size)
 
-        val fitted = BoundingBox(37.550, 126.966, 37.559, 126.975)
-        vm.onCameraIdle(CameraPosition(GeoPoint(37.5545, 126.9705), 16.3), fitted, 0.8)
-        poi.answer = { _, area -> if (area == first) Outcome.Success(pharmacies, DataOrigin.CACHED) else Outcome.Failure(AppError.Network) }
+        val moved = GeoMath.destination(first, 270.0, 500.0)
+        vm.onCameraIdle(CameraPosition(moved, 16.3), null, 0.8)
+        poi.answer = { call -> if (call.center == first) Outcome.Success(pharmacies, DataOrigin.CACHED) else Outcome.Failure(AppError.Network) }
         vm.onCategorySelected(PoiCategory.PHARMACY)
         advanceUntilIdle()
         with(assertNotNull(vm.state.value.results)) {
             assertNull(error, "the answer from the cache, not «Нет соединения»")
-            assertEquals(2, places.size)
+            assertEquals(listOf("a", "b"), places.map { it.id }, "only its places within 2 km of the new point (c is 2,4 km away)")
             assertEquals(DataOrigin.CACHED, origin, "said to come from the cache")
+            assertEquals(moved, anchor?.point)
         }
-        assertEquals(listOf(first, fitted, first), poi.calls.map { it.second })
+        assertEquals(listOf(first, moved, first), poi.calls.map { it.center })
 
-        // Online nothing changes: the map as it is is asked for.
+        // Online nothing changes: the point as it is is asked for.
         poi.answer = null
         vm.onCategorySelected(PoiCategory.PHARMACY)
         advanceUntilIdle()
-        assertEquals(fitted, poi.calls.last().second)
+        assertEquals(moved, poi.calls.last().center)
         // Offline somewhere else: the honest error.
-        vm.onCameraIdle(CameraPosition(GeoPoint(37.51, 127.035), 15.0), BoundingBox(37.50, 127.02, 37.52, 127.05), 2.0)
-        poi.answer = { _, _ -> Outcome.Failure(AppError.Network) }
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.51, 127.035), 15.0), null, 2.0)
+        poi.answer = { _ -> Outcome.Failure(AppError.Network) }
         vm.onCategorySelected(PoiCategory.PHARMACY)
         advanceUntilIdle()
         assertEquals(AppError.Network, vm.state.value.results?.error)
     }
 
     @Test
-    fun `offline, each category answers from its own last search around the view`() = runTest(main.dispatcher) {
+    fun `offline, each category answers from its own last search`() = runTest(main.dispatcher) {
         // Review pass 4: one remembered area for all categories — «Аптеки», then «Кафе», then offline «Аптеки» had lost
         // the pharmacies' area and said «Нет соединения» although their answer was still in the cache.
         val vm = createVm()
-        val first = BoundingBox(37.552, 126.968, 37.557, 126.973)
-        vm.onCameraIdle(CameraPosition(GeoPoint(37.5545, 126.9705), 17.0), first, 0.5)
+        val first = GeoPoint(37.5545, 126.9705)
+        vm.onCameraIdle(CameraPosition(first, 17.0), null, 0.5)
         val pharmacies = listOf(testPlace("a", "Аптека 1", 37.553, 126.969), testPlace("b", "Аптека 2", 37.556, 126.972))
         val cafes = listOf(testPlace("c", "Кафе 1", 37.554, 126.970))
-        poi.answer = { category, _ -> Outcome.Success(if (category == PoiCategory.PHARMACY) pharmacies else cafes) }
+        poi.answer = { call -> Outcome.Success(if (call.category == PoiCategory.PHARMACY) pharmacies else cafes) }
         vm.onCategorySelected(PoiCategory.PHARMACY)
         advanceUntilIdle()
-        val fitted = BoundingBox(37.550, 126.966, 37.559, 126.975)
-        vm.onCameraIdle(CameraPosition(GeoPoint(37.5545, 126.9705), 16.3), fitted, 0.8)
+        val second = GeoPoint(37.5550, 126.9712)
+        vm.onCameraIdle(CameraPosition(second, 16.3), null, 0.8)
         vm.onCategorySelected(PoiCategory.CAFE)
         advanceUntilIdle()
         assertEquals(1, vm.state.value.results?.places?.size)
 
-        val moved = BoundingBox(37.551, 126.967, 37.558, 126.974)
-        vm.onCameraIdle(CameraPosition(GeoPoint(37.5545, 126.9705), 16.6), moved, 0.7)
-        poi.answer = { category, area ->
-            if (category == PoiCategory.PHARMACY && area == first) Outcome.Success(pharmacies, DataOrigin.CACHED) else Outcome.Failure(AppError.Network)
+        vm.onCameraIdle(CameraPosition(GeoPoint(37.5548, 126.9709), 16.6), null, 0.7)
+        poi.answer = { call ->
+            if (call.category == PoiCategory.PHARMACY && call.center == first) Outcome.Success(pharmacies, DataOrigin.CACHED) else Outcome.Failure(AppError.Network)
         }
         vm.onCategorySelected(PoiCategory.PHARMACY)
         advanceUntilIdle()
@@ -250,17 +340,6 @@ class MapViewModelTest {
             assertEquals(2, places.size)
             assertEquals(DataOrigin.CACHED, origin)
         }
-    }
-
-    @Test
-    fun `category search on a huge area asks to zoom in without a request`() = runTest(main.dispatcher) {
-        val vm = createVm()
-        vm.onCameraIdle(CameraPosition(GeoPoint(36.5, 127.5), 6.0), BoundingBox(33.0, 124.0, 39.0, 131.0), 2000.0)
-        vm.onCategorySelected(PoiCategory.CAFE)
-        advanceUntilIdle()
-        assertNull(vm.state.value.results)
-        assertEquals(MapMessage.ZoomInForNearby, vm.state.value.message)
-        assertTrue(poi.calls.isEmpty())
     }
 
     @Test

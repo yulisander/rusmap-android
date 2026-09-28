@@ -58,6 +58,10 @@ fun ResultsPanel(
     referenceUncertaintyMeters: Double? = null,
 ) {
     val unnamed = stringResource(R.string.place_unnamed)
+    // Category results are measured from where they were looked for, not from wherever the map has moved since.
+    val anchor = results.anchor
+    val from = anchor?.point ?: reference
+    val uncertainty = if (anchor != null) anchor.uncertaintyMeters else referenceUncertaintyMeters
     Surface(shape = MaterialTheme.shapes.extraLarge, shadowElevation = 8.dp, modifier = modifier.fillMaxWidth()) {
         Column(Modifier.padding(top = 8.dp)) {
             Row(Modifier.padding(horizontal = 16.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -68,6 +72,16 @@ fun ResultsPanel(
                         style = MaterialTheme.typography.titleMedium,
                         modifier = Modifier.semantics { heading() },
                     )
+                    if (anchor != null) {
+                        val radius = formatDistance(anchor.radiusMeters, units)
+                        Text(
+                            stringResource(
+                                if (anchor.kind == NearbyAnchorKind.MY_LOCATION) R.string.map_nearby_from_me else R.string.map_nearby_from_map_center,
+                                radius,
+                            ),
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                    }
                     if (!results.loading && results.error == null) {
                         Text(stringResource(R.string.map_results_count, results.places.size), style = MaterialTheme.typography.bodySmall)
                     }
@@ -81,11 +95,18 @@ fun ResultsPanel(
                     if (results.origin == DataOrigin.CACHED) {
                         Text(stringResource(R.string.search_from_cache), style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = 16.dp))
                     }
-                    RoughLocationNote(referenceUncertaintyMeters, units)
+                    RoughLocationNote(uncertainty, units)
+                    if (anchor != null && results.places.isEmpty()) {
+                        Text(
+                            stringResource(R.string.map_nearby_empty, formatDistance(anchor.radiusMeters, units)),
+                            style = MaterialTheme.typography.bodyMedium,
+                            modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                        )
+                    }
                     LazyColumn(Modifier.heightIn(max = listMaxHeight)) {
                         itemsIndexed(results.places, key = { index, place -> "$index-${place.id}" }) { _, place ->
-                            val distance = GeoMath.distanceMeters(reference, place.location)
-                            ResultRow(place, distance, units, unnamed, approximate = referenceUncertaintyMeters != null) { onSelect(place) }
+                            val distance = GeoMath.distanceMeters(from, place.location)
+                            ResultRow(place, distance, units, unnamed, approximate = uncertainty != null) { onSelect(place) }
                             HorizontalDivider()
                         }
                     }

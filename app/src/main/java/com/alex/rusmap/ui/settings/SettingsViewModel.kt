@@ -71,6 +71,11 @@ class SettingsViewModel(
     fun setCoordinateFormat(format: CoordinateFormat) = update { it.copy(coordinateFormat = format) }
     fun setDemoMode(enabled: Boolean) = update { it.copy(demoMode = enabled) }
     fun setVoiceGuidance(enabled: Boolean) = update { it.copy(voiceGuidance = enabled) }
+
+    /** How many requests a day the traffic-signal key allows (only the documented T-DATA limits are accepted). */
+    fun setSignalDailyLimit(limit: Int) {
+        if (limit in AppSettings.SIGNAL_DAILY_LIMIT_CHOICES) update { it.copy(signalDailyLimit = limit) }
+    }
     fun setSaveSearchHistory(enabled: Boolean) = update { it.copy(saveSearchHistory = enabled) }
     fun setSaveRouteHistory(enabled: Boolean) = update { it.copy(saveRouteHistory = enabled) }
     fun setPoiSource(source: PoiSource) = update { it.copy(poiSource = source) }

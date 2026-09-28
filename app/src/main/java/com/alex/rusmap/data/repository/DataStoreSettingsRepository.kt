@@ -47,6 +47,8 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>) : S
         val autocompleteUrl = stringPreferencesKey("endpoint_autocomplete")
         val mapCacheSizeMb = intPreferencesKey("map_cache_mb")
         val onboardingCompleted = booleanPreferencesKey("onboarding_completed")
+        val trafficSignals = booleanPreferencesKey("traffic_signals")
+        val signalDailyLimit = intPreferencesKey("signal_daily_limit")
         val cameraLat = doublePreferencesKey("camera_lat")
         val cameraLon = doublePreferencesKey("camera_lon")
         val cameraZoom = doublePreferencesKey("camera_zoom")
@@ -84,6 +86,8 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>) : S
             prefs[Keys.autocompleteUrl] = updated.endpoints.autocompleteUrl
             prefs[Keys.mapCacheSizeMb] = updated.mapCacheSizeMb
             prefs[Keys.onboardingCompleted] = updated.onboardingCompleted
+            prefs[Keys.trafficSignals] = updated.trafficSignals
+            prefs[Keys.signalDailyLimit] = updated.signalDailyLimit
         }
     }
 
@@ -139,6 +143,9 @@ class DataStoreSettingsRepository(private val store: DataStore<Preferences>) : S
             mapCacheSizeMb = (this[Keys.mapCacheSizeMb] ?: d.mapCacheSizeMb)
                 .takeIf { it in AppSettings.MAP_CACHE_CHOICES_MB } ?: AppSettings.DEFAULT_MAP_CACHE_MB,
             onboardingCompleted = this[Keys.onboardingCompleted] ?: d.onboardingCompleted,
+            trafficSignals = this[Keys.trafficSignals] ?: d.trafficSignals,
+            signalDailyLimit = (this[Keys.signalDailyLimit] ?: d.signalDailyLimit)
+                .takeIf { it in AppSettings.SIGNAL_DAILY_LIMIT_CHOICES } ?: AppSettings.DEFAULT_SIGNAL_DAILY_LIMIT,
         )
     }
 

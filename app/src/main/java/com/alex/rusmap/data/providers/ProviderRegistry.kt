@@ -11,6 +11,11 @@ import com.alex.rusmap.core.data.nominatim.NominatimGeocoder
 import com.alex.rusmap.core.data.osrm.OsrmRouteProvider
 import com.alex.rusmap.core.data.overpass.OverpassPoiProvider
 import com.alex.rusmap.core.data.photon.PhotonAutocompleteProvider
+import com.alex.rusmap.core.data.signal.DailyRequestBudget
+import com.alex.rusmap.core.data.signal.NoTrafficSignals
+import com.alex.rusmap.core.data.signal.RequestCountStore
+import com.alex.rusmap.core.data.signal.SeoulSignalProvider
+import com.alex.rusmap.core.data.signal.SignalSiteCache
 import com.alex.rusmap.core.domain.model.AppSettings
 import com.alex.rusmap.core.domain.model.PoiSource
 import com.alex.rusmap.core.domain.model.ProviderEndpoints
@@ -22,6 +27,7 @@ import com.alex.rusmap.core.domain.provider.PanoramaProvider
 import com.alex.rusmap.core.domain.provider.PoiProvider
 import com.alex.rusmap.core.domain.provider.RouteProvider
 import com.alex.rusmap.core.domain.provider.TrafficProvider
+import com.alex.rusmap.core.domain.provider.TrafficSignalProvider
 import com.alex.rusmap.core.domain.provider.TransitProvider
 import com.alex.rusmap.core.domain.util.RateLimiter
 import com.alex.rusmap.core.domain.util.WallClock
@@ -29,7 +35,9 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import okhttp3.HttpUrl
@@ -49,6 +57,8 @@ data class Providers(
     val demoMode: Boolean,
     /** Optional search-as-you-type service; null unless the user configured one (never Nominatim). */
     val autocomplete: AutocompleteProvider? = null,
+    /** Live traffic signal timing: a real source with the user's key, or none (never a demo). */
+    val trafficSignals: TrafficSignalProvider = NoTrafficSignals,
 )
 
 /** Current providers; implemented by [ProviderRegistry] and by fakes in tests. */
@@ -57,22 +67,45 @@ interface ProviderSource {
     fun current(): Providers = providers.value
 }
 
+/** What the traffic signal source keeps between runs: the intersection list and the day's request count. */
+class SignalStorage(val sites: SignalSiteCache, val requestCounts: RequestCountStore)
+
 /**
  * Builds provider adapters from settings. Endpoints are user-configurable (policy requirement: services
  * must be switchable without an app update). Rate limiters are shared per host and survive rebuilds.
+ *
+ * Traffic signals come from Seoul's T-DATA with the user's own key ([signalKey]); without one there is no source. In a
+ * debug build a fake source for UI checks can be switched on ([debugSignals]); release builds have none.
  */
 class ProviderRegistry(
     settings: Flow<AppSettings>,
     private val http: HttpGateway,
     scope: CoroutineScope,
     private val wallClock: WallClock,
+    signalKey: Flow<String?> = flowOf(null),
+    private val signalStorage: SignalStorage? = null,
+    private val debugSignals: TrafficSignalProvider? = null,
 ) : ProviderSource {
-    private data class Key(val endpoints: ProviderEndpoints, val demoMode: Boolean, val poiSource: PoiSource)
+    private data class Key(
+        val endpoints: ProviderEndpoints,
+        val demoMode: Boolean,
+        val poiSource: PoiSource,
+        val signalKey: String? = null,
+        val signalDailyLimit: Int = AppSettings.DEFAULT_SIGNAL_DAILY_LIMIT,
+    )
 
     private val limiters = ConcurrentHashMap<String, RateLimiter>()
 
-    override val providers: StateFlow<Providers> = settings
-        .map { Key(it.endpoints, it.demoMode, it.poiSource) }
+    /** The key's limit of the latest settings, read by the one shared [signalBudget]. */
+    @Volatile
+    private var signalDailyLimit = AppSettings.DEFAULT_SIGNAL_DAILY_LIMIT
+
+    /** Shared by every rebuilt signal provider, so that two of them never count the same day separately. */
+    private val signalBudget: DailyRequestBudget? = signalStorage?.let { DailyRequestBudget({ signalDailyLimit }, it.requestCounts, wallClock) }
+
+    override val providers: StateFlow<Providers> = combine(settings, signalKey) { s, apiKey ->
+        Key(s.endpoints, s.demoMode, s.poiSource, apiKey, s.signalDailyLimit)
+    }
         .distinctUntilChanged()
         .map(::build)
         .stateIn(scope, SharingStarted.Eagerly, build(Key(ProviderEndpoints.DEFAULT, demoMode = false, PoiSource.NOMINATIM)))
@@ -123,6 +156,25 @@ class ProviderRegistry(
                 ?: defaults.styleBaseUrl,
             demoMode = key.demoMode,
             autocomplete = autocomplete,
+            trafficSignals = trafficSignals(key),
+        )
+    }
+
+    private fun trafficSignals(key: Key): TrafficSignalProvider {
+        debugSignals?.let { return it }
+        val apiKey = key.signalKey ?: return NoTrafficSignals
+        val storage = signalStorage ?: return NoTrafficSignals
+        val budget = signalBudget ?: return NoTrafficSignals
+        signalDailyLimit = key.signalDailyLimit
+        val url = SeoulSignalProvider.DEFAULT_BASE_URL.toHttpUrl()
+        return SeoulSignalProvider(
+            baseUrl = url,
+            apiKey = apiKey,
+            http = http,
+            limiter = limiter(url, SeoulSignalProvider.MIN_INTERVAL_MS),
+            sites = storage.sites,
+            budget = budget,
+            wallClock = wallClock,
         )
     }
 

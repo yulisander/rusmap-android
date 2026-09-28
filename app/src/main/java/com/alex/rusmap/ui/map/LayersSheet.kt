@@ -14,6 +14,7 @@ import androidx.compose.material.icons.filled.DirectionsBus
 import androidx.compose.material.icons.filled.Domain
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Streetview
+import androidx.compose.material.icons.filled.Traffic
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -28,6 +29,7 @@ import com.alex.rusmap.R
 import com.alex.rusmap.core.domain.model.AppSettings
 import com.alex.rusmap.core.domain.model.LabelLanguage
 import com.alex.rusmap.core.domain.model.MapStyleChoice
+import com.alex.rusmap.core.domain.model.SignalSourceStatus
 import com.alex.rusmap.ui.common.DemoBadge
 import com.alex.rusmap.ui.common.NavigationRow
 import com.alex.rusmap.ui.common.RadioRow
@@ -53,12 +55,20 @@ interface LayersActions {
     fun openPanorama()
     fun openIndoor()
     fun openTransit()
+    fun setTrafficSignals(enabled: Boolean)
+    fun openTrafficSignals()
     fun startMeasure()
     fun dismiss()
 }
 
 @Composable
-fun LayersSheet(settings: AppSettings, trafficOn: Boolean, hasRoute: Boolean, actions: LayersActions) {
+fun LayersSheet(
+    settings: AppSettings,
+    trafficOn: Boolean,
+    hasRoute: Boolean,
+    actions: LayersActions,
+    signalStatus: SignalSourceStatus = SignalSourceStatus.NotConfigured("no-key"),
+) {
     ModalBottomSheet(onDismissRequest = actions::dismiss, sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)) {
         Column(
             Modifier
@@ -128,6 +138,20 @@ fun LayersSheet(settings: AppSettings, trafficOn: Boolean, hasRoute: Boolean, ac
             }
             NavigationRow(stringResource(R.string.layers_transit_open), stringResource(R.string.layers_transit), Icons.Filled.DirectionsBus) {
                 actions.openTransit()
+            }
+            // Live signal countdowns: only from a real source (the user's own key); never demo data.
+            SwitchRow(
+                title = stringResource(R.string.layers_signals),
+                subtitle = when (signalStatus) {
+                    is SignalSourceStatus.Live -> stringResource(R.string.layers_signals_live, signalStatus.sourceName)
+                    is SignalSourceStatus.NotConfigured -> stringResource(R.string.layers_signals_not_configured)
+                    SignalSourceStatus.DebugFake -> stringResource(R.string.layers_signals_debug)
+                },
+                checked = settings.trafficSignals,
+                onChange = actions::setTrafficSignals,
+            )
+            NavigationRow(stringResource(R.string.signals_title), stringResource(R.string.layers_signals_open), Icons.Filled.Traffic) {
+                actions.openTrafficSignals()
             }
             HorizontalDivider()
             SectionHeader(stringResource(R.string.layers_tools))

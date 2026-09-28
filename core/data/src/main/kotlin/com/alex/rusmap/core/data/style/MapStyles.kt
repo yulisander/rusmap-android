@@ -31,6 +31,15 @@ object MapStyles {
     }
 
     fun isDark(choice: MapStyleChoice): Boolean = choice == MapStyleChoice.DARK || choice == MapStyleChoice.FIORD
+
+    /**
+     * The RusMap colours for a choice: [MapStyleChoice.AUTO] (the default) paints the provider's style with the day or
+     * night palette; a provider style chosen by name is shown as its authors made it.
+     */
+    fun palette(choice: MapStyleChoice, darkTheme: Boolean): MapPalette? = when (choice) {
+        MapStyleChoice.AUTO -> if (darkTheme) MapPalette.NIGHT else MapPalette.DAY
+        else -> null
+    }
 }
 
 /** Facts about a style needed by the map layer (3D buildings support). */

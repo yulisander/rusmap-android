@@ -55,12 +55,14 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.core.app.ActivityCompat
+import androidx.core.graphics.toColorInt
 import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import kotlinx.coroutines.launch
 import com.alex.rusmap.BuildConfig
 import com.alex.rusmap.R
+import com.alex.rusmap.core.data.style.MapStyles
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.format.CoordinateFormatter
 import com.alex.rusmap.core.domain.link.DeepLink
@@ -74,6 +76,7 @@ import com.alex.rusmap.core.domain.model.Panorama
 import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.Route
 import com.alex.rusmap.core.domain.model.Shortcut
+import com.alex.rusmap.core.domain.model.SignalSourceStatus
 import com.alex.rusmap.core.domain.model.ThemeMode
 import com.alex.rusmap.core.domain.model.Waypoint
 import com.alex.rusmap.core.domain.usecase.PlaceSearchUseCase
@@ -103,6 +106,7 @@ import com.alex.rusmap.ui.map.MapMessage
 import com.alex.rusmap.ui.map.MapViewModel
 import com.alex.rusmap.ui.map.OverlayColors
 import com.alex.rusmap.ui.navigation.InterruptedNavigationDialog
+import com.alex.rusmap.ui.navigation.NavMode
 import com.alex.rusmap.ui.navigation.NavMessage
 import com.alex.rusmap.ui.navigation.NavigationViewModel
 import com.alex.rusmap.ui.panorama.PanoramaScreen
@@ -135,6 +139,8 @@ import com.alex.rusmap.ui.settings.ProvidersPage
 import com.alex.rusmap.ui.settings.SettingsMessage
 import com.alex.rusmap.ui.settings.SettingsViewModel
 import com.alex.rusmap.ui.settings.TransferPage
+import com.alex.rusmap.ui.signals.TrafficSignalsPage
+import com.alex.rusmap.ui.signals.TrafficSignalsViewModel
 import com.alex.rusmap.ui.transit.TransitScreen
 import com.alex.rusmap.ui.transit.TransitViewModel
 
@@ -193,6 +199,7 @@ class MainViewModels(
     val history: HistoryViewModel,
     val transfer: DataTransferViewModel,
     val offlineMaps: OfflineMapsViewModel,
+    val signals: TrafficSignalsViewModel,
 )
 
 @Composable
@@ -235,6 +242,7 @@ fun rememberMainViewModels(): MainViewModels = MainViewModels(
         )
     },
     offlineMaps = rusMapViewModel { c -> OfflineMapsViewModel(c.offlinePackages, c.binaryDocuments) },
+    signals = rusMapViewModel { c -> TrafficSignalsViewModel(c.providerRegistry, c.settingsRepository, c.elapsedRealtimeClock, c.wallClock) },
 )
 
 @Composable
@@ -266,6 +274,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     val historyState by vms.history.state.collectAsStateWithLifecycle()
     val transferState by vms.transfer.state.collectAsStateWithLifecycle()
     val offlineMapsState by vms.offlineMaps.state.collectAsStateWithLifecycle()
+    val signalsState by vms.signals.state.collectAsStateWithLifecycle()
     val pendingLink by appVm.pendingLink.collectAsStateWithLifecycle()
     val settings = mapState.settings
 
@@ -304,7 +313,16 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     LaunchedEffect(dark) { vms.map.setDarkTheme(dark) }
     LifecycleResumeEffect(Unit) {
         vms.map.onForeground()
-        onPauseOrDispose { vms.map.onBackground() }
+        vms.signals.onForeground()
+        onPauseOrDispose {
+            vms.map.onBackground()
+            vms.signals.onBackground()
+        }
+    }
+    // Signal countdowns need the user's current position, the map's zoom and — under live guidance — the route's direction.
+    val guidanceBearing = navState.position?.bearing?.takeIf { navState.active && navState.mode == NavMode.LIVE }
+    LaunchedEffect(mapState.currentLocation, mapState.camera.zoom, guidanceBearing) {
+        vms.signals.onMapInputs(mapState.currentLocation, mapState.camera.zoom, guidanceBearing)
     }
     // Live guidance runs only while the app is visible (no background navigation): stop/start follow onStop/onStart.
     LifecycleStartEffect(Unit) {
@@ -425,8 +443,6 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     OneShotMessageEffect(mapState.message, onConsumed = vms.map::onMessageShown) { message ->
         when (message) {
             is MapMessage.Error -> snackbar.showSnackbar(errorMessage(resources, message.error))
-            MapMessage.ZoomInForNearby -> snackbar.showSnackbar(resources.getString(R.string.map_zoom_in_for_nearby))
-            MapMessage.NearbyEmpty -> snackbar.showSnackbar(resources.getString(R.string.map_nearby_empty))
             MapMessage.FavoriteSaved -> snackbar.showSnackbar(resources.getString(R.string.favorites_saved))
             is MapMessage.FavoriteRemoved -> {
                 val result = snackbar.showSnackbar(
@@ -603,7 +619,9 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
         NavigationSuiteScaffoldDefaults.calculateFromAdaptiveInfo(currentWindowAdaptiveInfoV2())
     }
     val colors = MaterialTheme.colorScheme
-    val overlayColors = remember(colors) {
+    // 3D buildings the app adds to a style without its own take the RusMap palette's colour when the map uses it.
+    val palette = MapStyles.palette(settings.mapStyle, dark)
+    val overlayColors = remember(colors, palette) {
         OverlayColors(
             route = colors.primary.toArgb(),
             routeCasing = colors.surface.toArgb(),
@@ -612,7 +630,8 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             selectedPin = 0xFFC62828.toInt(),
             measure = colors.tertiary.toArgb(),
             simulated = 0xFFEF6C00.toInt(),
-            building = colors.surfaceVariant.toArgb(),
+            building = palette?.buildingExtrusion?.toColorInt() ?: colors.surfaceVariant.toArgb(),
+            searchArea = colors.primary.toArgb(),
         )
     }
 
@@ -821,6 +840,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                             } ?: PaddingValues(start = 48.dp, top = 180.dp, end = 72.dp, bottom = 340.dp)
                         },
                         vm = vms.map,
+                        signals = signalsState.markers.takeIf { signalsState.enabled }.orEmpty(),
                     )
                     when {
                         navState.active -> NavigationLayer(navState, settings.unitSystem, vms.navigation) {
@@ -857,6 +877,20 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                 },
             )
 
+            // Where live countdowns come from (and, in a debug build, that they are test data): only while any are shown.
+            if (signalsState.enabled && signalsState.markers.isNotEmpty() && fullPage == null && searchPurpose == null &&
+                (tab == MainTab.MAP || navState.active)
+            ) {
+                FloatingLabel(
+                    stringResource(if (signalsState.status == SignalSourceStatus.DebugFake) R.string.signals_debug_badge else R.string.signals_attribution),
+                    if (navState.active) {
+                        Modifier.align(Alignment.BottomStart).navigationBarsPadding().padding(start = 12.dp, bottom = 232.dp)
+                    } else {
+                        Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 124.dp)
+                    },
+                )
+            }
+
             if (!twoPane && !navState.active && (tab == MainTab.TRANSIT || tab == MainTab.FAVORITES || tab == MainTab.MORE)) {
                 Surface(Modifier.fillMaxSize()) {
                     Box(Modifier.fillMaxSize().statusBarsPadding()) {
@@ -892,6 +926,13 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                                 MorePage.TRANSFER -> TransferPage(transferState, vms.transfer) { morePage = MorePage.ROOT }
                                 MorePage.CACHE -> CachePage(settingsState, vms.settings) { morePage = MorePage.ROOT }
                                 MorePage.OFFLINE -> OfflineMapsPage(offlineMapsState, vms.offlineMaps) { morePage = MorePage.ROOT }
+                                MorePage.SIGNALS -> TrafficSignalsPage(
+                                    state = signalsState,
+                                    keyStore = container.signalKeyStore,
+                                    dailyLimit = settings.signalDailyLimit,
+                                    onDailyLimit = vms.settings::setSignalDailyLimit,
+                                    onEnabled = vms.signals::setEnabled,
+                                ) { morePage = MorePage.ROOT }
                             }
                             else -> Unit
                         }
@@ -953,6 +994,12 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                 layersOpen = false
                 tab = MainTab.TRANSIT
             },
+            onTrafficSignals = {
+                layersOpen = false
+                tab = MainTab.MORE
+                morePage = MorePage.SIGNALS
+            },
+            signalStatus = signalsState.status,
         )
     }
 

@@ -1,5 +1,6 @@
 package com.alex.rusmap.core.domain.geo
 
+import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.GeoPoint
 import kotlin.math.asin
 import kotlin.math.atan2
@@ -40,6 +41,25 @@ object GeoMath {
         val lon2 = lon1 + atan2(sin(theta) * sin(delta) * cos(lat1), cos(delta) - sin(lat1) * sin(lat2))
         return GeoPoint(Math.toDegrees(lat2).coerceIn(-90.0, 90.0), normalizeLongitude(Math.toDegrees(lon2)))
     }
+
+    /**
+     * The smallest latitude/longitude box that holds the circle of [radiusMeters] around [center] (clamped at the poles
+     * and the antimeridian). A query by such a box also covers its corners, up to √2 × [radiusMeters] away.
+     */
+    fun boxAround(center: GeoPoint, radiusMeters: Double): BoundingBox {
+        val dLat = Math.toDegrees(radiusMeters / EARTH_RADIUS_M)
+        val dLon = Math.toDegrees(radiusMeters / (EARTH_RADIUS_M * cos(Math.toRadians(center.latitude)).coerceAtLeast(0.01)))
+        return BoundingBox(
+            south = (center.latitude - dLat).coerceAtLeast(-90.0),
+            west = (center.longitude - dLon).coerceAtLeast(-180.0),
+            north = (center.latitude + dLat).coerceAtMost(90.0),
+            east = (center.longitude + dLon).coerceAtMost(180.0),
+        )
+    }
+
+    /** [segments] points on the circle of [radiusMeters] around [center], clockwise from north (the ring is not closed). */
+    fun circle(center: GeoPoint, radiusMeters: Double, segments: Int = 72): List<GeoPoint> =
+        (0 until segments).map { destination(center, 360.0 * it / segments, radiusMeters) }
 
     fun normalizeLongitude(lon: Double): Double {
         var l = (lon + 180.0) % 360.0

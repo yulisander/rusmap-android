@@ -109,6 +109,23 @@ object OsmTagLabels {
         PoiCategory.ATTRACTION -> "[attraction]"
     }
 
+    /**
+     * The main OSM tag of a category (`key=value`), used by Nominatim's search near a point; the same places as
+     * [nominatimPhrase] names.
+     */
+    fun osmTag(category: PoiCategory): String = when (category) {
+        PoiCategory.FOOD -> "amenity=restaurant"
+        PoiCategory.CAFE -> "amenity=cafe"
+        PoiCategory.HOSPITAL -> "amenity=hospital"
+        PoiCategory.PHARMACY -> "amenity=pharmacy"
+        PoiCategory.FUEL -> "amenity=fuel"
+        PoiCategory.PARKING -> "amenity=parking"
+        PoiCategory.TRANSIT -> "railway=station"
+        PoiCategory.SHOPPING -> "shop=supermarket"
+        PoiCategory.ACCOMMODATION -> "tourism=hotel"
+        PoiCategory.ATTRACTION -> "tourism=attraction"
+    }
+
     /** Overpass tag filters for the optional Overpass adapter. */
     fun overpassFilters(category: PoiCategory): List<String> = when (category) {
         PoiCategory.FOOD -> listOf("[\"amenity\"~\"^(restaurant|fast_food|food_court)$\"]")

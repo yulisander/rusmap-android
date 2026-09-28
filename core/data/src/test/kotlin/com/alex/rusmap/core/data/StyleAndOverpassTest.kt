@@ -5,7 +5,7 @@ import com.alex.rusmap.core.data.style.MapStyles
 import com.alex.rusmap.core.data.style.OfflineFallbackStyle
 import com.alex.rusmap.core.data.style.StyleInspector
 import com.alex.rusmap.core.data.style.StyleLocalizer
-import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.LabelLanguage
 import com.alex.rusmap.core.domain.model.MapStyleChoice
 import com.alex.rusmap.core.domain.model.PoiCategory
@@ -85,10 +85,14 @@ class StyleAndOverpassTest {
 
     @Test
     fun `overpass query and parsing`() {
-        val query = OverpassPoiProvider.buildQuery(PoiCategory.TRANSIT, BoundingBox(37.55, 126.96, 37.58, 127.0), 40)
+        val query = OverpassPoiProvider.buildQuery(PoiCategory.TRANSIT, GeoPoint(37.5663, 126.9779), 2_000.0, 40)
+        // A true radius; the nearest 500 m first, so that the output limit of a dense area does not drop them.
         assertEquals(
-            "[out:json][timeout:20];(nwr[\"railway\"~\"^(station|halt)$\"](37.55000,126.96000,37.58000,127.00000);" +
-                "nwr[\"highway\"=\"bus_stop\"](37.55000,126.96000,37.58000,127.00000););out center tags 40;",
+            "[out:json][timeout:20];" +
+                "(nwr[\"railway\"~\"^(station|halt)$\"](around:500,37.56630,126.97790);" +
+                "nwr[\"highway\"=\"bus_stop\"](around:500,37.56630,126.97790););out center tags 40;" +
+                "(nwr[\"railway\"~\"^(station|halt)$\"](around:2000,37.56630,126.97790);" +
+                "nwr[\"highway\"=\"bus_stop\"](around:2000,37.56630,126.97790););out center tags 40;",
             query,
         )
         val body = """{"elements":[
@@ -121,10 +125,14 @@ class EndpointAndStyleLoaderTest {
         try {
             server.enqueue(jsonResponse("""{"version":8,"sources":{},"layers":[{"id":"l","type":"symbol","layout":{"text-field":"{name}"}}]}"""))
             val loader = com.alex.rusmap.core.data.style.MapStyleLoader(testGateway())
-            val ok = loader.load(server.url("/styles/liberty").toString(), LabelLanguage.RUSSIAN_WITH_LOCAL)
+            val ok = loader.load(server.url("/styles/liberty").toString(), LabelLanguage.RUSSIAN_WITH_LOCAL, null)
             assertTrue(ok is com.alex.rusmap.core.data.style.StyleLoad.Remote && ok.json.contains("name:ru"), ok.toString())
+            assertFalse(ok.json.contains(com.alex.rusmap.core.data.style.MapPalette.DAY.labels.place), "no palette: the provider's colours")
+            server.enqueue(jsonResponse("""{"version":8,"sources":{},"layers":[{"id":"bg","type":"background","paint":{"background-color":"#fff"}}]}"""))
+            val painted = loader.load(server.url("/styles/liberty").toString(), LabelLanguage.RUSSIAN_WITH_LOCAL, com.alex.rusmap.core.data.style.MapPalette.DAY)
+            assertTrue(painted is com.alex.rusmap.core.data.style.StyleLoad.Remote && painted.json.contains(com.alex.rusmap.core.data.style.MapPalette.DAY.background))
             server.enqueue(jsonResponse("gone", code = 404))
-            val missing = loader.load(server.url("/styles/none").toString(), LabelLanguage.LOCAL)
+            val missing = loader.load(server.url("/styles/none").toString(), LabelLanguage.LOCAL, null)
             assertEquals(
                 com.alex.rusmap.core.data.style.StyleLoad.Unavailable(server.url("/styles/none").toString(), com.alex.rusmap.core.domain.error.AppError.Http(404)),
                 missing,

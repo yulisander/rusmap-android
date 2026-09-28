@@ -42,8 +42,9 @@
     <string name="map_fallback_banner">Карта-подложка недоступна. Показана упрощённая офлайн-сетка координат.</string>
     <string name="map_cached_style_banner">Сервер стиля карты не ответил: стиль загружен из кэша.</string>
     <string name="map_loading">Загрузка карты…</string>
-    <string name="map_zoom_in_for_nearby">Приблизьте карту, чтобы искать места поблизости.</string>
-    <string name="map_nearby_empty">Поблизости ничего не найдено. Данные OpenStreetMap могут быть неполными.</string>
+    <string name="map_nearby_from_me">В радиусе %1$s от вас</string>
+    <string name="map_nearby_from_map_center">В радиусе %1$s от центра карты (ваше местоположение неизвестно)</string>
+    <string name="map_nearby_empty">В радиусе %1$s ничего не найдено. Данные OpenStreetMap могут быть неполными — переместите карту или выберите другую категорию.</string>
     <string name="map_results_title">Результаты: %1$s</string>
     <string name="map_results_count">Найдено: %1$d</string>
     <string name="map_results_hide">Скрыть результаты</string>
@@ -64,7 +65,7 @@
     <string name="category_shopping">Магазины</string>
     <string name="category_accommodation">Жильё</string>
     <string name="category_attraction">Достопримечательности</string>
-    <string name="categories_description">Быстрый поиск по категориям в видимой области карты</string>
+    <string name="categories_description">Быстрый поиск мест в радиусе 2 км от вас или от центра карты</string>
 
     <!-- Location permission -->
     <string name="location_rationale_title">Доступ к геолокации</string>
@@ -307,7 +308,7 @@
     <!-- Layers sheet -->
     <string name="layers_title">Слои и инструменты</string>
     <string name="layers_style">Стиль карты</string>
-    <string name="style_auto">Авто (по теме приложения)</string>
+    <string name="style_auto">RusMap: контрастная (светлая или тёмная по теме)</string>
     <string name="style_liberty">Liberty (с 3D-зданиями)</string>
     <string name="style_bright" translatable="false">Bright</string>
     <string name="style_positron">Positron (светлая)</string>
@@ -564,4 +565,49 @@
     <string name="error_no_file_picker">Не удалось открыть выбор файлов: на устройстве нет или отключено приложение «Файлы».</string>
     <string name="error_deep_link">Ссылка не распознана: %1$s</string>
     <string name="link_waits_for_navigation">Ссылка откроется после завершения навигации</string>
+
+    <!-- Traffic signals (live SPaT from a real source only) -->
+    <string name="signals_title">Светофоры</string>
+    <string name="signals_more_subtitle">Таймеры сигналов на карте, источник данных и ключ</string>
+    <string name="signals_show_on_map">Показывать таймеры светофоров на карте</string>
+    <string name="signals_status_live">Источник подключён: %1$s</string>
+    <string name="signals_status_not_configured">Источник не подключён: нужен ваш ключ API T-DATA (Сеул). Без живых данных таймеры не показываются.</string>
+    <string name="signals_status_debug">Тестовые данные отладочной сборки — это не настоящие сигналы.</string>
+    <string name="signals_how_it_works">Таймер появляется только во время движения, на крупном масштабе карты и только по свежим данным (не старше %1$d с) для перекрёстка впереди в вашем направлении. Если направление или данные не определены, таймер не показывается; следующая фаза не предсказывается. Показывается сигнал движения прямо.</string>
+    <string name="signals_disclaimer">Таймеры светофоров — справочная информация из открытых данных C-ITS. Данные могут запаздывать, прерываться или не совпадать с фактическим сигналом. Всегда ориентируйтесь на светофор перед вами, дорожные знаки и обстановку и не отвлекайтесь на экран во время движения.</string>
+    <string name="signals_source_section">Источник данных</string>
+    <string name="signals_key_missing">Ключ не задан.</string>
+    <string name="signals_key_set">Ключ задан (хранится только на этом устройстве).</string>
+    <string name="signals_key_set_build">Ключ задан при сборке приложения.</string>
+    <string name="signals_key_label">Ключ API T-DATA</string>
+    <string name="signals_key_hint">Бесплатный ключ: t-data.seoul.go.kr → регистрация Seoul → заявка на наборы 10381 и 10121. Ключ не попадает в резервные копии и экспорт.</string>
+    <string name="signals_key_invalid">Ключ не сохранён: допускаются латинские буквы, цифры и знаки без пробелов.</string>
+    <string name="signals_key_save">Сохранить ключ</string>
+    <string name="signals_key_remove">Удалить ключ</string>
+    <string name="signals_limit_title">Суточный лимит ключа</string>
+    <string name="signals_limit_development">Ключ разработки: 1 000 запросов в сутки</string>
+    <string name="signals_limit_operating">Рабочий ключ: 100 000 запросов в сутки</string>
+    <string name="signals_limit_note">Один запрос — один перекрёсток впереди, не чаще раза в 3 с. Запросы прекращаются до исчерпания лимита и возобновляются в полночь по корейскому времени.</string>
+    <string name="signals_last_answer">Последний ответ источника: %1$s</string>
+    <string name="signals_last_error">Последний запрос не удался: %1$s</string>
+    <string name="signals_error_key">ключ не принят сервисом (HTTP %1$d)</string>
+    <string name="signals_error_quota">суточный лимит запросов ключа исчерпан</string>
+    <string name="signals_open_portal">Открыть страницу API на T-DATA</string>
+    <string name="signals_debug_badge">Светофоры: тестовые данные отладочной сборки</string>
+    <string name="signals_attribution">Сигналы: Seoul T-DATA (CC BY)</string>
+    <string name="signal_marker_description">Светофор впереди: %1$s, %2$s</string>
+    <string name="signal_phase_red">красный</string>
+    <string name="signal_phase_yellow">жёлтый</string>
+    <string name="signal_phase_green">зелёный</string>
+    <plurals name="signal_seconds">
+        <item quantity="one">%d секунда</item>
+        <item quantity="few">%d секунды</item>
+        <item quantity="many">%d секунд</item>
+        <item quantity="other">%d секунды</item>
+    </plurals>
+    <string name="layers_signals">Светофоры: таймер сигнала</string>
+    <string name="layers_signals_live">Живые данные: %1$s</string>
+    <string name="layers_signals_not_configured">Источник не подключён — нужен ключ API (Ещё → Светофоры)</string>
+    <string name="layers_signals_debug">Тестовые данные отладочной сборки</string>
+    <string name="layers_signals_open">Источник данных, ключ и ограничения</string>
 </resources>

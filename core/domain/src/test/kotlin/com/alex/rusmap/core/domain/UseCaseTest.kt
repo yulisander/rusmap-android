@@ -7,6 +7,7 @@ import com.alex.rusmap.core.domain.model.Avoidance
 import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.GeoPoint
+import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.PoiCategory
 import com.alex.rusmap.core.domain.model.RouteOptions
 import com.alex.rusmap.core.domain.model.RouteRequest
@@ -15,6 +16,7 @@ import com.alex.rusmap.core.domain.model.Waypoint
 import com.alex.rusmap.core.domain.testing.FakeGeocoder
 import com.alex.rusmap.core.domain.testing.FakePoiProvider
 import com.alex.rusmap.core.domain.testing.FakeRouteProvider
+import com.alex.rusmap.core.domain.testing.PoiCall
 import com.alex.rusmap.core.domain.testing.testLRoute
 import com.alex.rusmap.core.domain.testing.testPlace
 import com.alex.rusmap.core.domain.usecase.NearbySearchUseCase
@@ -68,21 +70,40 @@ class UseCaseTest {
     }
 
     @Test
-    fun `nearby search sorts by distance and rejects huge areas`() = runTest {
-        val ref = GeoPoint(37.5665, 126.9780)
-        val near = testPlace("n", "Близко", 37.5670, 126.9785)
-        val far = testPlace("f", "Далеко", 37.5800, 126.9900)
-        val provider = FakePoiProvider(result = Outcome.Success(listOf(far, near, near)))
-        val useCase = NearbySearchUseCase { provider }
-        val small = BoundingBox(37.55, 126.96, 37.59, 127.00)
-        val ok = assertIs<Outcome.Success<List<com.alex.rusmap.core.domain.model.Place>>>(useCase(PoiCategory.CAFE, small, ref))
-        assertEquals(listOf("n", "f"), ok.value.map { it.id })
+    fun `nearby search keeps places up to 2 000 m away, nearest first`() = runTest {
+        val centre = GeoPoint(37.5665, 126.9780)
+        fun at(id: String, bearing: Double, meters: Double) =
+            GeoMath.destination(centre, bearing, meters).let { testPlace(id, id, it.latitude, it.longitude) }
+        val inside = at("1999", 45.0, 1_999.0)
+        val edge = at("2000", 180.0, 2_000.0)
+        val outside = at("2001", 270.0, 2_001.0)
+        val close = at("50", 10.0, 50.0)
+        val corner = at("corner", 45.0, 2_800.0) // a box query's corner
+        assertEquals(1_999.0, GeoMath.distanceMeters(centre, inside.location), 1e-6)
+        assertEquals(2_000.0, GeoMath.distanceMeters(centre, edge.location), 1e-6)
+        assertEquals(2_001.0, GeoMath.distanceMeters(centre, outside.location), 1e-6)
+        val provider = FakePoiProvider(result = Outcome.Success(listOf(outside, edge, corner, inside, close, close)))
+        val result = assertIs<Outcome.Success<List<Place>>>(NearbySearchUseCase { provider }(PoiCategory.CAFE, centre))
+        assertEquals(listOf("50", "1999", "2000"), result.value.map { it.id }, "within 2 000 m, nearest first, once each")
+        assertEquals(PoiCall(PoiCategory.CAFE, centre, 2_000.0), provider.calls.single(), "the provider is asked around the point")
+    }
 
-        val huge = BoundingBox(35.0, 125.0, 38.0, 130.0)
-        assertTrue(GeoMath.distanceMeters(GeoPoint(35.0, 125.0), GeoPoint(38.0, 130.0)) > provider.maxAreaDiagonalMeters)
-        val failure = assertIs<Outcome.Failure>(useCase(PoiCategory.CAFE, huge, ref))
-        assertEquals(AppError.InvalidInput(NearbySearchUseCase.AREA_TOO_LARGE), failure.error)
-        assertEquals(1, provider.calls.size)
+    @Test
+    fun `nearby search passes failures and the answer's origin through`() = runTest {
+        val centre = GeoPoint(37.5665, 126.9780)
+        val provider = FakePoiProvider(result = Outcome.Failure(AppError.Network))
+        assertEquals(Outcome.Failure(AppError.Network), NearbySearchUseCase { provider }(PoiCategory.FUEL, centre))
+        provider.result = Outcome.Success(listOf(testPlace("x", "АЗС", 37.567, 126.979)), DataOrigin.CACHED)
+        assertEquals(DataOrigin.CACHED, assertIs<Outcome.Success<List<Place>>>(NearbySearchUseCase { provider }(PoiCategory.FUEL, centre)).origin)
+    }
+
+    @Test
+    fun `the box around the search circle holds the whole circle`() {
+        val centre = GeoPoint(37.5665, 126.9780)
+        val box = GeoMath.boxAround(centre, 2_000.0)
+        GeoMath.circle(centre, 2_000.0, 360).forEach { assertTrue(it in box, "$it") }
+        assertEquals(2_000.0, GeoMath.distanceMeters(centre, GeoPoint(box.north, centre.longitude)), 0.5)
+        assertEquals(2_000.0, GeoMath.distanceMeters(centre, GeoPoint(centre.latitude, box.east)), 5.0)
     }
 
     // --- Place search: nearby first (field report: «кафе» in Seoul listed cafés in Belgrade and Vladivostok) ----------

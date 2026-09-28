@@ -14,6 +14,7 @@ import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.PoiCategory
 import com.alex.rusmap.core.domain.model.ShortcutKind
 import com.alex.rusmap.core.domain.offline.OfflinePackage
+import com.alex.rusmap.core.domain.usecase.NearbySearchUseCase
 
 enum class FollowMode { NONE, FOLLOW, FOLLOW_COMPASS }
 
@@ -61,6 +62,18 @@ data class PlaceSheet(
 
 enum class ResultsKind { SEARCH, CATEGORY }
 
+/** What a category search looks around: the user's current position, or the centre of the map without one. */
+enum class NearbyAnchorKind { MY_LOCATION, MAP_CENTER }
+
+/** The centre and radius of a category search ([NearbySearchUseCase.RADIUS_METERS]). */
+data class NearbyAnchor(
+    val point: GeoPoint,
+    val kind: NearbyAnchorKind,
+    val radiusMeters: Double = NearbySearchUseCase.RADIUS_METERS,
+    /** How far off [point] may be when it is a rough position of the user (see [MapUiState.distanceUncertaintyMeters]). */
+    val uncertaintyMeters: Double? = null,
+)
+
 data class ResultsState(
     val kind: ResultsKind,
     val query: String?,
@@ -69,6 +82,8 @@ data class ResultsState(
     val places: List<Place> = emptyList(),
     val origin: DataOrigin = DataOrigin.LIVE,
     val error: AppError? = null,
+    /** Category results: where they were looked for. Their distances are measured from it and the map shows its circle. */
+    val anchor: NearbyAnchor? = null,
 )
 
 data class MeasureState(val points: List<GeoPoint> = emptyList()) {
@@ -80,8 +95,6 @@ data class FavoriteMarker(val id: Long, val title: String, val point: GeoPoint, 
 
 sealed interface MapMessage {
     data class Error(val error: AppError) : MapMessage
-    data object ZoomInForNearby : MapMessage
-    data object NearbyEmpty : MapMessage
     data object LocationDisabled : MapMessage
 
     /** «Моё местоположение» shows the last known fix, which is too old to stand for where the user is now. */

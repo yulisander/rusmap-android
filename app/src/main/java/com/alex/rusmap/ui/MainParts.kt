@@ -29,6 +29,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.Dp
@@ -47,11 +48,13 @@ import com.alex.rusmap.core.domain.model.LabelLanguage
 import com.alex.rusmap.core.domain.model.MapStyleChoice
 import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.Route
+import com.alex.rusmap.core.domain.model.SignalSourceStatus
 import com.alex.rusmap.core.domain.model.ShortcutKind
 import com.alex.rusmap.core.domain.model.TravelMode
 import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.core.domain.model.Waypoint
 import com.alex.rusmap.core.domain.search.LocalSuggestion
+import com.alex.rusmap.core.domain.signal.SignalMarker
 import com.alex.rusmap.platform.ExternalActions
 import com.alex.rusmap.ui.common.InfoBanner
 import com.alex.rusmap.ui.common.toPlace
@@ -78,6 +81,7 @@ import com.alex.rusmap.ui.map.ReportObscured
 import com.alex.rusmap.ui.map.ResultsPanel
 import com.alex.rusmap.ui.map.RouteOverlay
 import com.alex.rusmap.ui.map.ScaleBar
+import com.alex.rusmap.ui.map.SearchAreaOverlay
 import com.alex.rusmap.ui.map.SearchBarButton
 import com.alex.rusmap.ui.map.StyleSpec
 import com.alex.rusmap.ui.map.StyleState
@@ -108,6 +112,7 @@ import com.alex.rusmap.ui.route.geometry
 import com.alex.rusmap.ui.search.PickTarget
 import com.alex.rusmap.ui.search.SearchActions
 import com.alex.rusmap.ui.search.SearchPurpose
+import com.alex.rusmap.ui.signals.signalDescription
 
 /** Floating cards stay readable on tablets instead of stretching across the whole map. */
 private val PANEL_MAX_WIDTH = 640.dp
@@ -127,8 +132,11 @@ fun MapLayer(
     colors: OverlayColors,
     fitPadding: PaddingValues,
     vm: MapViewModel,
+    /** Traffic signal countdowns to draw (fresh live data for the user's approach only). */
+    signals: List<SignalMarker> = emptyList(),
 ) {
     if (mapState.initialCamera == null) return
+    val resources = LocalResources.current
     val style = when (val s = mapState.style) {
         StyleState.Loading -> StyleSpec(null, null)
         is StyleState.Ready -> StyleSpec(s.json, s.facts)
@@ -168,6 +176,8 @@ fun MapLayer(
         measure = mapState.measure?.points.orEmpty(),
         simulated = navState.position?.point?.takeIf { navState.active && navState.mode == NavMode.SIMULATION },
         buildings3d = mapState.settings.buildings3d,
+        // Only while a category's results are open (and not under guidance): the ordinary map stays uncluttered.
+        searchArea = mapState.results?.anchor?.takeIf { !navState.active }?.let { SearchAreaOverlay(it.point, it.radiusMeters) },
     )
     MapLibreHost(
         startCamera = mapState.camera,
@@ -185,6 +195,8 @@ fun MapLayer(
         navigationFit = joinArea,
         navigationFitPadding = navigationFitPadding(),
         contentDescription = stringResource(R.string.map_content_description),
+        signals = signals,
+        describeSignal = { marker -> signalDescription(resources, marker) },
         listener = object : MapHostListener {
             override fun onMapClick(point: GeoPoint, featureId: String?) = vm.onMapClick(point, featureId)
             override fun onMapLongClick(point: GeoPoint) = vm.onMapLongPress(point)
@@ -550,11 +562,14 @@ fun LayersLayer(
     onPanorama: () -> Unit,
     onIndoor: () -> Unit,
     onTransit: () -> Unit,
+    onTrafficSignals: () -> Unit,
+    signalStatus: SignalSourceStatus,
 ) {
     LayersSheet(
         settings = settings,
         trafficOn = trafficOn,
         hasRoute = hasRoute,
+        signalStatus = signalStatus,
         actions = object : LayersActions {
             override fun setStyle(choice: MapStyleChoice) = vms.map.setMapStyle(choice)
             override fun setLabels(language: LabelLanguage) = vms.map.setLabelLanguage(language)
@@ -567,6 +582,8 @@ fun LayersLayer(
             override fun openPanorama() = onPanorama()
             override fun openIndoor() = onIndoor()
             override fun openTransit() = onTransit()
+            override fun setTrafficSignals(enabled: Boolean) = vms.signals.setEnabled(enabled)
+            override fun openTrafficSignals() = onTrafficSignals()
             override fun startMeasure() {
                 onDismiss()
                 vms.map.startMeasure()

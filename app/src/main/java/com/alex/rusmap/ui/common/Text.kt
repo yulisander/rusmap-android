@@ -35,7 +35,6 @@ fun errorMessage(context: Resources, error: AppError): String = when (error) {
     AppError.PointNotRoutable -> context.getString(R.string.error_point_not_routable)
     is AppError.InvalidInput -> when (error.reason) {
         "query-too-short" -> context.getString(R.string.error_query_too_short)
-        "area-too-large" -> context.getString(R.string.map_zoom_in_for_nearby)
         else -> if (error.reason.firstOrNull()?.let { Character.UnicodeScript.of(it.code) == Character.UnicodeScript.CYRILLIC } == true) {
             // Domain validation messages are already Russian (e.g. «Точки маршрута совпадают»).
             error.reason

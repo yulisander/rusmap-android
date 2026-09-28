@@ -4,13 +4,16 @@ import androidx.lifecycle.SavedStateHandle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alex.rusmap.core.data.offline.OfflineStyles
+import com.alex.rusmap.core.data.style.MapPalette
 import com.alex.rusmap.core.data.style.MapStyles
 import com.alex.rusmap.core.data.style.OfflineFallbackStyle
 import com.alex.rusmap.core.data.style.StyleFacts
 import com.alex.rusmap.core.data.style.StyleLoad
+import com.alex.rusmap.core.data.style.StylePainter
 import com.alex.rusmap.core.data.style.StyleSource
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.geo.GeoMath
 import com.alex.rusmap.core.domain.model.AppSettings
 import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.CameraPosition
@@ -123,8 +126,8 @@ class MapViewModel(
      */
     private var resetPending = false
 
-    /** The area of the last search that found something, per category (see [onCategorySelected]). */
-    private val lastCategoryAreas = mutableMapOf<PoiCategory, BoundingBox>()
+    /** Where the last search that found something looked, per category (see [onCategorySelected]). */
+    private val lastCategoryCenters = mutableMapOf<PoiCategory, GeoPoint>()
 
     private var foreground = false
 
@@ -135,6 +138,8 @@ class MapViewModel(
         val dark: Boolean,
         val retry: Int,
         val offline: OfflineUsage?,
+        /** The RusMap colours ([MapStyles.palette]); null shows a provider style chosen by name as it is. */
+        val palette: MapPalette?,
     )
 
     /** An imported package that currently replaces the online basemap, with its file path. */
@@ -164,7 +169,11 @@ class MapViewModel(
                 styleRetry,
                 offlineUsage,
             ) { settings, dark, base, retry, offline ->
-                dark?.let { StyleRequest(MapStyles.resolve(settings.mapStyle, it), settings.labelLanguage, base, it, retry, offline) }
+                dark?.let {
+                    StyleRequest(
+                        MapStyles.resolve(settings.mapStyle, it), settings.labelLanguage, base, it, retry, offline, MapStyles.palette(settings.mapStyle, it),
+                    )
+                }
             }.distinctUntilChanged().collectLatest { request -> request?.let { loadStyle(it) } }
         }
         viewModelScope.launch {
@@ -204,7 +213,7 @@ class MapViewModel(
         val style = if (offline != null) {
             packageStyle(offline, url, request)
         } else {
-            when (val loaded = styleSource.load(url, request.language)) {
+            when (val loaded = styleSource.load(url, request.language, request.palette)) {
                 is StyleLoad.Remote -> StyleState.Ready(loaded.json, loaded.facts, loaded.origin)
                 is StyleLoad.Unavailable -> StyleState.Fallback(OfflineFallbackStyle.json(request.dark), loaded.error)
             }
@@ -219,13 +228,14 @@ class MapViewModel(
     private suspend fun packageStyle(offline: OfflineUsage, url: String, request: StyleRequest): StyleState {
         val pkg = offline.pkg
         if (!pkg.format.vector) return StyleState.Package(OfflineStyles.raster(pkg, offline.path, request.dark), null, pkg)
-        val regular = styleSource.load(url, request.language) as? StyleLoad.Remote
+        val regular = styleSource.load(url, request.language, request.palette) as? StyleLoad.Remote
         if (regular != null) {
             val patched = regular.facts.openMapTilesSourceId?.let { OfflineStyles.vectorFromStyle(regular.json, it, offline.path) }
             if (patched != null) return StyleState.Package(patched, regular.facts, pkg)
         }
         val facts = StyleFacts(hasExtrusionLayer = false, openMapTilesSourceId = OfflineStyles.SOURCE_ID, firstSymbolLayerId = null)
-        return StyleState.Package(OfflineStyles.vectorMinimal(pkg, offline.path, request.dark), facts, pkg)
+        val minimal = OfflineStyles.vectorMinimal(pkg, offline.path, request.dark)
+        return StyleState.Package(request.palette?.let { StylePainter.paint(minimal, it) } ?: minimal, facts, pkg)
     }
 
     fun retryStyle() = styleRetry.update { it + 1 }
@@ -587,46 +597,46 @@ class MapViewModel(
 
     // --- Results ------------------------------------------------------------------------------------
 
+    /**
+     * Looks for places of [category] within 2 km ([NearbySearchUseCase.RADIUS_METERS]) of the user's current position, or
+     * of the centre of the map without one — never in the whole visible area or city. Each choice measures from where
+     * the user or the map is now. The map shows the searched circle while the results are open.
+     */
     fun onCategorySelected(category: PoiCategory) {
-        val area = _state.value.visibleArea
-        if (area == null) {
-            showMessage(MapMessage.ZoomInForNearby)
-            return
-        }
+        val s = _state.value
+        val anchor = s.currentLocation?.let { NearbyAnchor(it.point, NearbyAnchorKind.MY_LOCATION, uncertaintyMeters = s.distanceUncertaintyMeters) }
+            ?: NearbyAnchor(s.camera.target, NearbyAnchorKind.MAP_CENTER)
         resultsJob?.cancel()
         closeSheet()
-        _state.update { it.copy(results = ResultsState(ResultsKind.CATEGORY, null, category, loading = true)) }
+        _state.update { it.copy(results = ResultsState(ResultsKind.CATEGORY, null, category, loading = true, anchor = anchor)) }
+        // While it looks, the map shows where: the whole 2 km circle (the results found then are framed instead).
+        moveCamera(CameraAction.FitBounds(GeoMath.boxAround(anchor.point, anchor.radiusMeters)))
         resultsJob = viewModelScope.launch {
             val search = NearbySearchUseCase { providerSource.current().poi }
-            var answer = search(category, area, _state.value.camera.target)
-            var answered = area
-            // No network: the results fit moved the map, so the same category asks for another area than the one just
-            // searched. Around that area its answer is still in the cache — shown as such rather than «Нет соединения».
-            val earlier = lastCategoryAreas[category]?.takeIf { it != area && area.center in it }
+            var answer = search(category, anchor.point)
+            var answered = anchor.point
+            // No network: the results fit moved the map (or the user walked a little), so the same category asks around
+            // another point than the one just searched. Around that point its answer is still in the cache — shown as
+            // such, and only its places within 2 km of the new point, rather than «Нет соединения».
+            val earlier = lastCategoryCenters[category]
+                ?.takeIf { it != anchor.point && GeoMath.distanceMeters(it, anchor.point) <= OFFLINE_REUSE_METERS }
             val failed = answer as? Outcome.Failure
             if (earlier != null && (failed?.error == AppError.Network || failed?.error == AppError.Timeout)) {
-                val cached = search(category, earlier, _state.value.camera.target)
+                val cached = search(category, earlier)
                 if (cached is Outcome.Success) {
-                    answer = cached
+                    answer = Outcome.Success(NearbySearchUseCase.withinRadius(cached.value, anchor.point), cached.origin)
                     answered = earlier
                 }
             }
-            val result = answer
-            when (result) {
+            when (val result = answer) {
                 is Outcome.Success -> {
-                    if (result.value.isNotEmpty()) lastCategoryAreas[category] = answered
+                    if (result.value.isNotEmpty()) lastCategoryCenters[category] = answered
                     _state.update { it.copy(results = it.results?.copy(loading = false, places = result.value, origin = result.origin)) }
-                    if (result.value.isEmpty()) showMessage(MapMessage.NearbyEmpty) else fitTo(result.value)
+                    // Nothing within 2 km: the circle shows where it was looked for.
+                    val shown = result.value.map { it.location }.ifEmpty { GeoMath.circle(anchor.point, anchor.radiusMeters, 4) }
+                    BoundingBox.around(shown + anchor.point)?.let { moveCamera(CameraAction.FitBounds(it)) }
                 }
-                is Outcome.Failure -> {
-                    val error = result.error
-                    if (error == AppError.InvalidInput(NearbySearchUseCase.AREA_TOO_LARGE)) {
-                        _state.update { it.copy(results = null) }
-                        showMessage(MapMessage.ZoomInForNearby)
-                    } else {
-                        _state.update { it.copy(results = it.results?.copy(loading = false, error = error)) }
-                    }
-                }
+                is Outcome.Failure -> _state.update { it.copy(results = it.results?.copy(loading = false, error = result.error)) }
             }
         }
     }
@@ -694,6 +704,9 @@ class MapViewModel(
 
         /** How long a search waits for a map that is still being laid out (it usually reports within a second or two). */
         const val SEARCH_AREA_WAIT_MS = 5_000L
+
+        /** Offline, a category search this close to an earlier one of the same category shows that one's cached places. */
+        const val OFFLINE_REUSE_METERS = 1_000.0
 
 
         private const val KEY_CARD_ID = "map.card.id"

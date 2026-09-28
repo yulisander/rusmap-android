@@ -2,7 +2,6 @@ package com.alex.rusmap.core.domain.testing
 
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.model.Avoidance
-import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.PlaceNames
@@ -76,24 +75,26 @@ class FakeAutocompleteProvider(var result: Outcome<List<Place>> = Outcome.Succes
     }
 }
 
-class FakePoiProvider(
-    var result: Outcome<List<Place>> = Outcome.Success(emptyList()),
-    override val maxAreaDiagonalMeters: Double = 20_000.0,
-) : PoiProvider {
-    override val info: ProviderInfo = FAKE_PROVIDER_INFO
-    val calls = mutableListOf<Pair<PoiCategory, BoundingBox>>()
+/** One [FakePoiProvider.nearby] request. */
+data class PoiCall(val category: PoiCategory, val center: GeoPoint, val radiusMeters: Double)
 
-    /** Answers per request when set (e.g. a cached area vs. a new one while offline); otherwise [result]. */
-    var answer: ((PoiCategory, BoundingBox) -> Outcome<List<Place>>)? = null
+class FakePoiProvider(var result: Outcome<List<Place>> = Outcome.Success(emptyList())) : PoiProvider {
+    override val info: ProviderInfo = FAKE_PROVIDER_INFO
+    val calls = mutableListOf<PoiCall>()
+
+    /** Answers per request when set (e.g. a cached search vs. a new one while offline); otherwise [result]. */
+    var answer: ((PoiCall) -> Outcome<List<Place>>)? = null
 
     override suspend fun nearby(
         category: PoiCategory,
-        area: BoundingBox,
+        center: GeoPoint,
+        radiusMeters: Double,
         languages: List<String>,
         limit: Int,
     ): Outcome<List<Place>> {
-        calls += category to area
-        return answer?.invoke(category, area) ?: result
+        val call = PoiCall(category, center, radiusMeters)
+        calls += call
+        return answer?.invoke(call) ?: result
     }
 }
 
