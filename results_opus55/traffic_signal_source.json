@@ -1,0 +1,78 @@
+{
+  "generated": "2026-09-28",
+  "selected_source": {
+    "name": "Seoul T-DATA (서울교통빅데이터플랫폼) — C-ITS signal phase and timing",
+    "operator": "Seoul Metropolitan Government",
+    "services": [
+      {
+        "data_id": 10381,
+        "title": "(실시간) 신호제어기 신호정보 및 잔여시간 현시 정보 서비스",
+        "endpoint": "https://t-data.seoul.go.kr/apig/apiman-gateway/tapi/v2xSignalPhaseTimingFusionCurrentInfo/1.0",
+        "method": "GET",
+        "parameters": ["apikey (required)", "itstId (required, one intersection)", "sggCd", "type=json|xml", "pageNo", "numOfRows"],
+        "response": "bare JSON array of records",
+        "fields_used": {
+          "trsmUtcTime": "transmission time, UTC epoch milliseconds (may arrive as a float in exponent form) — the only timestamp trusted",
+          "itstId": "intersection id",
+          "{dir}{type}StatNm": "SAE J2735 movement phase state (stop-And-Remain = red, protected/permissive-Movement-Allowed = green, protected/permissive-clearance = yellow; others not shown)",
+          "{dir}{type}RmdrCs": "time to change in 1/10 s (values >= 36000 = unknown, not shown)",
+          "dir": "nt ne et se st sw wt nw = arm the vehicle ENTERS FROM (entering from north = travelling south, 180°)",
+          "type": "Stsg straight (shown), Ltsg left, Utsg U-turn, Pdsg pedestrian (parsed, not shown to drivers), Bcsg/Bssg ignored"
+        },
+        "fields_not_used": ["msgCreatMin", "msgCreatDs (unit inconsistent between documentation and samples)", "regDt"]
+      },
+      {
+        "data_id": 10121,
+        "title": "교차로 Map 정보",
+        "endpoint": "https://t-data.seoul.go.kr/apig/apiman-gateway/tapi/v2xCrossroadMapInformation/1.0",
+        "method": "GET",
+        "parameters": ["apiKey (required)", "type", "pageNo", "numOfRows"],
+        "fields_used": ["itstId", "itstNm", "mapCtptIntLat (degrees)", "mapCtptIntLot (degrees)"],
+        "update": "daily (cached by the app for 24 h; rows outside South Korea dropped)"
+      }
+    ],
+    "coverage": "about 2,778 C-ITS intersections in all 25 districts of Seoul (list attached to the T-DATA notice of 2026-09-11); no other city",
+    "freshness": {
+      "source_update": "real time per the provider; end-to-end latency not verified (no key)",
+      "app_ttl_seconds": 5,
+      "max_clock_skew_seconds": 2,
+      "age_formula": "age = (server Date header + 0.5 s, else phone clock) - trsmUtcTime; hidden when age > 5 s or remaining time has run out; next phase never predicted",
+      "poll": "one intersection ahead within 500 m (±70° of heading), every 3 s, doubling back-off to 60 s on errors, local daily budget"
+    },
+    "direction_handling": "only the straight-ahead indication of the approach whose travel direction is within ±35° of the user's heading (GPS course at >= 2 m/s with accuracy <= 35 m, held up to 3 min near where it was measured, or the route direction under guidance); no heading, unknown approach or conflicting indications => nothing shown",
+    "remaining_seconds_available": true,
+    "access": {
+      "registration": "Seoul integrated membership, then apply (활용신청) for data_id 10381 and 10121 on t-data.seoul.go.kr",
+      "key_type": "personal API key; no public sample key (gateway answers 404 'No client found for API Key sample')",
+      "quota": "development key 1,000 requests/day; operating account 100,000 requests/day",
+      "cost": "free"
+    },
+    "license": "CC BY (T-DATA); 공공누리 제1유형 on data.seoul.go.kr — commercial use and modification allowed with attribution",
+    "attribution_in_app": "Сигналы светофоров: Seoul T-DATA (서울교통빅데이터플랫폼), CC BY"
+  },
+  "credentials_status": {
+    "key_found_in_environment": false,
+    "checked": ["environment variable names", "gradle.properties", "local.properties (absent)", "project files"],
+    "live_data_verified": false,
+    "verified_without_key": [
+      "official API pages (parameters, fields, verbatim response sample) for data_id 10381 and 10121",
+      "gateway: no key -> HTTP 403 'API not public.'; unknown key -> HTTP 404; Date header present"
+    ],
+    "how_to_enable": "enter the user's own T-DATA key in the app: Ещё → Светофоры → Ключ API T-DATA (stored in no_backup/signal-api-key, never in backups, export or logs); or for one's own builds -Prusmap.signalApiKey=<key> (never committed)",
+    "secrets_in_repository": false
+  },
+  "rejected_sources": [
+    {"name": "KLID national dataset (data.go.kr 15157604)", "reason": "only an aggregation time (totDt), no per-message timestamp; live data reportedly Ulsan only"},
+    {"name": "Ulsan C-ITS (data.go.kr 15099676)", "reason": "no timestamp; licence forbids commercial use; undocumented direction codes"},
+    {"name": "KoROAD / UTIC national signal feed", "reason": "closed: receivers selected by a National Police Agency committee, no redistribution"},
+    {"name": "UTIC / police signal plans, Gangneung", "reason": "timing plans only — showing seconds computed from a plan is forbidden"},
+    {"name": "Jeju C-ITS", "reason": "terminated 2026-04-01"},
+    {"name": "Sejong Technopark getSpat", "reason": "historical archive 2021-2022"},
+    {"name": "Kakao / Naver / TMAP / Google SDKs", "reason": "no signal timing exposed to third parties (Kakao KNSDK classes exist but receive no data)"}
+  ],
+  "fake_data": {
+    "release_builds": "none — no demo or fake signal provider is compiled into release (verified: release dex has neither the debug flag name nor the fake intersection names)",
+    "debug_builds": "a fake provider for UI checks in app/src/debug, off unless the file files/debug-fake-traffic-signals exists (adb run-as); labelled «Светофоры: тестовые данные отладочной сборки» on the map"
+  },
+  "research_document": "docs/traffic-signals-research.md"
+}

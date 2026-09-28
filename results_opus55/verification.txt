@@ -1,0 +1,130 @@
+RusMap — проверка задачи «UI карты, POI 2 км, светофоры» (Claude Opus 5.5, max effort), 2026-09-28
+Все команды выполнялись из /mnt/storage500/hermes/claude-workspaces/rusmap-android после `source scripts/env.sh`
+(JDK 17, Android SDK из /mnt/storage500/hermes/android-toolchain). Логи Gradle — .autonomous/opus55/logs/ (локально,
+вне Git). Эмулятор и Gradle ни разу не работали одновременно (ограничение памяти хоста).
+
+=====================================================================================================================
+0. Базовое состояние (до изменений) — HEAD 1a9445a в отдельном git worktree
+=====================================================================================================================
+$ git worktree add --detach <scratchpad>/baseline HEAD
+$ ./gradlew --no-daemon testDebugUnitTest                      -> exit 0
+$ ./gradlew --no-daemon lintDebug assembleDebug                -> exit 0
+  tests 300, failures 0, skipped 0; lint {Hint: 1 (AndroidGradlePluginVersion)}; APK sha256 fa01b60e…
+$ .autonomous/opus55/tools/visual.sh <baseline app-debug.apk> .autonomous/opus55/visual-before
+  -> снимки «до»: day z16/z14/z12, «Аптеки», night z16/z14; приложение живо, crash-лог пуст
+
+=====================================================================================================================
+1. Исследование реальных API (живые запросы с идентифицирующим User-Agent, с паузами)
+=====================================================================================================================
+Nominatim (у мэрии Сеула 37.5663,126.9779, квадрат 2 км, bounded=1, limit=40):
+  A  q=[pharmacy] (как было в приложении)        -> 40 шт., НЕ по расстоянию, первые: 896,1568,1600,1335… м
+  B  q=[amenity=pharmacy] 37.5663,126.9779       -> 40 шт., ближайшие (max 783 м), первые: 318,352,527,534… м
+  D  q=[amenity=restaurant] …                    -> 40 шт., все ≤ 165 м
+  railway=station -> 25 шт., max 2354 м (в углах квадрата: клиентский фильтр 2 км обязателен)
+  море/горы (37.30,126.40 и 36.9,127.9)           -> 0 шт. (пустое состояние)
+OpenFreeMap: GET https://tiles.openfreemap.org/styles/{liberty,bright,positron,dark,fiord} -> 200; liberty/dark
+  сохранены как фикстуры тестов (core/data/src/test/resources/fixtures/openfreemap_*.json)
+T-DATA (светофоры):
+  GET https://t-data.seoul.go.kr/dataprovide/trafficdataviewopenapi.do?data_id=10381 -> параметры и дословный
+      образец ответа (fixtures/tdata_spat_fusion_current_sample.json)
+  GET …?data_id=10121 -> поля справочника (itstId, itstNm, mapCtptIntLat, mapCtptIntLot)
+  GET …/tapi/v2xSignalPhaseTimingFusionCurrentInfo/1.0?itstId=1175…          -> HTTP 403 «API not public.»
+  GET …/tapi/v2xSignalPhaseTimingFusionCurrentInfo/1.0?apikey=sample&itstId=… -> HTTP 404 «No client found…»
+  Ключа в окружении нет (проверены имена переменных, gradle.properties, local.properties отсутствует).
+Подробно: docs/traffic-signals-research.md, results_opus55/traffic_signal_source.json
+
+=====================================================================================================================
+2. Промежуточные прогоны
+=====================================================================================================================
+$ ./gradlew --no-daemon :core:domain:test :core:data:test :app:testDebugUnitTest --tests …MapViewModelTest  -> exit 0
+$ ./gradlew --no-daemon :core:domain:test :core:data:test :app:compileDebugUnitTestKotlin                   -> exit 0
+  (первый прогон упал на компиляции теста: двоеточие в имени метода — исправлено)
+$ ./gradlew --no-daemon … --tests TrafficSignalsViewModelTest SignalMarkersTest SignalKeyStoreTest
+      MapViewModelTest ResourcesTest ProviderRegistrySignalsTest StylePainterTest :app:assembleDebug        -> exit 0
+Гейт 1 (.autonomous/opus55/tools/gate.sh): tests 351, failures 0; lint {Hint: 1}; debug + release собраны;
+  release dex без кода debug-фейка.
+Независимое ревью (агент-рецензент, только чтение): обязательных исправлений нет; учтены пожелания — ссылка
+  «раздел 5a» в руководстве, ожидание до сброса суточного лимита, общий DailyRequestBudget на все пересборки
+  поставщиков, комментарий в StylePainter. Собственное ревью: файловые операции бюджета/справочника на IO,
+  пустой справочник не кэшируется, признак ключа — в памяти; камера показывает круг 2 км во время поиска.
+
+=====================================================================================================================
+3. Финальный гейт с нуля (.autonomous/opus55/tools/final-gate.sh), 12:02–12:20
+=====================================================================================================================
+$ ./gradlew --no-daemon clean                                           -> exit 0
+$ ./gradlew --no-daemon --no-build-cache testDebugUnitTest              -> exit 0
+$ ./gradlew --no-daemon --no-build-cache lintDebug assembleDebug        -> exit 0
+$ ./gradlew --no-daemon --no-build-cache assembleRelease                -> exit 0
+  tests app: 188, core/domain: 79, core/data: 86 — всего 353, failures 0, skipped 0, устаревших файлов результатов 0
+  (все задачи тестов выполнены заново; UP-TO-DATE только служебные preDebugUnitTestBuild/testClasses/testFixturesClasses)
+  lint: {Hint: 1} — AndroidGradlePluginVersion (как в базовой версии); ошибок 0, предупреждений 0
+  app-debug.apk             sha256 1601e383cdffdb61c1d85afd2421135d097a70e5e7cfff1474975e8420d0e378, 52 397 668 байт
+                            флаг debug-фейка в dex: да (ожидаемо, только debug)
+  app-release-unsigned.apk  sha256 9bff37d0dcaac63e5307b7d6aab64e6f1dd80d2fb2a47b9a474d34b9c6290ad4, 32 529 249 байт
+                            флаг и имена debug-фейка в dex: НЕТ — фальшивые светофоры в release невозможны
+Форматтер: в проекте не настроен (нет ktlint/spotless/detekt); проверки — компилятор (warnings as errors в
+  :core:*), Android lint; импорты новых файлов упорядочены.
+
+Новые/изменённые тесты (все выполнены в финальном гейте):
+  core/domain  UseCaseTest: 1 999 / 2 000 / 2 001 м, ближайшие первыми, дедупликация, коробка вокруг круга
+               SignalTimingTest (12): TTL, расхождение часов, отсчёт по монотонным часам, курс и его удержание,
+               выбор подхода, противоречия, окончание фазы без угадывания, LOD, цели опроса, backoff
+  core/data    StylePainterTest (10): реальные стили liberty/dark — цвет по классу дорог (и внутри общих слоёв),
+               тоннели/мосты/съезды, здания fill+outline без maxzoom, вода/зелень/подписи, валидность выражений,
+               ΔE ≥ 10…12 и контраст WCAG ≥ 4,5 палитр
+               SeoulSignalTest (10): официальный образец T-DATA, J2735-состояния, 36001, метки времени,
+               справочник с битыми координатами, запрос без кэша, Date сервера, суточный бюджет, кэш на сутки
+               NominatimTest: запрос «[amenity=pharmacy] lat,lon», viewbox содержит весь круг 2 км
+               StyleAndOverpassTest: around:500 / around:2000
+  app          MapViewModelTest: центр карты без фикса, позиция пользователя при фиксе, новая опорная точка
+               после перемещения, пустое состояние, офлайн-повтор с фильтром 2 км, круг во время загрузки
+               TrafficSignalsViewModelTest (8): отсчёт по секундам, исчезновение по окончании фазы, смена цвета
+               по данным, TTL при сбоях, backoff, ожидание сброса лимита, фон/масштаб/слой/пешеход, курс маршрута
+               SignalMarkersTest (5): только число на маркере, описание для TalkBack, русские формы, контраст
+               цифр, размещение и разрежение маркеров
+               SignalKeyStoreTest (2), ProviderRegistrySignalsTest (1): ключ → T-DATA, без ключа и в демо — нет
+
+=====================================================================================================================
+4. Устройство (эмулятор Android 16 ATD API 36, x86_64, SwiftShader) — финальный APK 1601e383…
+=====================================================================================================================
+$ ./scripts/device-smoke.sh --apk results_opus55/apk/RusMap-opus55-debug.apk      -> exit 0, RESULT PASS
+  (.autonomous/device-smoke/20260928T032116Z-phone/summary.txt): установка, запуск (RESUMED), онбординг,
+  одна панель на телефоне, диплинк, поиск «аптека», маршрут OSRM, живая навигация по geo fix
+  («Осталось 5 м · < 1 мин»), офлайн-пакет MBTiles, logcat без FATAL/ANR
+$ .autonomous/opus55/tools/visual.sh results_opus55/apk/RusMap-opus55-debug.apk .autonomous/opus55/visual-final signals
+  (результат — раздел 5)
+Прогон на промежуточном APK (visual-after2): при живом ведении по Ыльчжиро (маршрут OSRM на авто, курс из
+  маршрута) debug-фейк дал маркеры; дампы uiautomator:
+    «Светофор впереди: зелёный, 11 секунд», «… красный, 25 секунд»  ->  через ~7 с «… зелёный, 4 секунды»,
+    «… красный, 18 секунд»  ->  «… красный, 31 секунда» (цвет сменился по данным источника)
+  Подпись на карте: «Светофоры: тестовые данные отладочной сборки».
+Замечание: `adb emu geo nmea $GPRMC…` образ не принимает (позиция не менялась) — курс взят из маршрута.
+Ограничение окружения: на SwiftShader MapLibre не рисует символьные слои (подписи и булавки карты).
+
+=====================================================================================================================
+5. Финальные снимки и проверка светофоров на финальном APK 1601e383…
+=====================================================================================================================
+$ .autonomous/opus55/tools/visual.sh RusMap-opus55-debug.apk visual-final signals            -> приложение живо, crash-лог пуст
+  день z16/z14/z12, «Аптеки» (панель: «В радиусе 2 км от центра карты (ваше местоположение неизвестно)»,
+  «Найдено: 40», 30 м, 35 м, 55 м, 90 м … по возрастанию; до изменений: 230, 290, 200, 220 м не по порядку),
+  «Аптеки» после «Отдалить» ×3 — виден круг 2 км (заливка; пунктир границы SwiftShader не рисует, как и
+  подписи), ночь z16/z14.
+$ .autonomous/opus55/tools/visual.sh RusMap-opus55-debug.apk visual-final-signals signals stationary
+  -> живое ведение (маршрут OSRM на авто), машина стоит на старте, курс из маршрута, debug-фейк включён файлом;
+     дампы uiautomator каждые ~6 с (content-desc маркеров):
+       1: красный 15 с, зелёный 19 с
+       2: красный 10 с, зелёный 14 с
+       3: красный 4 с,  зелёный 8 с
+       4: зелёный 23 с (красный закончился, источник сообщил зелёный), зелёный 2 с
+       5: зелёный 17 с, красный 31 с (после жёлтого)
+       6: зелёный 12 с, красный 26 с
+     подпись на карте: «Светофоры: тестовые данные отладочной сборки»; приложение живо, crash-лог пуст
+Снимки: results_opus55/screenshots/ (before-*, after-*, compare-* — 540 px JPEG; исходные PNG — .autonomous/opus55/visual-*)
+
+=====================================================================================================================
+6. Итог
+=====================================================================================================================
+Тесты: 353 выполнено, 0 падений (было 300). Lint: 0 ошибок, 0 предупреждений, 1 Hint (как было).
+Сборка: debug и release — успешно. APK проверен: статическая проверка apk-verify, smoke на эмуляторе — PASS,
+визуальные сценарии — без падений. Фальшивых сигналов в release нет (проверено по dex).
+Живые данные T-DATA не проверены: нет ключа (см. traffic_signal_source.json → credentials_status).

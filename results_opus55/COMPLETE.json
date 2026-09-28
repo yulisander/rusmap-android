@@ -1,0 +1,75 @@
+{
+  "status": "complete",
+  "date": "2026-09-28",
+  "model": "Claude Opus 5.5 (max effort)",
+  "branch": "feature/opus55-map-ui-poi-signals",
+  "base_commit": "1a9445a",
+  "commit": "749e46ad111767e18eee34081cf499f322cec8d9",
+  "commit_short": "749e46a",
+  "tests": {
+    "baseline": {
+      "total": 300,
+      "failures": 0
+    },
+    "final": {
+      "total": 353,
+      "failures": 0,
+      "skipped": 0,
+      "app": 188,
+      "core_domain": 79,
+      "core_data": 86,
+      "run": "clean + --no-build-cache testDebugUnitTest (all test tasks executed)"
+    },
+    "lint": {
+      "errors": 0,
+      "warnings": 0,
+      "hints": 1,
+      "hint_ids": [
+        "AndroidGradlePluginVersion"
+      ]
+    },
+    "builds": {
+      "assembleDebug": "success",
+      "assembleRelease": "success (R8, unsigned)"
+    },
+    "device": {
+      "emulator": "Android 16 ATD API 36 x86_64, SwiftShader",
+      "device_smoke": "PASS (scripts/device-smoke.sh: install, launch, onboarding, layout, deep link, search, route, live navigation, offline package, no crashes)",
+      "visual": "before/after day+night, category search within 2 km, 2 km circle, traffic-signal countdown during live guidance (debug fake) — no crashes"
+    }
+  },
+  "apk": {
+    "path": "/mnt/storage500/hermes/claude-workspaces/rusmap-android/results_opus55/apk/RusMap-opus55-debug.apk",
+    "copy": "/mnt/storage500/hermes/deliverables/RusMap-opus55-debug.apk",
+    "sha256": "1601e383cdffdb61c1d85afd2421135d097a70e5e7cfff1474975e8420d0e378",
+    "bytes": 52397668,
+    "variant": "debug (installable, verified on the emulator)",
+    "release_unsigned": {
+      "path": "/mnt/storage500/hermes/claude-workspaces/rusmap-android/results_opus55/apk/RusMap-opus55-release-unsigned.apk",
+      "sha256": "9bff37d0dcaac63e5307b7d6aab64e6f1dd80d2fb2a47b9a474d34b9c6290ad4",
+      "debug_fake_signals_in_dex": false
+    }
+  },
+  "implemented": [
+    "Map: RusMap day/night palette applied to the OpenFreeMap style via the MapLibre style spec (StylePainter/MapPalette): distinct colour per road class (also within shared layers), buildings with own fill+outline at all zooms, distinct water/greenery/land, readable labels; named provider styles unchanged",
+    "Categories: all 10 chips search within 2 000 m of the user's current position, else the map centre; Nominatim near-point query + bounded box, Overpass around; client Haversine filter <= 2000 m and distance sort; 2 km circle during search; empty state; distances from the search centre; offline reuse filtered to 2 km",
+    "Traffic signals: TrafficSignalProvider pipeline (domain freshness/heading/approach/LOD/poll policies, Seoul T-DATA adapter with daily budget and catalogue cache, view model, Compose countdown markers with accessibility text, layers switch, settings page with key entry and disclaimer); key stored outside backups; debug-only fake absent from release",
+    "Research of Korean SPaT sources documented (docs/traffic-signals-research.md, results_opus55/traffic_signal_source.json)",
+    "Docs updated: README, USER_GUIDE, PRIVACY, PROVIDERS, FEATURE_MATRIX, ARCHITECTURE"
+  ],
+  "limitations": [
+    "No T-DATA key in the environment and no public sample key: live signal data was not verified end to end; the adapter is tested against the official documentation sample; signals stay hidden until the user enters a key",
+    "Coverage of signal timing: Seoul C-ITS intersections only (~2,778); only the straight-ahead signal is shown",
+    "A T-DATA development key allows 1,000 requests/day (about 50 minutes of polling while driving); an operating account (100,000/day) or a proxy is needed for regular use",
+    "Nominatim returns at most 40 places: in dense areas these are the 40 nearest, not all within 2 km",
+    "Emulator (SwiftShader) does not draw MapLibre symbol layers or the dashed circle edge; checked visually: road/building/water colours, circle fill, Compose markers",
+    "The verified APK is a debug build; the project has no release signing"
+  ],
+  "artifacts": {
+    "report": "results_opus55/implementation_report_ru.md",
+    "verification": "results_opus55/verification.txt",
+    "traffic_signal_source": "results_opus55/traffic_signal_source.json",
+    "screenshots": "results_opus55/screenshots/",
+    "apk_path": "results_opus55/APK_PATH.txt"
+  }
+}
