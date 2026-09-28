@@ -30,6 +30,7 @@ import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.alex.rusmap.R
 import com.alex.rusmap.core.domain.error.AppError
@@ -58,7 +59,7 @@ fun staticStatusText(resources: Resources, status: StaticLayerStatus): String? =
 
 /**
  * The state of the OpenStreetMap traffic-light layer on the map, in a compact chip beside the scale bar: switched off
- * (with «Включить» — the user's choice is kept until then), too far out («Приблизить»), loading, how many lights the map
+ * (with «Включить» — the user's choice is kept until then), too far out («Показать»), loading, how many lights the map
  * shows (from saved tiles, if so), none mapped here, or failed («Повторить»). The chip itself opens the traffic-light
  * settings with the legend and what the last request did. Nothing when the map is far out.
  */
@@ -99,9 +100,17 @@ fun SignalLayerStatusChip(
                 StaticSignalIcon(scale = 0.5f)
             }
             Spacer(Modifier.width(6.dp))
-            Text(text, style = MaterialTheme.typography.labelLarge, maxLines = 2)
+            // The words wrap (three lines at most: a narrow phone with a large font); the action keeps its whole width.
+            // The weight needs a bounded width: the chip is always given a maximum.
+            Text(
+                text,
+                style = MaterialTheme.typography.labelLarge,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f, fill = false),
+            )
             action?.let { (label, onClick) ->
-                TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(label) }
+                TextButton(onClick = onClick, contentPadding = PaddingValues(horizontal = 10.dp)) { Text(label, maxLines = 1, softWrap = false) }
             }
         }
     }

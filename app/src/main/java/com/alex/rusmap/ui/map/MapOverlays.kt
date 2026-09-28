@@ -122,6 +122,10 @@ internal object MapOverlays {
                     .withClusterMaxZoom(STATIC_SIGNAL_CLUSTER_MAX_ZOOM)
                 style.addSource(GeoJsonSource(id, empty, clustered))
             }
+            // The lights usually arrive while the map is at rest. Updated asynchronously (MapLibre's default), they were
+            // at times not drawn for seconds: on the emulator the chip said «23 светофора OSM» and no symbol was there
+            // for 8 s (once in Moscow as well). Applied at once instead: a few hundred points, a few milliseconds.
+            style.getSourceAs<GeoJsonSource>(id)?.setOverrideSynchronousUpdate(true)
         }
         val density = context.resources.displayMetrics.density
         style.addImage(IMG_STATIC_SIGNAL, TrafficLightGlyph.bitmap(density, TrafficLightGlyph.State.Unknown, TrafficLightGlyph.Kind.VEHICLE))

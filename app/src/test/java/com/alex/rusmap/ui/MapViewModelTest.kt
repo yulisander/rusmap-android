@@ -147,7 +147,7 @@ class MapViewModelTest {
         assertEquals(StaticSignalTap(StaticSignalKind.CROSSING, 2, 1, at), vm.state.value.signalInfo)
         vm.closeSignalInfo()
 
-        // A symbol for several lights: «Приблизить» brings the map close enough to tell them apart.
+        // A symbol for several lights: «Показать все» brings the map close enough to tell them apart.
         vm.onMapClick(at, StaticSignalFeature.clusterIdOf(StaticSignalKind.VEHICLE, 3))
         vm.zoomToSignals(assertNotNull(vm.state.value.signalInfo))
         assertNull(vm.state.value.signalInfo)
@@ -155,7 +155,7 @@ class MapViewModelTest {
         assertEquals(at, move.target)
         assertTrue((move.zoom ?: 0.0) >= StaticSignalPolicy.CROSSING_MIN_ZOOM)
 
-        // The chip's «Приблизить» at a city scale: just past the zoom where lights begin.
+        // The chip's «Показать» at a city scale: just past the zoom where lights begin.
         vm.onCameraMoved(CameraPosition(GeoPoint(37.55, 126.97), 12.3), 10.0)
         vm.zoomInForSignals()
         assertEquals(CameraAction.MoveTo(GeoPoint(37.55, 126.97), StaticSignalPolicy.MIN_ZOOM + 0.5), vm.state.value.cameraCommand?.action)

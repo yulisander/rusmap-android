@@ -190,7 +190,11 @@ fun MapLibreHost(
     LaunchedEffect(loadedStyle, render.simulated) { loadedStyle?.update { MapOverlays.setSimulated(it, render.simulated) } }
     LaunchedEffect(loadedStyle, render.buildings3d) { loadedStyle?.update { MapOverlays.setBuildings3d(it, render.buildings3d) } }
     LaunchedEffect(loadedStyle, render.searchArea) { loadedStyle?.update { MapOverlays.setSearchArea(it, render.searchArea) } }
-    LaunchedEffect(loadedStyle, render.staticSignals) { loadedStyle?.update { MapOverlays.setStaticSignals(it, render.staticSignals) } }
+    LaunchedEffect(loadedStyle, render.staticSignals) {
+        loadedStyle?.update { MapOverlays.setStaticSignals(it, render.staticSignals) }
+        // The lights come while the map is at rest: draw them now, not some seconds later.
+        map?.triggerRepaint()
+    }
 
     // Location puck: activated per style, enabled only with a granted permission.
     LaunchedEffect(map, loadedStyle, locationPermission) {

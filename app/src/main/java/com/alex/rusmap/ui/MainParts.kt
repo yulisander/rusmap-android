@@ -285,8 +285,17 @@ private fun BottomCorner(
     status: @Composable () -> Unit = {},
     controls: @Composable () -> Unit,
 ) {
-    Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.Bottom) {
-        Column(Modifier.onGloballyPositioned { onChromeTop(it.boundsInRoot().top) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+    // The map's buttons keep their size (a weighted child is measured last): the chip, scale bar and attribution take
+    // what is left beside them — on a 360 dp phone the chip alone used to leave the location button 46 of its 56 dp.
+    Row(
+        Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Bottom,
+    ) {
+        Column(
+            Modifier.weight(1f, fill = false).padding(end = 8.dp).onGloballyPositioned { onChromeTop(it.boundsInRoot().top) },
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
             status()
             ScaleBar(state.metersPerPixel, state.settings.unitSystem)
             // An offline package carries its own attribution (the user is responsible for the data's licence).
@@ -295,7 +304,6 @@ private fun BottomCorner(
             }
             AttributionLabel(onOpenLicenses, Modifier.widthIn(max = 260.dp), text = packageAttribution)
         }
-        Spacer(Modifier.weight(1f))
         controls()
     }
 }

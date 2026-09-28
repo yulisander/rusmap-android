@@ -1,6 +1,7 @@
 package com.alex.rusmap.ui
 
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -11,7 +12,9 @@ import androidx.compose.ui.test.junit4.v2.createComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
+import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.unit.dp
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.model.GeoPoint
@@ -29,13 +32,13 @@ import com.alex.rusmap.ui.signals.serverAttemptText
 import com.alex.rusmap.ui.signals.staticSignalDescription
 import com.alex.rusmap.ui.signals.staticStatusText
 import com.alex.rusmap.ui.theme.RusMapTheme
+import kotlin.test.assertEquals
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
 import org.junit.Rule
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
-import kotlin.test.assertEquals
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 /**
  * What the map says about the OpenStreetMap layer (the chip beside the scale bar) and about a tapped light (the card):
@@ -104,7 +107,7 @@ class SignalLayerUiTest {
         compose.onNodeWithText("Светофоры выключены").assertIsDisplayed()
         compose.onNodeWithText("Включить").performClick()
         status = StaticLayerStatus.ZoomIn
-        compose.onNodeWithText("Приблизить").performClick()
+        compose.onNodeWithText("Показать").performClick()
         status = StaticLayerStatus.Failed(AppError.Network, retrying = false)
         compose.onNodeWithText("Повторить").performClick()
         status = StaticLayerStatus.Shown(12, cached = false)
@@ -115,6 +118,35 @@ class SignalLayerUiTest {
         compose.waitForIdle()
         assertEquals(0, compose.onAllNodesWithText("светофор", substring = true).fetchSemanticsNodes().size, "far out: no chip")
         assertEquals(listOf("enable", "zoom", "retry", "settings"), calls)
+    }
+
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Config(qualifiers = "ru-w411dp-h914dp-xxhdpi")
+    fun theChipsWordsWrapAndItsButtonKeepsItsWholeWidth() {
+        // Emulator QA (release 0.2.1, zoom 12): «Светофоры видны при приближении» took the whole chip and the button's
+        // word stood letter by letter in a column. With a large font too, the button keeps one line (and the words, three
+        // lines here, are not cut off).
+        compose.setContent {
+            val density = androidx.compose.ui.platform.LocalDensity.current
+            androidx.compose.runtime.CompositionLocalProvider(
+                androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density.density, fontScale = 1.3f),
+            ) {
+                RusMapTheme(darkTheme = false) {
+                    SignalLayerStatusChip(
+                        status = StaticLayerStatus.ZoomIn,
+                        onEnable = {}, onZoomIn = {}, onRetry = {}, onOpenSettings = {},
+                        modifier = androidx.compose.ui.Modifier.widthIn(max = 290.dp),
+                    )
+                }
+            }
+        }
+        val button = compose.onNodeWithText("Показать", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val words = compose.onNodeWithText("Светофоры видны при приближении", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val px = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+        assertTrue(button.height < 30 * px * 1.3f, "one line: ${button.height / px} dp high")
+        assertTrue(button.width > 50 * px, "the whole word: ${button.width / px} dp wide")
+        assertTrue(words.height < 4 * 20 * px * 1.3f, "at most three lines of words: ${words.height / px} dp")
     }
 
     @Test
@@ -135,13 +167,13 @@ class SignalLayerUiTest {
         compose.onNodeWithText("© участники OpenStreetMap (ODbL)").assertIsDisplayed()
         compose.onNodeWithText("Открыть в OpenStreetMap").performClick()
         assertEquals(listOf(11277565408L), opened)
-        assertEquals(0, compose.onAllNodesWithText("Приблизить").fetchSemanticsNodes().size)
+        assertEquals(0, compose.onAllNodesWithText("Показать все").fetchSemanticsNodes().size)
         compose.onNodeWithContentDescription("Закрыть").performClick()
         assertEquals(1, closed)
 
         tap = StaticSignalTap(StaticSignalKind.VEHICLE, null, 3, at)
         compose.onNodeWithText("Светофоры рядом: 3").assertIsDisplayed()
-        compose.onNodeWithText("Приблизить").performClick()
+        compose.onNodeWithText("Показать все").performClick()
         assertEquals(1, zoomed)
         assertEquals(0, compose.onAllNodesWithText("Открыть в OpenStreetMap").fetchSemanticsNodes().size, "a group has no single node")
 

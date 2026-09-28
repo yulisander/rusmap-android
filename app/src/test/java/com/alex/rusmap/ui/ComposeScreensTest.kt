@@ -115,6 +115,7 @@ import com.alex.rusmap.ui.settings.OfflineMapsPage
 import com.alex.rusmap.ui.settings.OfflineMapsViewModel
 import com.alex.rusmap.ui.settings.PrivacyPage
 import com.alex.rusmap.ui.settings.SettingsViewModel
+import com.alex.rusmap.ui.signals.StaticLayerStatus
 import com.alex.rusmap.ui.theme.RusMapTheme
 import com.alex.rusmap.ui.transit.StopWithArrivals
 import com.alex.rusmap.ui.transit.TransitScreen
@@ -1082,6 +1083,52 @@ class ComposeScreensTest {
         for (control in controls) {
             for (item in planner) assertFalse(control.overlaps(item), "map control $control covers planner item $item")
         }
+    }
+
+    @Test
+    @org.robolectric.annotation.Config(qualifiers = "ru-w320dp-h640dp-xxhdpi")
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun theTrafficLightChipLeavesTheMapButtonsWhole() {
+        // Review of 0.2.1: the chip (up to 290 dp) was measured before the map's buttons, which got what was left — on
+        // a 360 dp phone 46 dp for the 56 dp location button, on 320 dp almost nothing. The buttons keep their size; the
+        // chip's words wrap beside them. A larger font too, native graphics for real text widths.
+        val mapVm = MapViewModel(
+            FakeSettingsRepository(), FakeFavoritesRepository(), FakeShortcutsRepository(), FakeProviderSource(), FakeStyleSource(),
+            FakeLocationSource(), flowOf(true), FakeOfflineMaps(), SavedStateHandle(), elapsedRealtimeClock = { 0L },
+        ) { 1_700_000_000_000L }
+        val actions = object : SignalLayerActions {
+            override fun enable() = Unit
+            override fun retry() = Unit
+            override fun openSettings() = Unit
+        }
+        compose.setContent {
+            val density = LocalDensity.current
+            CompositionLocalProvider(LocalDensity provides Density(density.density, fontScale = 1.3f)) {
+                RusMapTheme(darkTheme = false) {
+                    MapTabOverlay(
+                        state = MapUiState(),
+                        vm = mapVm,
+                        onSearch = {},
+                        onLayers = {},
+                        onOpenLicenses = {},
+                        placeActions = noPlaceActions,
+                        signalStatus = StaticLayerStatus.ZoomIn,
+                        signalActions = actions,
+                    )
+                }
+            }
+        }
+        val px = compose.onRoot().fetchSemanticsNode().layoutInfo.density.density
+        val location = compose.onNodeWithContentDescription("Моё местоположение").fetchSemanticsNode().boundsInRoot
+        val zoomIn = compose.onNodeWithContentDescription("Приблизить").fetchSemanticsNode().boundsInRoot
+        val chip = compose.onNodeWithText("Светофоры видны при приближении").fetchSemanticsNode().boundsInRoot
+        val action = compose.onNodeWithText("Показать", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val words = compose.onNodeWithText("Светофоры видны при приближении", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        assertTrue(location.width >= 55.5f * px, "location button ${location.width / px} dp wide")
+        assertTrue(zoomIn.width >= 39.5f * px, "zoom button ${zoomIn.width / px} dp wide")
+        assertTrue(chip.right <= zoomIn.left && chip.right <= location.left, "chip $chip reaches the buttons $zoomIn / $location")
+        assertTrue(action.width > 50 * px && action.height < 30 * px * 1.3f, "action ${action.width / px} × ${action.height / px} dp")
+        assertTrue(words.height < 4 * 20 * px * 1.3f, "at most three lines of words: ${words.height / px} dp")
     }
 
     @Test
