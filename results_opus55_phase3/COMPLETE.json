@@ -1,0 +1,160 @@
+{
+  "status": "complete",
+  "date": "2026-09-28",
+  "model": "Claude Opus 5.5 (max effort)",
+  "task": "TASK_OPUS55_PHASE3_SIGNAL_VISIBILITY.md + user correction (traffic-light pictogram)",
+  "branch": "feature/opus55-map-ui-poi-signals",
+  "base_commit": "3daf9e3",
+  "commits": {
+    "release_0_2_1": "11f83d5",
+    "fixes_after_emulator_qa": "0b30f33"
+  },
+  "tests": {
+    "run": "clean + --no-build-cache testDebugUnitTest on the code of 0b30f33 (all three test tasks executed, no stale result files)",
+    "total": 416,
+    "failures": 0,
+    "skipped": 0,
+    "app": 220,
+    "core_domain": 87,
+    "core_data": 109,
+    "phase2_total": 386,
+    "new_in_phase3": [
+      "TrafficSignalsViewModelTest: the map always says what the traffic-light layer is doing, from zoom 12 on",
+      "TrafficSignalsViewModelTest: zoom 14 as the camera may report it counts, just below it does not",
+      "TrafficSignalsViewModelTest: no mapped light, saved tiles and a map too wide are each said as such",
+      "TrafficSignalsViewModelTest: a failure is said with a retry, and the retry asks at once",
+      "TrafficSignalsViewModelTest: panning within the loaded tiles keeps the count, a new area loads",
+      "TrafficSignalsViewModelTest: signalised crossings show from zoom 16, those at a junction with mapped lights do not",
+      "BrowseSignalsTest: vehicle lights from zoom 14, crossings from 16, and a crossing at a junction is left to its lights",
+      "BrowseSignalsTest: the tiles of a map at zoom 14 stay within the limit on phones and tablets, wherever it is",
+      "BrowseSignalsTest: a phase reported without a countdown is shown alone while fresh, never with seconds made up",
+      "OverpassStaticSignalTest: the tags tell vehicle lights from signalised crossings, and nothing else is taken",
+      "OverpassStaticSignalTest: an overload page, even with HTTP 200, hands over to the next server, which then rests the busy one",
+      "OverpassStaticSignalTest: an answer that is not Overpass is told as such, and a lone wrong server is an error",
+      "OverpassStaticSignalTest: every request leaves a report of its tiles, servers and lights",
+      "OverpassStaticSignalTest: an Overpass address written with interpreter is the same server",
+      "OverpassStaticSignalTest: tiles saved by 0_2_0 without kinds are not used, and are asked for again",
+      "SettingsRepositoryTest: an update keeps the traffic-light switch as the user left it",
+      "TrafficLightSymbolTest: anOpenStreetMapLightIsAHousingWithThreeDarkOutlinedLensesAndAQuestionMark",
+      "TrafficLightSymbolTest: aLivePhaseLightsOnlyItsOwnLensAndHasNoQuestionMark",
+      "TrafficLightSymbolTest: aSignalisedCrossingHasTwoLensesOverAZebra",
+      "TrafficLightSymbolTest: theSymbolStandsOutOnTheDayAndTheNightMap",
+      "TrafficLightSymbolTest: symbolsMatchTheirGoldenImages (5 goldens)",
+      "TrafficLightSymbolTest: liveMarkersOnScreenForEachPhaseWithAndWithoutSeconds (4 goldens, TalkBack descriptions)",
+      "SignalLayerUiTest: everyStateOfTheLayerIsSaidInWords",
+      "SignalLayerUiTest: theChipOffersTheOneActionThatHelps",
+      "SignalLayerUiTest: theChipsWordsWrapAndItsButtonKeepsItsWholeWidth",
+      "SignalLayerUiTest: aTappedLightSaysWhatItIsAndThatItsSignalIsUnknown",
+      "SignalLayerUiTest: tapsFindLightsByTheirFeatureIds (single node and cluster)",
+      "SignalLayerUiTest: talkBackAndDiagnosticsInWords",
+      "ComposeScreensTest: theTrafficLightChipLeavesTheMapButtonsWhole",
+      "MapViewModelTest: a tapped OpenStreetMap light opens its card, a tap elsewhere closes it"
+    ],
+    "fail_on_old_code": {
+      "theChipsWordsWrapAndItsButtonKeepsItsWholeWidth": "AssertionError: the whole word: 0.0 dp wide",
+      "theTrafficLightChipLeavesTheMapButtonsWhole": "AssertionError: location button 6.0 dp wide"
+    },
+    "lint": {
+      "errors": 0,
+      "warnings": 0,
+      "hints": 1,
+      "hint_ids": [
+        "AndroidGradlePluginVersion"
+      ]
+    },
+    "builds": {
+      "assembleDebug": "success",
+      "assembleRelease": "success (R8); unsigned universal byte-identical to the one signed and tested on the emulator (sha256 d340f51a...)",
+      "assembleRelease_arm64": "success (-Prusmap.abiFilter=arm64-v8a); DEX, manifest, resources.arsc, res/assets and lib/arm64-v8a identical to the universal"
+    },
+    "release_dex_contains_debug_fake": false,
+    "debug_dex_contains_debug_fake_control": true
+  },
+  "apk": {
+    "release_arm64": {
+      "path": "/mnt/storage500/hermes/deliverables/RusMap-opus55-phase3-0.2.1-release-arm64.apk",
+      "sha256": "a112cdf1b482b6db80720cf119ae52a93d6b84128c01773d8710d95f36a00124",
+      "bytes": 13372720,
+      "idsig_sha256": "73d286586d296280827a07244b61a31311e3cdf021d8c37861c9492ebf7cc829",
+      "package": "com.alex.rusmap",
+      "versionCode": 3,
+      "versionName": "0.2.1",
+      "minSdk": 26,
+      "targetSdk": 37,
+      "abis": [
+        "arm64-v8a"
+      ],
+      "signature_schemes": [
+        "v2",
+        "v3",
+        "v4 (.idsig beside the APK)"
+      ],
+      "certificate_sha256": "4f8a8c0ad6881bf753942f9269b5a17d4fbb7fed6c368266a9258389937a4a36",
+      "same_certificate_as_0_2_0": true,
+      "zipaligned": true
+    },
+    "release_universal": {
+      "path": "/mnt/storage500/hermes/deliverables/RusMap-opus55-phase3-0.2.1-release-universal.apk",
+      "sha256": "e8aad7aa22339e0c6e86aee94f2eecbc1b63a808886a44e25669cb0861aad1f3",
+      "bytes": 32575269,
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86_64"
+      ],
+      "certificate_sha256": "4f8a8c0ad6881bf753942f9269b5a17d4fbb7fed6c368266a9258389937a4a36"
+    },
+    "debug_device_qa": {
+      "path": "/mnt/storage500/hermes/claude-workspaces/rusmap-android/results_opus55_phase3/apk/RusMap-opus55-phase3-0.2.1-debug.apk",
+      "sha256": "1156044fb3e362ab0317b8d13c57584393f170b1d9aa2f44a0fd4c2423c62cfc"
+    },
+    "phase2_deliverables_untouched": true
+  },
+  "device": {
+    "emulator": "Android 16 ATD API 36 x86_64 (no ARM translation), -gpu swangle_indirect, 1080x2400, 420 dpi; own AVD/port/adb server; run only after the other project's emulator was released (21:31)",
+    "update_0_2_0_to_0_2_1": "0.2.0 (phase 2 universal) installed, layer switched off in its settings; adb install -r 0.2.1: Success, data kept, versionCode 3; chip «Светофоры выключены · Включить»; one tap enables",
+    "places_real_network_release": {
+      "seoul_station_z14": "57 lights, 16 of 16 visible announced lights drawn",
+      "seoul_station_z16": "23 lights, 12 of 12 drawn; tapped light -> card (OSM position only, colour and seconds unknown, open in OSM, ODbL)",
+      "seoul_city_hall_z16": "6 lights, 4 of 4 drawn",
+      "busan_seomyeon_z16": "9 lights, 4 of 4 drawn",
+      "moscow_lubyanka_z16": "18 lights, 13 of 13 drawn",
+      "moscow_center_z14": "57 lights, 14 of 14 drawn",
+      "seoul_z12": "«Светофоры видны при приближении · Показать» -> z14.5: 42 lights, 12 of 12 drawn",
+      "no_osm_nodes_z15": "«Здесь в OSM нет светофоров»",
+      "offline_daegu": "«Светофоры: нет сети · Повторить» -> back online + Повторить: 4 lights",
+      "night_seoul_station_z16": "23 lights, 12 of 12 drawn",
+      "settings": "legend with the new symbols, «Слой OpenStreetMap: последний запрос» diagnostics"
+    },
+    "symbols_drawn_before_after_fix": {
+      "scenario": "fresh emulator, 15 new places in a row (Seoul, Busan, Daegu, Incheon, Moscow x7, Saint Petersburg), release builds, symbols checked under every TalkBack-announced light at first look",
+      "before_11f83d5": "90 of 102 drawn; Seoul Station: chip 23, 0 of 12 drawn, 12 of 12 after 8 s without touching",
+      "after_0b30f33": "102 of 102 drawn at all 15 places"
+    },
+    "live_debug_fake": "debug build only: only the reported lens lit, seconds beside it, debug banner, day and night; OSM lights beside it with «?»",
+    "device_smoke": "PASS 35 / FAIL 0 (launch, onboarding, deep link, search, route, live navigation, offline package)",
+    "crashes": 0,
+    "anr": 0
+  },
+  "reviews": {
+    "own": "emulator QA found the z12 chip layout, the «Приблизить» label clash and the late symbols; icons_check.py and a before/after run on the same 15 places",
+    "independent_1": "whole phase-3 diff: card swallowed taps (fixed, test), live timer replaced crossings (fixed, test), recomputation on every pinch frame (fixed), wording; icon-offset density claim rejected (verified on release frames)",
+    "independent_2": "post-QA fixes: chip squeezed the map buttons on 320-360 dp (fixed, test fails on old layout), clipped words without ellipsis (fixed); synchronous source update on the main thread accepted as a deliberate trade-off (only when the set changes; time not measured)"
+  },
+  "limitations": [
+    "No real T-DATA key: live seconds not verified end to end (adapter on the official sample, display on the debug-only fake source)",
+    "OpenStreetMap coverage is uneven; nothing is invented where OSM has no node («Здесь в OSM нет светофоров»); crossings only from zoom 16, and a crossing within 30 m of a junction's mapped lights is not drawn separately",
+    "Public Overpass is often overloaded (all evening of 2026-09-28): first symbols may come late or after «Повторить»; failover covers three addresses of one operator; other operators are not enabled by default (privacy)",
+    "12 z14 tiles per request: exactly enough for a 10-inch tablet at zoom 14; wider maps (e.g. strongly tilted) say «видны при приближении»",
+    "The synchronous source update runs on the main thread; its time was not measured (estimate: milliseconds for hundreds of points)",
+    "arm64 APK not runnable on the x86_64 emulator: verified statically; device QA used the universal release with identical DEX/resources and the same certificate",
+    "Signed with the toolchain debug key (same certificate as the installed 0.1.0/0.2.0); a store release needs its own key",
+    "Maps across the antimeridian: no visible area, no OSM lights there (pre-existing)"
+  ],
+  "artifacts": {
+    "report": "results_opus55_phase3/implementation_report_ru.md",
+    "verification": "results_opus55_phase3/verification.txt",
+    "apk_path": "results_opus55_phase3/APK_PATH.txt",
+    "screenshots": "results_opus55_phase3/screenshots/ (26 JPEG frames + golden sheet, README.md)"
+  }
+}

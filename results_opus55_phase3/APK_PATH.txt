@@ -1,0 +1,24 @@
+Подписанный release arm64 (для телефона; отправлять только этот .apk):
+/mnt/storage500/hermes/deliverables/RusMap-opus55-phase3-0.2.1-release-arm64.apk
+  sha256 a112cdf1b482b6db80720cf119ae52a93d6b84128c01773d8710d95f36a00124, 13 372 720 байт
+  com.alex.rusmap 0.2.1 (versionCode 3), только arm64-v8a, minSdk 26, targetSdk 37
+  подпись v2+v3 (+ v4: файл .idsig рядом, sha256 73d286586d296280827a07244b61a31311e3cdf021d8c37861c9492ebf7cc829,
+  нужен только для adb install), zipalign -p 4; сертификат CN=Android Debug,
+  SHA-256 4f8a8c0ad6881bf753942f9269b5a17d4fbb7fed6c368266a9258389937a4a36 — тот же, что у установленной 0.2.0 (и 0.1.0),
+  поэтому ставится обновлением поверх неё с сохранением данных и настроек (выключенный слой остаётся выключенным).
+
+Подписанный release для всех ABI (arm64-v8a, armeabi-v7a, x86_64; им проверены обновление и места на эмуляторе):
+/mnt/storage500/hermes/deliverables/RusMap-opus55-phase3-0.2.1-release-universal.apk
+  sha256 e8aad7aa22339e0c6e86aee94f2eecbc1b63a808886a44e25669cb0861aad1f3, 32 575 269 байт, тот же сертификат
+  (.idsig sha256 09300f317ecca78777e2f7be7c9c677069b0fe6b97b7989392bdcdc8627b812c)
+  DEX, манифест, resources.arsc, res/ и assets/, lib/arm64-v8a — такие же, как в arm64-сборке.
+
+Копии (вне Git, *.apk в .gitignore):
+/mnt/storage500/hermes/claude-workspaces/rusmap-android/results_opus55_phase3/apk/RusMap-opus55-phase3-0.2.1-release-arm64.apk
+/mnt/storage500/hermes/claude-workspaces/rusmap-android/results_opus55_phase3/apk/RusMap-opus55-phase3-0.2.1-release-universal.apk
+/mnt/storage500/hermes/claude-workspaces/rusmap-android/results_opus55_phase3/apk/RusMap-opus55-phase3-0.2.1-debug.apk
+  (debug, sha256 1156044fb3e362ab0317b8d13c57584393f170b1d9aa2f44a0fd4c2423c62cfc, 52 817 025 байт — им прошли
+  smoke-тест устройства и проверка живых маркеров; содержит отладочный вымышленный источник светофоров, включаемый
+  файлом-флагом; не для пользователей)
+
+Файлы фазы 2 в /mnt/storage500/hermes/deliverables не изменялись.

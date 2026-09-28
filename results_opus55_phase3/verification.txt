@@ -1,0 +1,407 @@
+RusMap — фаза 3 «светофоры, которые видно» (Claude Opus 5.5, max effort), 2026-09-28
+Ветка feature/opus55-map-ui-poi-signals: база 3daf9e3 (0.2.0), коммиты 11f83d5 (0.2.1) и 0b30f33 (исправления после
+проверки на эмуляторе). Все команды — из /mnt/storage500/hermes/claude-workspaces/rusmap-android после
+`source scripts/env.sh` (JDK 17.0.20.1, Gradle 9.7.1, AGP 9.4.1, Kotlin 2.4.20, MapLibre Android 13.6.1, build-tools
+36.0.0). Логи, исходные PNG и разметка экранов — .autonomous/opus55p3/ (локально, вне Git).
+Хост общий с другой сессией (Polyglot Nav). Пока её эмулятор работал (до 21:31), RusMap на устройстве не проверялся;
+свой эмулятор RusMap — AVD rusmap_smoke_api36_phone, порт 5590, свой adb-сервер 5143 (device-smoke.sh — 5584/5137),
+чужой эмулятор не трогался. Итоговая проверка с нуля шла одновременно с проверкой на эмуляторе, но с самым низким
+приоритетом (nice 19, ionice idle); ANR и падений в журналах эмулятора нет.
+
+=====================================================================================================================
+1. Итоговая проверка с нуля (.autonomous/opus55p3/tools/final-gate3.sh) — на коде коммита 0b30f33
+=====================================================================================================================
+
+$ ./gradlew --no-daemon clean
+$ ./gradlew --no-daemon --no-build-cache testDebugUnitTest
+$ ./gradlew --no-daemon --no-build-cache lintDebug assembleDebug
+$ ./gradlew --no-daemon --no-build-cache assembleRelease
+$ проверка DEX: строки флага отладочной подделки, имена её перекрёстков, имя класса (в debug они должны быть — контроль)
+start 22:23:30 HEAD 11f83d5 dirty=17
+clean-exit=0 22:24:26
+test-exit=0 22:33:51
+lint-assemble-exit=0 22:40:47
+release-exit=0 22:54:20
+from-cache-or-up-to-date test tasks: 3
+tests app: 220 failures 0 skipped 0 stale-files 0
+tests core/domain: 87 failures 0 skipped 0 stale-files 0
+tests core/data: 109 failures 0 skipped 0 stale-files 0
+tests total 416
+lint {'Hint': 1} [('AndroidGradlePluginVersion', 'Hint')]
+apk app/build/outputs/apk/debug/app-debug.apk 88c4fc25924b96bc02ad2588d0c3b8e98c5c0242fa58633a44aaa2b60a745881 52537380 abis ['arm64-v8a', 'armeabi-v7a', 'x86_64'] flag-in-dex:True names-in-dex:True class-in-dex:True
+apk app/build/outputs/apk/release/app-release-unsigned.apk d340f51a7e55d39f72dc622b21c754fbc16d4244cd929e4afdfc365442a934c6 32570649 abis ['arm64-v8a', 'armeabi-v7a', 'x86_64'] flag-in-dex:False names-in-dex:False class-in-dex:False
+done 22:54:23
+(«from-cache-or-up-to-date test tasks: 3» — задачи без действий: :app:preDebugUnitTestBuild,
+ :core:domain:testFixturesClasses, :core:domain:testClasses; все три задачи запуска тестов выполнены, устаревших
+ файлов результатов нет. Код в момент проверки — тот же, что закоммичен в 0b30f33, кроме абзаца в
+ docs/traffic-signals-research.md.)
+Release этой проверки (sha256 d340f51a…) побайтно совпадает с неподписанным universal, который подписан и проверен
+на эмуляторе (раздел 4).
+
+=====================================================================================================================
+2. Регрессионные тесты, которые падают на старом коде
+=====================================================================================================================
+
+a) Чип при z12: слова «Светофоры видны при приближении» занимали весь чип, кнопка шла по букве в строке.
+$ ./gradlew :app:testDebugUnitTest --tests 'com.alex.rusmap.ui.SignalLayerUiTest'   (SignalLayerUi.kt из 11f83d5)
+  -> SignalLayerUiTest > theChipsWordsWrapAndItsButtonKeepsItsWholeWidth FAILED
+     java.lang.AssertionError: the whole word: 0.0 dp wide                     (старый код падает по нужной причине)
+  (исправленный код) -> проходит
+
+b) Чип измерялся раньше кнопок карты: на экране 320 dp кнопке «Моё местоположение» доставалось 6 dp из 56.
+$ ./gradlew :app:testDebugUnitTest --tests 'com.alex.rusmap.ui.ComposeScreensTest.theTrafficLightChipLeavesTheMapButtonsWhole'
+  (MainParts.kt из 11f83d5) -> FAILED: java.lang.AssertionError: location button 6.0 dp wide
+$ (исправленный код) ./gradlew :app:testDebugUnitTest --tests 'com.alex.rusmap.ui.ComposeScreensTest' \
+      --tests 'com.alex.rusmap.ui.SignalLayerUiTest' --tests 'com.alex.rusmap.ui.AdaptiveLayoutTest'
+  -> AdaptiveLayoutTest 7, ComposeScreensTest 36, SignalLayerUiTest 6 — 49 tests, 0 failures
+
+c) Значки не рисовались, хотя чип их считал — проверяется на эмуляторе (раздел 5), не юнит-тестом: MapLibre в
+   Robolectric не рисует.
+
+=====================================================================================================================
+3. Release: arm64 и universal, подпись тем же сертификатом
+=====================================================================================================================
+
+$ ./gradlew --no-daemon :app:assembleDebug :app:assembleRelease
+$ ./gradlew --no-daemon :app:assembleRelease -Prusmap.abiFilter=arm64-v8a
+$ .autonomous/opus55p2/tools/sign.sh <unsigned> <out>   (zipalign -p 4, apksigner v2+v3+v4, ключ androiddebugkey)
+
+--- arm64
+--- zipalign -c -p 4
+aligned: yes
+--- apksigner verify (with v4 signature file)
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): true
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: 4f8a8c0ad6881bf753942f9269b5a17d4fbb7fed6c368266a9258389937a4a36
+Signer #1 certificate SHA-1 digest: de025fdf31c3d1e1a64083c1fd0bacf1019fe050
+Signer #1 certificate MD5 digest: 3bfa4c25aae3eb83e777f5ac827f53ca
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: ab549954471eb3651cc0245cb132ce4e66d9aa988fb4617aaa92b523c7d89264
+Signer #1 public key SHA-1 digest: 0da41dc98b1f7550a1cbe4dbeb84cfd48112840d
+Signer #1 public key MD5 digest: 1043e38b8ccd44ccaeab2b791119c909
+--- aapt badging
+package: name='com.alex.rusmap' versionCode='3' versionName='0.2.1' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'
+sdkVersion:'26'
+targetSdkVersion:'37'
+native-code: 'arm64-v8a'
+--- sha256 / bytes
+a112cdf1b482b6db80720cf119ae52a93d6b84128c01773d8710d95f36a00124  .autonomous/opus55p3/final3/RusMap-opus55-phase3-0.2.1-release-arm64.apk
+73d286586d296280827a07244b61a31311e3cdf021d8c37861c9492ebf7cc829  .autonomous/opus55p3/final3/RusMap-opus55-phase3-0.2.1-release-arm64.apk.idsig
+13372720 .autonomous/opus55p3/final3/RusMap-opus55-phase3-0.2.1-release-arm64.apk
+112003 .autonomous/opus55p3/final3/RusMap-opus55-phase3-0.2.1-release-arm64.apk.idsig
+
+--- universal
+--- zipalign -c -p 4
+aligned: yes
+--- apksigner verify (with v4 signature file)
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): true
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: 4f8a8c0ad6881bf753942f9269b5a17d4fbb7fed6c368266a9258389937a4a36
+Signer #1 certificate SHA-1 digest: de025fdf31c3d1e1a64083c1fd0bacf1019fe050
+Signer #1 certificate MD5 digest: 3bfa4c25aae3eb83e777f5ac827f53ca
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: ab549954471eb3651cc0245cb132ce4e66d9aa988fb4617aaa92b523c7d89264
+Signer #1 public key SHA-1 digest: 0da41dc98b1f7550a1cbe4dbeb84cfd48112840d
+Signer #1 public key MD5 digest: 1043e38b8ccd44ccaeab2b791119c909
+--- aapt badging
+package: name='com.alex.rusmap' versionCode='3' versionName='0.2.1' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'
+sdkVersion:'26'
+targetSdkVersion:'37'
+native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'
+--- sha256 / bytes
+e8aad7aa22339e0c6e86aee94f2eecbc1b63a808886a44e25669cb0861aad1f3  .autonomous/opus55p3/final3/RusMap-opus55-phase3-0.2.1-release-universal.apk
+09300f317ecca78777e2f7be7c9c677069b0fe6b97b7989392bdcdc8627b812c  .autonomous/opus55p3/final3/RusMap-opus55-phase3-0.2.1-release-universal.apk.idsig
+32575269 .autonomous/opus55p3/final3/RusMap-opus55-phase3-0.2.1-release-universal.apk
+263555 .autonomous/opus55p3/final3/RusMap-opus55-phase3-0.2.1-release-universal.apk.idsig
+
+--- arm64 против universal (.autonomous/opus55p3/tools/dex-compare3.py): DEX, манифест, resources.arsc, res/ и
+    assets/, lib/arm64-v8a — одинаковые; в arm64 только нет других ABI
+RusMap-opus55-phase3-0.2.1-release-arm64.apk
+   abis ['arm64-v8a']
+   dex                        914d92369ed33867 (1 files)
+   manifest+resources.arsc    ed25892fc9c910f7 (2 files)
+   res/ + assets/             c78db2fd5d9a1e15 (31 files)
+   lib/arm64-v8a              89dc492ed67bfb5c (3 files)
+RusMap-opus55-phase3-0.2.1-release-universal.apk
+   abis ['arm64-v8a', 'armeabi-v7a', 'x86_64']
+   dex                        914d92369ed33867 (1 files)
+   manifest+resources.arsc    ed25892fc9c910f7 (2 files)
+   res/ + assets/             c78db2fd5d9a1e15 (31 files)
+   lib/arm64-v8a              89dc492ed67bfb5c (3 files)
+
+--- отладочные данные в release (строки DEX)
+RusMap-opus55-phase3-0.2.1-release-arm64.apk     flag-in-dex:False names-in-dex:False class-in-dex:False
+RusMap-opus55-phase3-0.2.1-release-universal.apk flag-in-dex:False names-in-dex:False class-in-dex:False
+app-debug.apk (контроль)                         flag-in-dex:True names-in-dex:True class-in-dex:True
+(Подпись баннера «Светофоры: тестовые данные отладочной сборки» лежит в общих ресурсах, но кода источника в release
+ нет — показать её нечему.)
+Обновление поверх 0.2.0 с этим сертификатом проверено на эмуляторе (раздел 4: adb install -r — Success).
+
+=====================================================================================================================
+4. Эмулятор: release 0.2.0 -> 0.2.1 и места с настоящей сетью (.autonomous/opus55p3/tools/release-qa3.sh)
+=====================================================================================================================
+
+$ release-qa3.sh /mnt/storage500/hermes/deliverables/RusMap-opus55-phase2-release-universal.apk \
+      .autonomous/opus55p3/final3/RusMap-opus55-phase3-0.2.1-release-universal.apk .autonomous/opus55p3/qa-release-final
+0.2.0 ставится с нуля, в её настройках светофоры выключаются; затем adb install -r 0.2.1 (данные сохраняются), чип,
+«Включить», места: Сеульский вокзал z14/z16, нажатие на значок, мэрия Сеула z16, Пусан z16, Москва (Лубянка z16,
+центр z14), z12 и «Показать», место без узлов OSM, без сети и «Повторить», ночь, настройки. После каждого места —
+icons_check.py: под каждым светофором, который называет TalkBack, в кадре ищется корпус значка (#1C2226); узлы,
+закрытые чипом/линейкой/краем экрана, не считаются.
+
+22:23:09 boot rusmap_smoke_api36_phone (swangle_indirect)
+22:26:09 booted; abilist=x86_64 nativebridge=0
+22:26:18 0.2.0 installed 1b97123a: Install command complete in 4099 ms
+22:26:58 not found: 'Светофоры'
+22:27:04 not found: 'Светофоры'
+22:27:18 not found: 'Светофоры'
+22:27:26 not found: 'Светофоры'
+0.2.0 switch states: ['false']
+22:28:10 update e8aad7aa: Serving... All files should be loaded. Notifying the device. Performing Incremental Install Success Install command complete in 1579 ms 
+    versionCode=3 minSdk=26 targetSdk=37
+    versionName=0.2.1
+    lastUpdateTime=2026-09-28 22:28:09
+      firstInstallTime=2026-09-28 22:26:15
+22:28:32 after update: Светофоры выключены
+22:28:58 chip after-enable: 23 светофора OSM
+22:29:02 03-after-enable-seoul-station-z16: drawn 12 of 12 (symbols under the TalkBack nodes)
+22:29:18 chip 04-seoul-station-z14: 57 светофоров OSM
+22:29:22 04-seoul-station-z14: 18 TalkBack nodes of OSM lights
+22:29:23 04-seoul-station-z14: drawn 16 of 16 (symbols under the TalkBack nodes)
+22:29:38 chip 05-seoul-station-z16: 23 светофора OSM
+22:29:42 05-seoul-station-z16: 13 TalkBack nodes of OSM lights
+22:29:42 05-seoul-station-z16: drawn 12 of 12 (symbols under the TalkBack nodes)
+22:30:09 chip 07-seoul-city-hall-z16: 6 светофоров OSM
+22:30:12 07-seoul-city-hall-z16: 4 TalkBack nodes of OSM lights
+22:30:13 07-seoul-city-hall-z16: drawn 4 of 4 (symbols under the TalkBack nodes)
+22:30:29 chip 08-busan-seomyeon-z16: 9 светофоров OSM
+22:30:33 08-busan-seomyeon-z16: 4 TalkBack nodes of OSM lights
+22:30:33 08-busan-seomyeon-z16: drawn 4 of 4 (symbols under the TalkBack nodes)
+22:30:50 chip 09-moscow-lubyanka-z16: 18 светофоров OSM
+22:30:53 09-moscow-lubyanka-z16: 14 TalkBack nodes of OSM lights
+22:30:54 09-moscow-lubyanka-z16: drawn 13 of 13 (symbols under the TalkBack nodes)
+22:31:23 chip 09b-moscow-center-z14: 57 светофоров OSM
+22:31:27 09b-moscow-center-z14: 18 TalkBack nodes of OSM lights
+22:31:28 09b-moscow-center-z14: drawn 14 of 14 (symbols under the TalkBack nodes)
+22:31:47 z12: Светофоры видны при приближении
+22:31:57 chip after-zoom-in: 42 светофора OSM
+22:32:01 11-after-zoom-in: drawn 12 of 12 (symbols under the TalkBack nodes)
+22:32:16 chip 12-no-mapped-lights-z15: Здесь в OSM нет светофоров
+22:32:19 12-no-mapped-lights-z15: 0 TalkBack nodes of OSM lights
+22:32:20 12-no-mapped-lights-z15: drawn 0 of 0 (symbols under the TalkBack nodes)
+22:33:43 chip 13-offline: Светофоры: нет сети
+22:34:33 chip 14-back-online: 4 светофора OSM
+22:34:37 14-daegu-after-retry: drawn 0 of 1 (symbols under the TalkBack nodes)
+22:35:02 chip 15-night-seoul-station-z16: 23 светофора OSM
+22:35:05 15-night-seoul-station-z16: 13 TalkBack nodes of OSM lights
+22:35:06 15-night-seoul-station-z16: drawn 12 of 12 (symbols under the TalkBack nodes)
+22:35:27 not found: 'Слой OpenStreetMap: последний запрос'
+22:35:42 app alive pid 2589
+22:35:42 crash lines: 0, ANR/FATAL lines: 0
+22:35:42 done
+22:35:48 emulator stopped
+
+Итог по кадрам (icons_check.py, окончательная версия с учётом закрытых узлов):
+  03-after-enable-seoul-station-z16        drawn 12 of 12, закрыто/обрезано: 1
+  04-seoul-station-z14                     drawn 16 of 16, закрыто/обрезано: 2
+  05-seoul-station-z16                     drawn 12 of 12, закрыто/обрезано: 1
+  07-seoul-city-hall-z16                   drawn 4 of 4
+  08-busan-seomyeon-z16                    drawn 4 of 4
+  09-moscow-lubyanka-z16                   drawn 13 of 13, закрыто/обрезано: 1
+  09b-moscow-center-z14                    drawn 14 of 14, закрыто/обрезано: 4
+  11-after-zoom-in                         drawn 12 of 12, закрыто/обрезано: 2
+  12-no-mapped-lights-z15                  drawn 0 of 0
+  14-daegu-after-retry                     drawn 0 of 0, закрыто/обрезано: 1
+  15-night-seoul-station-z16               drawn 12 of 12, закрыто/обрезано: 1
+(В журнале выше «14-daegu-after-retry: drawn 0 of 1» — первая версия проверки: единственный переход в кадре
+ лежит под чипом и линейкой, Compose отдаёт от его узла открытую полосу 16 × 40 px; значок виден под чипом —
+ снимок 15.)
+
+Карточка (06, нажатие в узел TalkBack светофора): «Светофор» · «Отмечен в OpenStreetMap — только положение.» ·
+  «Цвет сигнала и секунды неизвестны. Живые данные есть только для перекрёстков C-ITS Сеула с ключом T-DATA — и
+  только свежие.» · «Открыть в OpenStreetMap» · «© участники OpenStreetMap (ODbL)» · «Закрыть».
+Настройки (16): «Слой OpenStreetMap: последний запрос» — время, тайлы (из памяти), светофоры в ответе, серверы.
+
+=====================================================================================================================
+5. Эмулятор: «чип считал, а значков не было» — release до и после исправления (stress-places3.sh)
+=====================================================================================================================
+
+Сценарий: свежий эмулятор (-wipe-data), 15 новых мест подряд, Корея <-> Россия, каждое — новый ответ Overpass; на
+каждом месте ждём ответа слоя (чип), снимаем кадр и проверяем значки под узлами TalkBack; если чего-то нет —
+ещё кадр через 8 с и после крошечного сдвига карты.
+
+До: .autonomous/opus55p3/final-run1/RusMap-opus55-phase3-0.2.1-release-universal.apk (11f83d5, sha256 2f7f4c70…)
+21:47:49 s01-seoul-station: chip «23 светофора OSM» — drawn 1 of 13
+21:48:00 s01-seoul-station-plus8s: drawn 13 of 13
+21:48:07 s01-seoul-station-after-pan: drawn 13 of 13
+21:48:28 s02-busan-seomyeon: chip «9 светофоров OSM» — drawn 4 of 4
+21:48:49 s03-moscow-lubyanka: chip «18 светофоров OSM» — drawn 14 of 14
+21:49:56 s04-seoul-gangnam: chip «15 светофоров OSM» — drawn 4 of 5
+21:50:08 s04-seoul-gangnam-plus8s: drawn 4 of 5
+21:50:14 s04-seoul-gangnam-after-pan: drawn 4 of 5
+21:50:35 s05-moscow-tverskaya: chip «9 светофоров OSM» — drawn 6 of 6
+21:50:56 s06-busan-haeundae: chip «5 светофоров OSM» — drawn 3 of 3
+21:51:17 s07-moscow-arbat: chip «12 светофоров OSM» — drawn 10 of 10
+21:51:39 s08-seoul-jongno: chip «4 светофора OSM» — drawn 3 of 3
+21:52:00 s09-moscow-taganka: chip «17 светофоров OSM» — drawn 14 of 15
+21:52:12 s09-moscow-taganka-plus8s: drawn 14 of 15
+21:52:19 s09-moscow-taganka-after-pan: drawn 14 of 15
+21:52:40 s10-daegu-banwoldang: chip «Здесь в OSM нет светофоров» — drawn 0 of 0
+21:53:02 s11-spb-vosstaniya: chip «11 светофоров OSM» — drawn 10 of 10
+21:53:36 s12-seoul-sinchon: chip «10 светофоров OSM» — drawn 7 of 7
+21:54:04 s13-moscow-belorusskaya: chip «14 светофоров OSM» — drawn 13 of 13
+21:54:33 s14-incheon-bupyeong: chip «3 светофора OSM» — drawn 3 of 3
+21:55:34 s15-moscow-paveletskaya: chip «5 светофоров OSM» — drawn 5 of 5
+21:55:34 crash lines: 0, ANR/FATAL lines: 0
+21:55:34 summary (first look at each place): 97 of 111 announced lights drawn; places with missing symbols: 3
+
+После: .autonomous/opus55p3/final3/RusMap-opus55-phase3-0.2.1-release-universal.apk (0b30f33, sha256 e8aad7aa…)
+22:06:08 s01-seoul-station: chip «23 светофора OSM» — drawn 12 of 12
+22:06:37 s02-busan-seomyeon: chip «9 светофоров OSM» — drawn 4 of 4
+22:08:13 s03-moscow-lubyanka: chip «18 светофоров OSM» — drawn 13 of 13
+22:08:40 s04-seoul-gangnam: chip «15 светофоров OSM» — drawn 3 of 3
+22:09:14 s05-moscow-tverskaya: chip «9 светофоров OSM» — drawn 6 of 6
+22:09:35 s06-busan-haeundae: chip «5 светофоров OSM» — drawn 2 of 2
+22:10:30 s07-moscow-arbat: chip «12 светофоров OSM» — drawn 10 of 10
+22:10:51 s08-seoul-jongno: chip «4 светофора OSM» — drawn 3 of 3
+22:11:12 s09-moscow-taganka: chip «17 светофоров OSM» — drawn 14 of 14
+22:11:47 s10-daegu-banwoldang: chip «Здесь в OSM нет светофоров» — drawn 0 of 0
+22:12:08 s11-spb-vosstaniya: chip «11 светофоров OSM» — drawn 10 of 10
+22:12:30 s12-seoul-sinchon: chip «10 светофоров OSM» — drawn 7 of 7
+22:12:58 s13-moscow-belorusskaya: chip «14 светофоров OSM» — drawn 12 of 12
+22:13:39 s14-incheon-bupyeong: chip «3 светофора OSM» — drawn 2 of 2
+22:14:13 s15-moscow-paveletskaya: chip «5 светофоров OSM» — drawn 4 of 4
+22:14:13 crash lines: 0, ANR/FATAL lines: 0
+22:14:13 summary (first look at each place): 102 of 102 announced lights drawn; places with missing symbols: 0
+
+Пересчёт окончательной версией icons_check.py (узлы, закрытые интерфейсом или краем экрана, не считаются):
+  stress-before: сразу нарисованы 90 из 102; мест, где чего-то нет: 1
+  stress-after: сразу нарисованы 102 из 102; мест, где чего-то нет: 0
+(Числа в журнале «До» — первая версия проверки, которая считала и узлы у края экрана и под строкой состояния:
+ 97 из 111, 3 места; у Ганнама и Таганки «недостающие» — как раз такие узлы, значки там на месте.)
+До исправления: у Сеульского вокзала чип «23 светофора OSM», TalkBack — 12 светофоров, на карте 0; через 8 с —
+12 из 12 без касания. В первом прогоне release-проверки (до исправления, .autonomous/opus55p3/qa-release) так же
+было в Москве: «18 светофоров OSM», 0 из 14. Отладочная сборка до исправления в отдельном прогоне это не повторила
+(repro-before) — сбой зависит от времени прихода ответа. После исправления — ни одного случая в 15 + 11 кадрах.
+
+=====================================================================================================================
+6. Эмулятор: только debug — отладочный вымышленный источник живых данных (live-debug3.sh)
+=====================================================================================================================
+
+22:37:32 boot rusmap_smoke_api36_phone (swangle_indirect)
+22:41:32 booted; abilist=x86_64 nativebridge=0
+22:41:40 installed 1156044f: Success
+    versionCode=3 minSdk=26 targetSdk=37
+    versionName=0.2.1
+22:42:29 shot day-before-live
+22:42:30 debug fake live signals flag set
+22:42:50 shot day-live-1
+22:42:58 shot day-live-2
+22:43:31 shot night-live
+22:43:35 app alive pid 2346
+22:43:35 crash lines: 0, ANR/FATAL lines: 0
+22:43:35 done
+22:43:39 emulator stopped
+
+TalkBack (day-live-1): «Светофор, подъезд с юга: красный, 9 секунд», «…с запада: зелёный, 4 секунды», …; рядом
+«Светофор по данным OpenStreetMap, сигнал неизвестен, 140 м к юго-западу от центра карты», «Пешеходный переход со
+светофором по данным OpenStreetMap, сигнал неизвестен, 35 м к северо-западу от центра карты»; баннер «Светофоры:
+тестовые данные отладочной сборки».
+
+=====================================================================================================================
+7. Общий smoke-тест устройства: ./scripts/device-smoke.sh --apk .autonomous/opus55p3/final3/app-debug.apk
+=====================================================================================================================
+
+INFO  APK sha256 1156044fb3e362ab0317b8d13c57584393f170b1d9aa2f44a0fd4c2423c62cfc, 52817025 байт
+PASS  статическая проверка APK (apk-verify.txt)
+INFO  эмулятор: Android emulator version 37.1.11.0 (build_id 15917651) (CL:N/A), GPU: swangle_indirect
+PASS  Android загрузился за 249 с
+INFO  устройство: Android 16 (API 36), x86_64, экран 1080x2400, 420 dpi
+INFO  отрисовка интерфейса приложений включена (в образе ATD она по умолчанию выключена)
+PASS  APK установлен через adb
+PASS  am start com.alex.rusmap/.MainActivity: TotalTime: 3180
+PASS  запуск: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  запуск: процесс приложения жив
+PASS  запуск: в logcat нет FATAL EXCEPTION/ANR приложения
+INFO  снимок экрана: 01-launch.png
+PASS  первый запуск: русский онбординг показан
+PASS  главный экран: карта и строка поиска на русском
+PASS  телефон: одна панель, поиск поверх карты — поле поиска x 169–631, карта x 0–1080 px
+PASS  карта: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  карта: процесс приложения жив
+PASS  карта: в logcat нет FATAL EXCEPTION/ANR приложения
+INFO  снимок экрана: 02-map.png
+PASS  диплинк rusmap://place открыл карточку места
+PASS  диплинк: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  диплинк: процесс приложения жив
+PASS  диплинк: в logcat нет FATAL EXCEPTION/ANR приложения
+INFO  снимок экрана: 03-deeplink.png
+PASS  поиск «аптека»: места рядом с картой найдены (публичный Nominatim ответил)
+INFO  снимок экрана: 03b-search.png
+PASS  поиск: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  поиск: процесс приложения жив
+PASS  поиск: в logcat нет FATAL EXCEPTION/ANR приложения
+PASS  маршрут построен (публичный OSRM ответил), кнопка «Начать навигацию» показана
+INFO  снимок экрана: 04-route.png
+PASS  живая навигация запущена, режим подписан как навигация по GPS
+PASS  навигация получает местоположение эмулятора: «Осталось 5 м · < 1 мин»
+PASS  навигация: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  навигация: процесс приложения жив
+PASS  навигация: в logcat нет FATAL EXCEPTION/ANR приложения
+INFO  снимок экрана: 05-live-navigation.png
+PASS  офлайн-пакет MBTiles подключён: баннер пакета показан
+PASS  атрибуция пакета показана вместо обычной
+INFO  снимок экрана: 06-offline-package.png
+PASS  офлайн-пакет: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  офлайн-пакет: процесс приложения жив
+PASS  офлайн-пакет: в logcat нет FATAL EXCEPTION/ANR приложения
+PASS  итог: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  итог: процесс приложения жив
+PASS  итог: в logcat нет FATAL EXCEPTION/ANR приложения
+INFO  logcat: logcat-app.txt (62 строк), logcat-crash.txt (0 строк), logcat-excerpt.txt
+RESULT PASS
+smoke-exit=0
+Итого: PASS 35, FAIL 0; снимки и logcat — .autonomous/device-smoke/20260928T134400Z-phone/
+
+=====================================================================================================================
+8. Ревью
+=====================================================================================================================
+
+Независимое ревью 1 (субагент, весь дифф фазы 3, до коммита 11f83d5): приняты — касание другого значка/результата
+при открытой карточке «съедалось» (исправлено, тест), живой таймер заменял и переходы (теперь только светофоры для
+машин, тест), пересчёт на каждом кадре щипка (теперь только на порогах масштаба), формулировки диагностики и секунды
+ожидания. Не принято: масштаб icon-offset по плотности (в MapLibre смещение — в не зависящих от плотности пикселях,
+умножается на icon-size; растр добавлен с соотношением плотности). Проверено по кадрам release: у одиночного
+светофора основание столбика (у перехода — низ «зебры») стоит на точке — нижней середине узла TalkBack, который
+ставится ровно над точкой (Сеульский вокзал, мэрия, Пусан, Лубянка). Светофоры ближе радиуса кластера (22 px, до
+z17) MapLibre рисует одним значком в середине группы, а TalkBack называет каждый на его месте.
+
+Независимое ревью 2 (субагент, исправления после эмулятора): 
+  - риск: чип измерялся раньше кнопок карты и на экранах 320–360 dp сжимал их — ПРИНЯТО, исправлено, тест (раздел 2b);
+  - риск: синхронное обновление источника идёт в главном потоке — ПРИНЯТО как осознанный выбор: обновление
+    происходит только когда меняется набор (новые тайлы после остановки карты и паузы 0,5 с, порог масштаба, живые
+    данные рядом), не на каждом кадре; в наборе — светофоры загруженных тайлов (по чипу на проверенных местах от 3
+    до 57, предел — 12 тайлов z14). Время в главном потоке не измерялось; оценка для сотен точек — миллисекунды.
+    Асинхронное обновление давало секунды без значков (раздел 5), рывков и ANR на эмуляторе не было;
+  - слова чипа при крупном шрифте могли обрезаться без многоточия — исправлено (3 строки, «…»), в KDoc — что
+    чипу нужна ограниченная ширина;
+  - кнопки карточки: две одновременно не бывает (группа — «Показать все», один узел — «Открыть в OpenStreetMap»).
+
+Собственное: проверка на эмуляторе нашла чип на z12, совпадение подписи «Приблизить» с кнопкой масштаба и значки,
+которые не рисовались; для последнего написан icons_check.py и прогон до/после на одних и тех же 15 местах.
