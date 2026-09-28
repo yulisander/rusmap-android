@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
+import com.alex.rusmap.core.domain.geo.Tiles
 import com.alex.rusmap.core.domain.model.BoundingBox
 import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.GeoPoint
@@ -12,6 +13,7 @@ import com.alex.rusmap.core.domain.model.SignalSite
 import com.alex.rusmap.core.domain.model.SignalSourceStatus
 import com.alex.rusmap.core.domain.model.StaticSignal
 import com.alex.rusmap.core.domain.provider.StaticSignalProvider
+import com.alex.rusmap.core.domain.provider.StaticSignalReport
 import com.alex.rusmap.core.domain.provider.TrafficSignalProvider
 import com.alex.rusmap.core.domain.repository.SettingsRepository
 import com.alex.rusmap.core.domain.signal.HeadingTracker
@@ -51,6 +53,10 @@ data class SignalsUiState(
     val staticOrigin: DataOrigin = DataOrigin.LIVE,
     /** The last request for OpenStreetMap lights failed (settings page only). */
     val staticError: AppError? = null,
+    /** What the map says about the OpenStreetMap layer: never silent about why no lights are drawn. */
+    val staticStatus: StaticLayerStatus = StaticLayerStatus.Hidden,
+    /** What the last request for OpenStreetMap lights did: servers asked, their answers, tiles from the cache. */
+    val staticReport: StaticSignalReport? = null,
     /** The last request of the live source failed (told on the settings page, never over the map). */
     val lastError: AppError? = null,
     /** Wall-clock time of the last answer of the live source. */
@@ -59,6 +65,32 @@ data class SignalsUiState(
     companion object {
         const val NOT_CONFIGURED = "no-key"
     }
+}
+
+/**
+ * The state of the OpenStreetMap layer as the map says it (a small chip; see [TrafficSignalsViewModel]): whatever the
+ * reason no light is drawn, it is said — switched off, too far out, still loading, none mapped here, or failed.
+ */
+sealed interface StaticLayerStatus {
+    /** Nothing to say: the map is too far out for traffic lights to matter ([StaticSignalPolicy.STATUS_MIN_ZOOM]). */
+    data object Hidden : StaticLayerStatus
+
+    /** The user switched the layer off (kept as chosen; the chip offers to switch it on). */
+    data object Off : StaticLayerStatus
+
+    /** Lights need a closer map ([StaticSignalPolicy.MIN_ZOOM]), or the map covers too many tiles to ask for. */
+    data object ZoomIn : StaticLayerStatus
+
+    data object Loading : StaticLayerStatus
+
+    /** [count] lights on the visible map; [cached]: from tiles saved earlier, the servers did not answer now. */
+    data class Shown(val count: Int, val cached: Boolean) : StaticLayerStatus
+
+    /** The area is loaded, and OpenStreetMap has no traffic light mapped in it. */
+    data class NoneMapped(val cached: Boolean) : StaticLayerStatus
+
+    /** Nothing could be loaded for this area; [retrying]: another attempt follows by itself. */
+    data class Failed(val error: AppError, val retrying: Boolean) : StaticLayerStatus
 }
 
 /** What the map shows and where the user is: the signal layers work from these. */
@@ -79,9 +111,10 @@ data class SignalMapInputs(
  * Traffic lights on the map, in two layers:
  *
  * - **OpenStreetMap lights** (positions only, no colour or time): asked for the visible area once the map has rested
- *   ([StaticSignalPolicy.DEBOUNCE_MILLIS]) at street zoom, a newer area cancelling an older request; tiles are cached by
- *   the provider, whose answer reaches a little beyond the map (whole tiles); failures keep what was shown and retry
- *   with back-off.
+ *   ([StaticSignalPolicy.DEBOUNCE_MILLIS]) from [StaticSignalPolicy.MIN_ZOOM], a newer area cancelling an older request;
+ *   tiles are cached by the provider, whose answer reaches a little beyond the map (whole tiles); failures keep what was
+ *   shown and retry with back-off, or at once on [retryStatic]. [SignalsUiState.staticStatus] says on the map what the
+ *   layer is doing.
  * - **Live countdowns** (Seoul T-DATA with the user's key): under guidance only the user's own approach ahead (as
  *   before); when browsing the map, every approach of the intersections nearest to its centre, each on its own arm —
  *   none is picked for the user. Requests follow the source's interval and back off; indications are pinned to the
@@ -114,11 +147,39 @@ class TrafficSignalsViewModel(
 
     private enum class LiveMode { GUIDANCE, BROWSE }
 
+    /** Where the requests for OpenStreetMap lights stand. */
+    private sealed interface StaticLoad {
+        data object Idle : StaticLoad
+        data class Loading(val area: BoundingBox) : StaticLoad
+
+        /** [covered]: the whole tiles of [area], which the answer holds (a map moved within them needs nothing new). */
+        data class Loaded(val area: BoundingBox, val covered: BoundingBox, val origin: DataOrigin) : StaticLoad
+        data class Failed(val area: BoundingBox, val error: AppError, val retrying: Boolean) : StaticLoad
+        data class TooLarge(val area: BoundingBox) : StaticLoad
+    }
+
+    private data class StaticRequest(val active: Boolean, val area: BoundingBox?, val provider: StaticSignalProvider, val retry: Int)
+
+    /**
+     * What the OpenStreetMap layer depends on: the rested area, and the zoom only as far as its thresholds go (so that a
+     * pinch recomputes nothing between them). [zoom] is the lowest zoom of the band.
+     */
+    private data class MapView(val zoom: Double, val area: BoundingBox?)
+
+    private fun bandOf(zoom: Double): Double = when {
+        !ZoomThreshold.reached(zoom, StaticSignalPolicy.STATUS_MIN_ZOOM) -> 0.0
+        !ZoomThreshold.reached(zoom, StaticSignalPolicy.MIN_ZOOM) -> StaticSignalPolicy.STATUS_MIN_ZOOM
+        !ZoomThreshold.reached(zoom, StaticSignalPolicy.CROSSING_MIN_ZOOM) -> StaticSignalPolicy.MIN_ZOOM
+        else -> StaticSignalPolicy.CROSSING_MIN_ZOOM
+    }
+
     private val inputs = MutableStateFlow(Inputs())
     private val foreground = MutableStateFlow(false)
     private val pinned = MutableStateFlow<List<TimedIndication>>(emptyList())
     private val liveMarkers = MutableStateFlow<List<SignalMarker>>(emptyList())
     private val staticLoaded = MutableStateFlow<List<StaticSignal>>(emptyList())
+    private val staticLoad = MutableStateFlow<StaticLoad>(StaticLoad.Idle)
+    private val staticRetry = MutableStateFlow(0)
     private val headingTracker = HeadingTracker()
 
     private val _state = MutableStateFlow(SignalsUiState())
@@ -160,47 +221,85 @@ class TrafficSignalsViewModel(
                 }
             }
         }
-        // OpenStreetMap lights: the visible area at street zoom, once the map has rested.
+        // OpenStreetMap lights: the visible area from MIN_ZOOM, once the map has rested (or at once when asked again).
         viewModelScope.launch {
             combine(
                 enabled,
                 foreground,
                 inputs.map { i -> i.map.visibleArea?.takeIf { ZoomThreshold.reached(i.map.zoom, StaticSignalPolicy.MIN_ZOOM) } }.distinctUntilChanged(),
                 providers.providers.map { it.staticSignals }.distinctUntilChanged(),
-            ) { on, inFront, area, provider -> Triple(on && inFront, area, provider) }
+                staticRetry,
+            ) { on, inFront, area, provider, retry -> StaticRequest(on && inFront, area, provider, retry) }
                 .debounce(StaticSignalPolicy.DEBOUNCE_MILLIS)
-                .collectLatest { (active, area, provider) -> if (active && area != null) loadStatic(provider, area) }
+                .collectLatest { request -> if (request.active && request.area != null) loadStatic(request.provider, request.area) }
         }
         viewModelScope.launch {
-            // Only the zoom matters here (the loaded lights reach a little beyond the map): a pan changes nothing.
-            val zoom = inputs.map { it.map.zoom }.distinctUntilChanged()
-            combine(enabled, staticLoaded, liveMarkers, zoom) { on, loaded, live, z ->
-                if (!on) {
-                    emptyList<SignalMarker>() to emptyList<StaticSignal>()
-                } else {
-                    live to StaticSignalPolicy.visible(loaded, z, live)
-                }
-            }.collect { (live, static) -> _state.update { it.copy(markers = live, staticSignals = static) } }
+            // The zoom and the rested area matter here (the loaded lights reach a little beyond the map): a pan in between
+            // changes nothing.
+            val view = inputs.map { MapView(bandOf(it.map.zoom), it.map.visibleArea) }.distinctUntilChanged()
+            combine(enabled, staticLoaded, liveMarkers, view, staticLoad) { on, loaded, live, v, load ->
+                val static = if (on) StaticSignalPolicy.visible(loaded, v.zoom, live) else emptyList()
+                Triple(if (on) live else emptyList(), static, staticStatus(on, v.zoom, v.area, load, static))
+            }.collect { (live, static, status) -> _state.update { it.copy(markers = live, staticSignals = static, staticStatus = status) } }
         }
     }
 
     private suspend fun loadStatic(provider: StaticSignalProvider, area: BoundingBox) {
         var failures = 0
         while (true) {
-            when (val answer = provider.signalsIn(area)) {
+            staticLoad.value = StaticLoad.Loading(area)
+            val answer = provider.signalsIn(area)
+            _state.update { it.copy(staticReport = provider.lastReport ?: it.staticReport) }
+            when (answer) {
                 is Outcome.Success -> {
-                    staticLoaded.value = answer.value
+                    staticLoaded.value = StaticSignalPolicy.withoutJunctionCrossings(answer.value)
+                    staticLoad.value = StaticLoad.Loaded(area, coveredBy(area), answer.origin)
                     _state.update { it.copy(staticOrigin = answer.origin, staticError = null) }
                     return
                 }
                 is Outcome.Failure -> {
                     // What was shown stays (traffic lights do not move); the same area is asked again a little later.
                     _state.update { it.copy(staticError = answer.error) }
-                    if (answer.error is AppError.InvalidInput || ++failures > STATIC_RETRIES) return
+                    if (answer.error is AppError.InvalidInput) {
+                        staticLoad.value = StaticLoad.TooLarge(area)
+                        return
+                    }
+                    val retrying = ++failures <= STATIC_RETRIES
+                    staticLoad.value = StaticLoad.Failed(area, answer.error, retrying)
+                    if (!retrying) return
                     delay(STATIC_RETRY_MS shl (failures - 1))
                 }
             }
         }
+    }
+
+    /** What the map says about the OpenStreetMap layer for [area] at [zoom], given where the requests stand. */
+    private fun staticStatus(enabled: Boolean, zoom: Double, area: BoundingBox?, load: StaticLoad, shown: List<StaticSignal>): StaticLayerStatus =
+        when {
+            !ZoomThreshold.reached(zoom, StaticSignalPolicy.STATUS_MIN_ZOOM) -> StaticLayerStatus.Hidden
+            !enabled -> StaticLayerStatus.Off
+            !ZoomThreshold.reached(zoom, StaticSignalPolicy.MIN_ZOOM) -> StaticLayerStatus.ZoomIn
+            area == null -> StaticLayerStatus.Hidden
+            load is StaticLoad.TooLarge && load.area == area -> StaticLayerStatus.ZoomIn
+            load is StaticLoad.Failed && load.area == area -> StaticLayerStatus.Failed(load.error, load.retrying)
+            load is StaticLoad.Loaded && area in load.covered -> {
+                val count = shown.count { it.location in area }
+                val cached = load.origin == DataOrigin.CACHED
+                if (count > 0) StaticLayerStatus.Shown(count, cached) else StaticLayerStatus.NoneMapped(cached)
+            }
+            // A new area waits for its request (the map has just moved), or the request runs.
+            else -> StaticLayerStatus.Loading
+        }
+
+    /** The whole tiles of [area] (what the provider's answer holds). */
+    private fun coveredBy(area: BoundingBox): BoundingBox =
+        Tiles.covering(area, StaticSignalPolicy.TILE_ZOOM).map { it.bounds }.reduce { a, b ->
+            BoundingBox(minOf(a.south, b.south), minOf(a.west, b.west), maxOf(a.north, b.north), maxOf(a.east, b.east))
+        }
+
+    /** Asks for the OpenStreetMap lights of the map again now (the map's «Повторить»). */
+    fun retryStatic() {
+        staticRetry.update { it + 1 }
     }
 
     private suspend fun poll(provider: TrafficSignalProvider) {

@@ -604,11 +604,13 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
     }
 
     // --- Back handling for map-level modes ------------------------------------------------------------
-    val mapModeActive = tab == MainTab.MAP && (mapState.measure != null || mapState.pickingOnMap || mapState.sheet != null || mapState.results != null)
+    val mapModeActive = tab == MainTab.MAP &&
+        (mapState.measure != null || mapState.pickingOnMap || mapState.sheet != null || mapState.results != null || mapState.signalInfo != null)
     BackHandler(enabled = searchPurpose == null && fullPage == null && !navState.active && mapModeActive) {
         when {
             mapState.measure != null -> vms.map.stopMeasure()
             mapState.pickingOnMap -> vms.map.cancelPickOnMap()
+            mapState.signalInfo != null -> vms.map.closeSignalInfo()
             mapState.sheet != null -> vms.map.closeSheet()
             mapState.results != null -> vms.map.clearResults()
         }
@@ -700,6 +702,16 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
             }
         },
     ) {
+        val signalLayerActions = remember(vms) {
+            object : SignalLayerActions {
+                override fun enable() = vms.signals.setEnabled(true)
+                override fun retry() = vms.signals.retryStatic()
+                override fun openSettings() {
+                    tab = MainTab.MORE
+                    morePage = MorePage.SIGNALS
+                }
+            }
+        }
         val mapPlaceActions = placeActions(
             context = context,
             resources = resources,
@@ -884,6 +896,8 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                             placeActions = mapPlaceActions,
                             panelsInPane = twoPane,
                             onObscuredChange = { top, bottom -> mapObscured = top to bottom },
+                            signalStatus = signalsState.staticStatus,
+                            signalActions = signalLayerActions,
                         )
                     }
                 },
@@ -944,6 +958,7 @@ fun MainScreen(appVm: AppViewModel, vms: MainViewModels = rememberMainViewModels
                                     dailyLimit = settings.signalDailyLimit,
                                     onDailyLimit = vms.settings::setSignalDailyLimit,
                                     onEnabled = vms.signals::setEnabled,
+                                    onRetryStatic = vms.signals::retryStatic,
                                 ) { morePage = MorePage.ROOT }
                             }
                             else -> Unit

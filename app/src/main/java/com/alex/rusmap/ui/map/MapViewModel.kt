@@ -35,6 +35,7 @@ import com.alex.rusmap.core.domain.offline.OfflinePackage
 import com.alex.rusmap.core.domain.repository.FavoritesRepository
 import com.alex.rusmap.core.domain.repository.SettingsRepository
 import com.alex.rusmap.core.domain.repository.ShortcutsRepository
+import com.alex.rusmap.core.domain.signal.StaticSignalPolicy
 import com.alex.rusmap.core.domain.usecase.NearbySearchUseCase
 import com.alex.rusmap.core.domain.usecase.PlaceSearchUseCase
 import com.alex.rusmap.core.domain.util.MonotonicClock
@@ -43,6 +44,8 @@ import com.alex.rusmap.data.location.LocationSource
 import com.alex.rusmap.data.offline.OfflineMapSource
 import com.alex.rusmap.data.providers.ProviderSource
 import com.alex.rusmap.ui.common.toPlace
+import kotlin.math.cos
+import kotlin.math.log2
 import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
@@ -63,8 +66,6 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
-import kotlin.math.cos
-import kotlin.math.log2
 
 /** One-shot requests from the map view model to the UI. */
 sealed interface MapEvent {
@@ -423,7 +424,7 @@ class MapViewModel(
 
     fun selectPlace(place: Place, moveCamera: Boolean = true) {
         reverseJob?.cancel()
-        _state.update { it.copy(sheet = PlaceSheet(place, isDroppedPin = false), measure = null) }
+        _state.update { it.copy(sheet = PlaceSheet(place, isDroppedPin = false), measure = null, signalInfo = null) }
         if (moveCamera) moveCamera(CameraAction.MoveTo(place.location, maxOf(_state.value.camera.zoom, PLACE_ZOOM)))
         refreshFavoriteState(place)
     }
@@ -445,7 +446,7 @@ class MapViewModel(
     private fun dropPin(point: GeoPoint) {
         reverseJob?.cancel()
         val pin = Place.droppedPin(point)
-        _state.update { it.copy(sheet = PlaceSheet(pin, isDroppedPin = true, reverse = ReverseState.Loading)) }
+        _state.update { it.copy(sheet = PlaceSheet(pin, isDroppedPin = true, reverse = ReverseState.Loading), signalInfo = null) }
         reverseJob = viewModelScope.launch {
             val result = providerSource.current().geocoder.reverse(point)
             _state.update { s ->
@@ -487,6 +488,20 @@ class MapViewModel(
     fun closeSheet() {
         reverseJob?.cancel()
         _state.update { it.copy(sheet = null) }
+    }
+
+    fun closeSignalInfo() = _state.update { it.copy(signalInfo = null) }
+
+    /** A symbol that stands for several lights: the map comes closer until they are told apart. */
+    fun zoomToSignals(tap: StaticSignalTap) {
+        closeSignalInfo()
+        moveCamera(CameraAction.MoveTo(tap.location, maxOf(_state.value.camera.zoom + 2.0, StaticSignalPolicy.CROSSING_MIN_ZOOM)))
+    }
+
+    /** Brings the map close enough for traffic lights ([StaticSignalPolicy.MIN_ZOOM]) around its centre. */
+    fun zoomInForSignals() {
+        val zoom = _state.value.camera.zoom
+        moveCamera(CameraAction.MoveTo(_state.value.camera.target, if (zoom < StaticSignalPolicy.MIN_ZOOM) StaticSignalPolicy.MIN_ZOOM + 0.5 else zoom + 1.0))
     }
 
     /** Keeps the open card in the saved state: a bounded snapshot, or only the point of a dropped pin. */
@@ -581,9 +596,14 @@ class MapViewModel(
 
     fun onMapClick(point: GeoPoint, featureId: String?) {
         val s = _state.value
+        val signal = StaticSignalFeature.parse(featureId, point)
         when {
             s.measure != null -> _state.update { it.copy(measure = it.measure?.copy(points = it.measure.points + point)) }
             s.pickingOnMap -> Unit
+            signal != null -> {
+                closeSheet()
+                _state.update { it.copy(signalInfo = signal) }
+            }
             featureId != null && featureId.startsWith(FEATURE_RESULT) -> {
                 val index = featureId.removePrefix(FEATURE_RESULT).toIntOrNull()
                 s.results?.places?.getOrNull(index ?: -1)?.let { selectPlace(it, moveCamera = false) }
@@ -595,7 +615,11 @@ class MapViewModel(
                     selectPlace(favorite.toPlace(), moveCamera = false)
                 }
             }
-            s.sheet != null -> closeSheet()
+            // A tap on the empty map closes what is open (a result or favourite tapped above replaced it already).
+            s.signalInfo != null || s.sheet != null -> {
+                closeSignalInfo()
+                closeSheet()
+            }
         }
     }
 
@@ -671,7 +695,7 @@ class MapViewModel(
 
     fun startMeasure() {
         closeSheet()
-        _state.update { it.copy(measure = MeasureState(), pickingOnMap = false) }
+        _state.update { it.copy(measure = MeasureState(), pickingOnMap = false, signalInfo = null) }
     }
 
     fun undoMeasurePoint() = _state.update { it.copy(measure = it.measure?.copy(points = it.measure.points.dropLast(1))) }

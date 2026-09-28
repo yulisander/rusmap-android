@@ -1,6 +1,7 @@
 package com.alex.rusmap.ui
 
 import com.alex.rusmap.core.data.ProviderCatalog
+import com.alex.rusmap.core.data.signal.OverpassStaticSignalProvider
 import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.geo.GeoMath
@@ -15,8 +16,10 @@ import com.alex.rusmap.core.domain.model.SignalSite
 import com.alex.rusmap.core.domain.model.SignalSnapshot
 import com.alex.rusmap.core.domain.model.SignalSourceStatus
 import com.alex.rusmap.core.domain.model.StaticSignal
+import com.alex.rusmap.core.domain.model.StaticSignalKind
 import com.alex.rusmap.core.domain.provider.ProviderInfo
 import com.alex.rusmap.core.domain.provider.StaticSignalProvider
+import com.alex.rusmap.core.domain.provider.StaticSignalReport
 import com.alex.rusmap.core.domain.provider.TrafficSignalProvider
 import com.alex.rusmap.core.domain.signal.SignalFreshness
 import com.alex.rusmap.core.domain.signal.StaticSignalPolicy
@@ -26,16 +29,17 @@ import com.alex.rusmap.testing.MainDispatcherRule
 import com.alex.rusmap.testing.testProviders
 import com.alex.rusmap.ui.signals.SignalMapInputs
 import com.alex.rusmap.ui.signals.SignalsUiState
+import com.alex.rusmap.ui.signals.StaticLayerStatus
 import com.alex.rusmap.ui.signals.TrafficSignalsViewModel
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlinx.coroutines.test.TestScope
 import kotlinx.coroutines.test.advanceTimeBy
 import kotlinx.coroutines.test.runCurrent
 import kotlinx.coroutines.test.runTest
 import org.junit.Rule
 import org.junit.Test
-import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class TrafficSignalsViewModelTest {
     @get:Rule val main = MainDispatcherRule()
@@ -84,8 +88,10 @@ class TrafficSignalsViewModelTest {
         val asked = mutableListOf<BoundingBox>()
         var failure: AppError? = null
         var origin = DataOrigin.LIVE
+        override var lastReport: StaticSignalReport? = null
         override suspend fun signalsIn(area: BoundingBox): Outcome<List<StaticSignal>> {
             asked += area
+            lastReport = StaticSignalReport(asked.size.toLong(), 1, 0, emptyList(), null, null, failure)
             failure?.let { return Outcome.Failure(it) }
             return Outcome.Success(signals.filter { it.location in area }, origin)
         }
@@ -307,7 +313,7 @@ class TrafficSignalsViewModelTest {
         assertTrue(vm.state.value.markers.isEmpty(), "no key: no countdowns")
         assertIs<SignalSourceStatus.NotConfigured>(vm.state.value.status)
 
-        vm.onMapInputs(browsing(zoom = 14.0))
+        vm.onMapInputs(browsing(zoom = 13.0))
         runCurrent()
         assertTrue(vm.state.value.staticSignals.isEmpty(), "zoomed out: none")
         vm.onBackground()
@@ -411,4 +417,160 @@ class TrafficSignalsViewModelTest {
         assertEquals(setOf("osm:N1", "osm:N2"), vm.state.value.staticSignals.map { it.id }.toSet())
         vm.onBackground()
     }
+
+    // --- Phase 3: the map says what the layer does --------------------------------------------------------------------
+
+    private fun TrafficSignalsViewModel.status() = state.value.staticStatus
+
+    @Test
+    fun `the map always says what the traffic-light layer is doing, from zoom 12 on`() = runTest(main.dispatcher) {
+        val static = FakeStaticSignals(listOf(StaticSignal("osm:N1", crossing.location)))
+        val vm = vm(source = null, static = static)
+        vm.onForeground()
+        vm.onMapInputs(browsing(zoom = 11.9))
+        runCurrent()
+        assertEquals(StaticLayerStatus.Hidden, vm.status(), "far out: nothing to say")
+        vm.onMapInputs(browsing(zoom = 13.0))
+        runCurrent()
+        assertEquals(StaticLayerStatus.ZoomIn, vm.status())
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertTrue(static.asked.isEmpty(), "nothing asked below zoom 14")
+        vm.onMapInputs(browsing(zoom = 14.0))
+        runCurrent()
+        assertEquals(StaticLayerStatus.Loading, vm.status(), "the map must rest first")
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(StaticLayerStatus.Shown(1, cached = false), vm.status(), "zoom 14 is enough")
+        assertEquals(listOf("osm:N1"), vm.state.value.staticSignals.map { it.id })
+        assertEquals(1L, vm.state.value.staticReport?.atMillis, "the provider's report reaches the settings")
+
+        // Switched off by the user: said on the map, the choice kept, nothing drawn or asked.
+        vm.setEnabled(false)
+        runCurrent()
+        assertEquals(StaticLayerStatus.Off, vm.status())
+        assertTrue(vm.state.value.staticSignals.isEmpty())
+        vm.onMapInputs(browsing(center = GeoMath.destination(crossing.location, 90.0, 900.0), zoom = 15.0))
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(1, static.asked.size, "off: nothing asked")
+        assertEquals(StaticLayerStatus.Off, vm.status())
+        vm.onMapInputs(browsing(zoom = 11.0))
+        runCurrent()
+        assertEquals(StaticLayerStatus.Hidden, vm.status(), "far out, even off: nothing said")
+        vm.onBackground()
+    }
+
+    @Test
+    fun `zoom 14 as the camera may report it counts, just below it does not`() = runTest(main.dispatcher) {
+        val static = FakeStaticSignals(listOf(StaticSignal("osm:N1", crossing.location)))
+        val vm = vm(source = null, static = static)
+        vm.onForeground()
+        vm.onMapInputs(browsing(zoom = 13.98))
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertTrue(static.asked.isEmpty())
+        assertEquals(StaticLayerStatus.ZoomIn, vm.status())
+        vm.onMapInputs(browsing(zoom = 13.999999999999998))
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(1, static.asked.size)
+        assertEquals(StaticLayerStatus.Shown(1, cached = false), vm.status())
+        vm.onBackground()
+    }
+
+    @Test
+    fun `no mapped light, saved tiles and a map too wide are each said as such`() = runTest(main.dispatcher) {
+        val static = FakeStaticSignals()
+        val vm = vm(source = null, static = static)
+        vm.onForeground()
+        vm.onMapInputs(browsing(zoom = 15.0))
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(StaticLayerStatus.NoneMapped(cached = false), vm.status(), "loaded, and OpenStreetMap has none here")
+
+        static.signals = listOf(StaticSignal("osm:N1", crossing.location))
+        static.origin = DataOrigin.CACHED
+        vm.retryStatic()
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(StaticLayerStatus.Shown(1, cached = true), vm.status(), "servers silent: tiles saved earlier")
+
+        static.failure = AppError.InvalidInput(OverpassStaticSignalProvider.AREA_TOO_LARGE)
+        vm.onMapInputs(browsing(center = GeoMath.destination(crossing.location, 0.0, 5_000.0), zoom = 14.0))
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(StaticLayerStatus.ZoomIn, vm.status(), "too many tiles (a large tablet at 14): zoom in")
+        vm.onBackground()
+    }
+
+    @Test
+    fun `a failure is said with a retry, and the retry asks at once`() = runTest(main.dispatcher) {
+        val static = FakeStaticSignals(listOf(StaticSignal("osm:N1", crossing.location)))
+        static.failure = AppError.Network
+        val vm = vm(source = null, static = static)
+        vm.onForeground()
+        vm.onMapInputs(browsing(zoom = 15.0))
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(StaticLayerStatus.Failed(AppError.Network, retrying = true), vm.status())
+        // The automatic attempts run out (10, 20, 40 s): still said, no longer «retrying».
+        advanceTimeBy(TrafficSignalsViewModel.STATIC_RETRY_MS * 7 + 1)
+        runCurrent()
+        assertEquals(TrafficSignalsViewModel.STATIC_RETRIES + 1, static.asked.size)
+        assertEquals(StaticLayerStatus.Failed(AppError.Network, retrying = false), vm.status())
+        // «Повторить»: asked again right away (after the usual short pause), and the lights come.
+        static.failure = null
+        vm.retryStatic()
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(TrafficSignalsViewModel.STATIC_RETRIES + 2, static.asked.size)
+        assertEquals(StaticLayerStatus.Shown(1, cached = false), vm.status())
+        vm.onBackground()
+    }
+
+    @Test
+    fun `panning within the loaded tiles keeps the count, a new area loads`() = runTest(main.dispatcher) {
+        val static = FakeStaticSignals(listOf(StaticSignal("osm:N1", crossing.location)))
+        val vm = vm(source = null, static = static)
+        vm.onForeground()
+        vm.onMapInputs(browsing(zoom = 15.0))
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(StaticLayerStatus.Shown(1, cached = false), vm.status())
+        // A small pan, the map at rest again inside the same tile: no «loading» flicker.
+        vm.onMapInputs(browsing(center = GeoMath.destination(crossing.location, 90.0, 40.0), zoom = 15.0))
+        runCurrent()
+        assertEquals(StaticLayerStatus.Shown(1, cached = false), vm.status())
+        // Far away: the new area loads.
+        vm.onMapInputs(browsing(center = GeoMath.destination(crossing.location, 90.0, 20_000.0), zoom = 15.0))
+        runCurrent()
+        assertEquals(StaticLayerStatus.Loading, vm.status())
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(StaticLayerStatus.NoneMapped(cached = false), vm.status())
+        vm.onBackground()
+    }
+
+    @Test
+    fun `signalised crossings show from zoom 16, those at a junction with mapped lights do not`() = runTest(main.dispatcher) {
+        val lights = listOf(
+            StaticSignal("osm:N1", crossing.location, StaticSignalKind.VEHICLE),
+            StaticSignal("osm:N2", GeoMath.destination(crossing.location, 90.0, 12.0), StaticSignalKind.CROSSING),
+            StaticSignal("osm:N3", GeoMath.destination(crossing.location, 0.0, 150.0), StaticSignalKind.CROSSING),
+        )
+        val vm = vm(source = null, static = FakeStaticSignals(lights))
+        vm.onForeground()
+        vm.onMapInputs(browsing(zoom = 15.0))
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(listOf("osm:N1"), vm.state.value.staticSignals.map { it.id })
+        vm.onMapInputs(browsing(zoom = 16.0))
+        advanceTimeBy(StaticSignalPolicy.DEBOUNCE_MILLIS + 1)
+        runCurrent()
+        assertEquals(listOf("osm:N1", "osm:N3"), vm.state.value.staticSignals.map { it.id })
+        assertEquals(StaticLayerStatus.Shown(2, cached = false), vm.status())
+        vm.onBackground()
+    }
 }
+

@@ -17,9 +17,12 @@ import com.alex.rusmap.core.domain.model.MapStyleChoice
 import com.alex.rusmap.core.domain.model.PlaceNames
 import com.alex.rusmap.core.domain.model.PoiCategory
 import com.alex.rusmap.core.domain.model.ShortcutKind
+import com.alex.rusmap.core.domain.model.StaticSignal
+import com.alex.rusmap.core.domain.model.StaticSignalKind
 import com.alex.rusmap.core.domain.offline.OfflineMapUse
 import com.alex.rusmap.core.domain.offline.OfflinePackage
 import com.alex.rusmap.core.domain.offline.TileFormat
+import com.alex.rusmap.core.domain.signal.StaticSignalPolicy
 import com.alex.rusmap.core.domain.testing.FakeFavoritesRepository
 import com.alex.rusmap.core.domain.testing.FakeGeocoder
 import com.alex.rusmap.core.domain.testing.FakePoiProvider
@@ -44,6 +47,8 @@ import com.alex.rusmap.ui.map.MapViewModel
 import com.alex.rusmap.ui.map.NearbyAnchor
 import com.alex.rusmap.ui.map.NearbyAnchorKind
 import com.alex.rusmap.ui.map.ReverseState
+import com.alex.rusmap.ui.map.StaticSignalFeature
+import com.alex.rusmap.ui.map.StaticSignalTap
 import com.alex.rusmap.ui.map.StyleState
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -124,6 +129,36 @@ class MapViewModelTest {
         vm.setDarkTheme(true)
         advanceUntilIdle()
         assertEquals(MapPalette.DAY.boundaries, style.borders.last(), "a light style gets the day borders in the dark theme too")
+    }
+
+    @Test
+    fun `a tapped OpenStreetMap light opens its card, a tap elsewhere closes it`() = runTest(main.dispatcher) {
+        val vm = createVm()
+        val at = GeoPoint(37.5638, 126.9767)
+        vm.onMapClick(at, StaticSignalFeature.idOf(StaticSignal("osm:N11277565408", at)))
+        assertEquals(StaticSignalTap(StaticSignalKind.VEHICLE, 11277565408, 1, at), vm.state.value.signalInfo)
+        assertNull(vm.state.value.sheet)
+        vm.onMapClick(GeoPoint(37.57, 126.98), null)
+        assertNull(vm.state.value.signalInfo, "a tap elsewhere closes it")
+        assertNull(vm.state.value.sheet, "and opens nothing else")
+        // Another light tapped while a card is open: its card at once.
+        vm.onMapClick(at, StaticSignalFeature.idOf(StaticSignal("osm:N1", at)))
+        vm.onMapClick(at, StaticSignalFeature.idOf(StaticSignal("osm:N2", at, StaticSignalKind.CROSSING)))
+        assertEquals(StaticSignalTap(StaticSignalKind.CROSSING, 2, 1, at), vm.state.value.signalInfo)
+        vm.closeSignalInfo()
+
+        // A symbol for several lights: «Приблизить» brings the map close enough to tell them apart.
+        vm.onMapClick(at, StaticSignalFeature.clusterIdOf(StaticSignalKind.VEHICLE, 3))
+        vm.zoomToSignals(assertNotNull(vm.state.value.signalInfo))
+        assertNull(vm.state.value.signalInfo)
+        val move = assertIs<CameraAction.MoveTo>(vm.state.value.cameraCommand?.action)
+        assertEquals(at, move.target)
+        assertTrue((move.zoom ?: 0.0) >= StaticSignalPolicy.CROSSING_MIN_ZOOM)
+
+        // The chip's «Приблизить» at a city scale: just past the zoom where lights begin.
+        vm.onCameraMoved(CameraPosition(GeoPoint(37.55, 126.97), 12.3), 10.0)
+        vm.zoomInForSignals()
+        assertEquals(CameraAction.MoveTo(GeoPoint(37.55, 126.97), StaticSignalPolicy.MIN_ZOOM + 0.5), vm.state.value.cameraCommand?.action)
     }
 
     @Test

@@ -144,7 +144,7 @@ class ProviderRegistry(
         val poi: PoiProvider = when (key.poiSource) {
             PoiSource.NOMINATIM -> nominatim
             PoiSource.OVERPASS -> {
-                val overpassUrl = safeUrl(e.overpassUrl, defaults.overpassUrl)
+                val overpassUrl = OverpassStaticSignalProvider.interpreterBase(safeUrl(e.overpassUrl, defaults.overpassUrl))
                 OverpassPoiProvider(overpassUrl, http, limiter(overpassUrl, OverpassPoiProvider.MIN_INTERVAL_MS))
             }
         }
@@ -177,11 +177,13 @@ class ProviderRegistry(
     }
 
     /**
-     * OpenStreetMap traffic lights from the configured Overpass server. The public default is load-balanced over two
-     * servers, and one of them can be overloaded (HTTP 504 for minutes): then the two are asked directly in turn.
+     * OpenStreetMap traffic lights from the configured Overpass server (an address ending in `/interpreter` is the same
+     * server). The public default is load-balanced over two servers, and one of them can be overloaded (HTTP 504 for
+     * minutes): then the two are asked directly in turn. A server of the user's own is asked alone: the areas looked at
+     * go to no other service.
      */
     private fun staticSignals(overpassUrl: String): StaticSignalProvider {
-        val configured = safeUrl(overpassUrl, ProviderEndpoints.DEFAULT.overpassUrl)
+        val configured = OverpassStaticSignalProvider.interpreterBase(safeUrl(overpassUrl, ProviderEndpoints.DEFAULT.overpassUrl))
         val urls = listOf(configured) + if (configured.toString() == ProviderEndpoints.DEFAULT.overpassUrl) DEFAULT_OVERPASS_SERVERS.map { it.toHttpUrl() } else emptyList()
         return OverpassStaticSignalProvider(
             endpoints = urls.map { OverpassEndpoint(it, limiter(it, OverpassPoiProvider.MIN_INTERVAL_MS)) },

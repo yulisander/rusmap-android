@@ -78,5 +78,11 @@ class ProviderRegistrySignalsTest {
         runCurrent()
         val custom = assertIs<OverpassStaticSignalProvider>(registry.current().staticSignals)
         assertEquals(listOf("https://overpass.example.org/api/"), custom.endpoints.map { it.interpreterBase.toString() }, "no other server is asked instead")
+
+        // The address of the query itself, as some services publish it, is the same server (no «…/interpreter/interpreter»).
+        settings.value = AppSettings(endpoints = ProviderEndpoints.DEFAULT.copy(overpassUrl = "https://overpass.example.org/api/interpreter"))
+        runCurrent()
+        val written = assertIs<OverpassStaticSignalProvider>(registry.current().staticSignals)
+        assertEquals(listOf("https://overpass.example.org/api/"), written.endpoints.map { it.interpreterBase.toString() })
     }
 }

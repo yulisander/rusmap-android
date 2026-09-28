@@ -46,7 +46,10 @@ import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.SignalPhase
 import com.alex.rusmap.core.domain.model.SignalSourceStatus
 import com.alex.rusmap.core.domain.model.StaticSignal
+import com.alex.rusmap.core.domain.model.StaticSignalKind
 import com.alex.rusmap.core.domain.model.UnitSystem
+import com.alex.rusmap.core.domain.provider.ServerAttempt
+import com.alex.rusmap.core.domain.provider.ServerResult
 import com.alex.rusmap.core.domain.signal.SignalFreshness
 import com.alex.rusmap.core.domain.signal.SignalMarker
 import com.alex.rusmap.data.signals.SignalKeyStore
@@ -65,8 +68,9 @@ import kotlinx.coroutines.launch
 private const val TDATA_API_PAGE = "https://t-data.seoul.go.kr/dataprovide/trafficdataviewopenapi.do?data_id=10381"
 
 /**
- * What TalkBack reads for a countdown marker: the colour in words and the seconds left — under guidance as the signal
- * ahead, when browsing with the arm its approach comes from («подъезд с севера»).
+ * What TalkBack reads for a countdown marker: the colour in words and the seconds left (or that they are not known, when
+ * the source gives none) — under guidance as the signal ahead, when browsing with the arm its approach comes from
+ * («подъезд с севера»).
  */
 fun signalDescription(resources: Resources, marker: SignalMarker): String {
     val phase = resources.getString(
@@ -76,7 +80,8 @@ fun signalDescription(resources: Resources, marker: SignalMarker): String {
             SignalPhase.GREEN -> R.string.signal_phase_green
         },
     )
-    val seconds = resources.getQuantityString(R.plurals.signal_seconds, marker.secondsLeft, marker.secondsLeft)
+    val seconds = marker.secondsLeft?.let { resources.getQuantityString(R.plurals.signal_seconds, it, it) }
+        ?: resources.getString(R.string.signal_seconds_unknown)
     return if (marker.ahead) {
         resources.getString(R.string.signal_marker_description, phase, seconds)
     } else {
@@ -103,7 +108,9 @@ private const val AT_CENTER_METERS = 15.0
  * from the centre of the map, so that the lights read one after another can be told apart.
  */
 fun staticSignalDescription(resources: Resources, signal: StaticSignal, center: GeoPoint?, units: UnitSystem): String {
-    val what = resources.getString(R.string.signal_static_description)
+    val what = resources.getString(
+        if (signal.kind == StaticSignalKind.CROSSING) R.string.signal_static_crossing_description else R.string.signal_static_description,
+    )
     center ?: return what
     val meters = GeoMath.distanceMeters(center, signal.location)
     if (meters < AT_CENTER_METERS) return resources.getString(R.string.signal_static_at_center, what)
@@ -134,6 +141,7 @@ fun TrafficSignalsPage(
     dailyLimit: Int,
     onDailyLimit: (Int) -> Unit,
     onEnabled: (Boolean) -> Unit,
+    onRetryStatic: () -> Unit = {},
     onBack: () -> Unit,
 ) {
     val context = LocalContext.current
@@ -163,16 +171,7 @@ fun TrafficSignalsPage(
                 style = MaterialTheme.typography.bodyMedium,
             )
             InfoBanner(stringResource(R.string.signals_disclaimer), icon = Icons.Filled.Warning)
-            state.staticError?.let {
-                Text(
-                    stringResource(R.string.signals_static_error, errorMessage(resources, it)),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.error,
-                )
-            }
-            if (state.staticOrigin == DataOrigin.CACHED) {
-                Text(stringResource(R.string.signals_static_cached), style = MaterialTheme.typography.bodySmall)
-            }
+            StaticLayerDiagnostics(state, onRetry = onRetryStatic)
             state.lastAnswerMillis?.let {
                 Text(stringResource(R.string.signals_last_answer, formatDateTime(it)), style = MaterialTheme.typography.bodySmall)
             }
@@ -247,24 +246,88 @@ fun TrafficSignalsPage(
 }
 
 /**
- * What the two kinds of marker mean, shown on the settings page only (the map itself carries no text): the neutral
- * OpenStreetMap symbol and a countdown drawn as an example — labelled so, and never on the map.
+ * What the kinds of marker mean, shown on the settings page only (the map itself carries no text): the OpenStreetMap
+ * symbols (a traffic light, a signalised crossing: dark lenses and a «?»), and live markers drawn as examples — the lit
+ * lens with its seconds, and a phase without seconds — labelled so, and never on the map.
  */
 @Composable
 private fun SignalLegend() {
     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
         Text(stringResource(R.string.signals_legend_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-            Box(Modifier.width(36.dp), contentAlignment = Alignment.Center) { StaticSignalIcon() }
+            Box(Modifier.width(LEGEND_SYMBOL_WIDTH), contentAlignment = Alignment.Center) { StaticSignalIcon() }
             Text(stringResource(R.string.signals_legend_static), style = MaterialTheme.typography.bodyMedium)
         }
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            Box(Modifier.width(LEGEND_SYMBOL_WIDTH), contentAlignment = Alignment.Center) { StaticSignalIcon(kind = TrafficLightGlyph.Kind.CROSSING) }
+            Text(stringResource(R.string.signals_legend_crossing), style = MaterialTheme.typography.bodyMedium)
+        }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             val example = SignalMarker("example", GeoPoint(0.0, 0.0), SignalPhase.RED, 12, 0.0, 0.0)
-            Box(Modifier.width(36.dp), contentAlignment = Alignment.Center) {
+            Box(Modifier.width(LEGEND_SYMBOL_WIDTH), contentAlignment = Alignment.Center) {
                 SignalCountdownMarker(example, stringResource(R.string.signals_legend_live_example))
             }
             Text(stringResource(R.string.signals_legend_live), style = MaterialTheme.typography.bodyMedium)
         }
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            val example = SignalMarker("example", GeoPoint(0.0, 0.0), SignalPhase.YELLOW, null, 0.0, 0.0)
+            Box(Modifier.width(LEGEND_SYMBOL_WIDTH), contentAlignment = Alignment.Center) {
+                SignalCountdownMarker(example, stringResource(R.string.signals_legend_live_phase_only))
+            }
+            Text(stringResource(R.string.signals_legend_live_phase_only), style = MaterialTheme.typography.bodyMedium)
+        }
         Text(stringResource(R.string.signals_legend_modes), style = MaterialTheme.typography.bodySmall)
     }
+}
+
+private val LEGEND_SYMBOL_WIDTH = 48.dp
+
+/**
+ * What the OpenStreetMap layer did last: when, how many tiles (and how many from the device), how many lights, each
+ * server asked and its answer — so that «no lights» can be told from «no answer» — and a way to ask again.
+ */
+@Composable
+private fun StaticLayerDiagnostics(state: SignalsUiState, onRetry: () -> Unit) {
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text(stringResource(R.string.signals_diag_title), style = MaterialTheme.typography.titleSmall, modifier = Modifier.semantics { heading() })
+        staticStatusText(LocalResources.current, state.staticStatus)?.let { Text(it, style = MaterialTheme.typography.bodyMedium) }
+        val report = state.staticReport
+        if (report == null) {
+            Text(stringResource(R.string.signals_diag_none), style = MaterialTheme.typography.bodySmall)
+        } else {
+            Text(
+                stringResource(R.string.signals_diag_summary, formatDateTime(report.atMillis), report.tiles, report.tilesFromCache),
+                style = MaterialTheme.typography.bodySmall,
+            )
+            report.lights?.let { Text(stringResource(R.string.signals_diag_lights, it), style = MaterialTheme.typography.bodySmall) }
+            if (report.origin == DataOrigin.CACHED) Text(stringResource(R.string.signals_diag_cached), style = MaterialTheme.typography.bodySmall)
+            if ((report.error as? AppError.InvalidInput) != null) {
+                Text(stringResource(R.string.signals_diag_area), style = MaterialTheme.typography.bodySmall)
+            } else {
+                report.error?.let {
+                    Text(
+                        stringResource(R.string.signals_static_error, errorMessage(LocalResources.current, it)),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            }
+            report.attempts.forEach { attempt ->
+                Text(serverAttemptText(LocalResources.current, attempt), style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        TextButton(onClick = onRetry, enabled = state.enabled) { Text(stringResource(R.string.signals_diag_retry)) }
+    }
+}
+
+/** One server's answer to the last request, in words. */
+fun serverAttemptText(resources: Resources, attempt: ServerAttempt): String = when (val result = attempt.result) {
+    is ServerResult.Answered -> resources.getString(R.string.signals_diag_answered, attempt.host, attempt.durationMillis.toInt(), result.lights)
+    is ServerResult.HttpError -> resources.getString(R.string.signals_diag_http, attempt.host, result.code)
+    ServerResult.Busy -> resources.getString(R.string.signals_diag_busy, attempt.host)
+    ServerResult.Timeout -> resources.getString(R.string.signals_diag_timeout, attempt.host)
+    ServerResult.Unreachable -> resources.getString(R.string.signals_diag_unreachable, attempt.host)
+    is ServerResult.Waiting -> result.seconds?.let { resources.getString(R.string.signals_diag_waiting_seconds, attempt.host, it.toInt()) }
+        ?: resources.getString(R.string.signals_diag_waiting, attempt.host)
+    ServerResult.NotOverpass -> resources.getString(R.string.signals_diag_not_overpass, attempt.host)
 }

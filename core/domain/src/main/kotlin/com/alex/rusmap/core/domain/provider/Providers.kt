@@ -1,7 +1,9 @@
 package com.alex.rusmap.core.domain.provider
 
+import com.alex.rusmap.core.domain.error.AppError
 import com.alex.rusmap.core.domain.error.Outcome
 import com.alex.rusmap.core.domain.model.BoundingBox
+import com.alex.rusmap.core.domain.model.DataOrigin
 import com.alex.rusmap.core.domain.model.FeatureAvailability
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.IndoorBuilding
@@ -149,7 +151,48 @@ interface StaticSignalProvider {
      * so that a map moved a little already has them). The caller asks only for street-level areas.
      */
     suspend fun signalsIn(area: BoundingBox): Outcome<List<StaticSignal>>
+
+    /** What the last [signalsIn] did — servers asked and how they answered, tiles from the cache — for the settings. */
+    val lastReport: StaticSignalReport? get() = null
 }
+
+/** How one server answered a request for traffic lights. */
+sealed interface ServerResult {
+    /** An answer with this many lights (whole tiles). */
+    data class Answered(val lights: Int) : ServerResult
+
+    data class HttpError(val code: Int) : ServerResult
+
+    /** The server reported that it was overloaded (HTTP 429/504, or a timeout in its own answer). */
+    data object Busy : ServerResult
+
+    data object Timeout : ServerResult
+    data object Unreachable : ServerResult
+
+    /** Not asked: the server refused requests a little earlier and asked to wait. */
+    data class Waiting(val seconds: Long?) : ServerResult
+
+    /** An answer that is not an Overpass answer (e.g. a web page): a wrong address? */
+    data object NotOverpass : ServerResult
+}
+
+data class ServerAttempt(val host: String, val result: ServerResult, val durationMillis: Long)
+
+/** What one request for traffic lights did (see [StaticSignalProvider.lastReport]). */
+data class StaticSignalReport(
+    /** Wall-clock time of the request. */
+    val atMillis: Long,
+    /** Tiles of the area, and how many of them came from the caches (memory or disk) without asking. */
+    val tiles: Int,
+    val tilesFromCache: Int,
+    /** Servers asked, in order (empty when everything came from the caches). */
+    val attempts: List<ServerAttempt>,
+    /** Lights in the answer (whole tiles); null when there was none. */
+    val lights: Int?,
+    /** [DataOrigin.CACHED]: older tiles stood in for an answer that did not come. */
+    val origin: DataOrigin?,
+    val error: AppError?,
+)
 
 /** Street-level imagery (Roadview-like). */
 interface PanoramaProvider {

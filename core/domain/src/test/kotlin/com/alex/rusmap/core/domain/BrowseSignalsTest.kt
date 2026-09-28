@@ -9,6 +9,7 @@ import com.alex.rusmap.core.domain.model.SignalPhase
 import com.alex.rusmap.core.domain.model.SignalSite
 import com.alex.rusmap.core.domain.model.SignalSnapshot
 import com.alex.rusmap.core.domain.model.StaticSignal
+import com.alex.rusmap.core.domain.model.StaticSignalKind
 import com.alex.rusmap.core.domain.signal.SignalDisplayPolicy
 import com.alex.rusmap.core.domain.signal.SignalFreshness
 import com.alex.rusmap.core.domain.signal.StaticSignalPolicy
@@ -23,7 +24,7 @@ class BrowseSignalsTest {
     private val wall = 1_790_000_000_000L
     private val center = GeoPoint(37.5663, 126.9779)
 
-    private fun indication(site: String, at: GeoPoint, travel: Double, phase: SignalPhase, remaining: Long, movement: SignalMovement = SignalMovement.STRAIGHT) =
+    private fun indication(site: String, at: GeoPoint, travel: Double, phase: SignalPhase, remaining: Long?, movement: SignalMovement = SignalMovement.STRAIGHT) =
         SignalIndication(site, at, travel, movement, phase, remaining, observedAtMillis = wall)
 
     private fun pinned(vararg indications: SignalIndication) =
@@ -115,5 +116,82 @@ class BrowseSignalsTest {
             "N1 and N4 are at the live intersection",
         )
         assertFalse(live.single().ahead)
+    }
+
+    @Test
+    fun `vehicle lights from zoom 14, crossings from 16, and a crossing at a junction is left to its lights`() {
+        val junction = GeoMath.destination(center, 0.0, 200.0)
+        val lights = listOf(
+            StaticSignal("osm:N1", junction, StaticSignalKind.VEHICLE),
+            StaticSignal("osm:N2", GeoMath.destination(junction, 90.0, StaticSignalPolicy.JUNCTION_METERS - 5), StaticSignalKind.CROSSING),
+            StaticSignal("osm:N3", GeoMath.destination(junction, 90.0, StaticSignalPolicy.JUNCTION_METERS + 5), StaticSignalKind.CROSSING),
+            StaticSignal("osm:N4", GeoMath.destination(center, 180.0, 300.0), StaticSignalKind.CROSSING), // a crossing between junctions
+        )
+        val loaded = StaticSignalPolicy.withoutJunctionCrossings(lights)
+        assertEquals(listOf("osm:N1", "osm:N3", "osm:N4"), loaded.map { it.id }, "the crossing of the junction gives way to its lights")
+        assertTrue(StaticSignalPolicy.visible(loaded, 13.98, emptyList()).isEmpty(), "below 14")
+        assertEquals(listOf("osm:N1"), StaticSignalPolicy.visible(loaded, 13.995, emptyList()).map { it.id }, "14 as the camera may report it")
+        assertEquals(listOf("osm:N1"), StaticSignalPolicy.visible(loaded, 14.0, emptyList()).map { it.id }, "vehicle lights from 14")
+        assertEquals(listOf("osm:N1"), StaticSignalPolicy.visible(loaded, 15.9, emptyList()).map { it.id })
+        assertEquals(listOf("osm:N1", "osm:N3", "osm:N4"), StaticSignalPolicy.visible(loaded, 16.0, emptyList()).map { it.id }, "crossings from 16")
+        // A live countdown at the junction stands for its vehicle lights, not for the crossing's lights for pedestrians.
+        val live = SignalDisplayPolicy.approachMarkers(pinned(indication("J", junction, 0.0, SignalPhase.RED, 30_000)), junction, null, 17.0, 0)
+        assertEquals(listOf("osm:N3", "osm:N4"), StaticSignalPolicy.visible(loaded, 17.0, live).map { it.id })
+        assertEquals(lights.take(1), StaticSignalPolicy.withoutJunctionCrossings(lights.take(1)))
+
+        // A dense city: one pass over a grid of cells, not every pair — and the same answer as the slow way.
+        val many = (0 until 4_000).map { i ->
+            StaticSignal("osm:N$i", GeoMath.destination(center, (i * 37.0) % 360.0, 7.0 * (i % 400)), if (i % 3 == 0) StaticSignalKind.VEHICLE else StaticSignalKind.CROSSING)
+        }
+        val started = System.nanoTime()
+        val kept = StaticSignalPolicy.withoutJunctionCrossings(many)
+        assertTrue((System.nanoTime() - started) / 1_000_000 < 1_000, "grid, not pairs")
+        val vehicles = many.filter { it.kind == StaticSignalKind.VEHICLE }
+        val slow = many.filter { s -> s.kind == StaticSignalKind.VEHICLE || vehicles.none { GeoMath.distanceMeters(it.location, s.location) <= StaticSignalPolicy.JUNCTION_METERS } }
+        assertEquals(slow.map { it.id }, kept.map { it.id })
+    }
+
+    @Test
+    fun `the tiles of a map at zoom 14 stay within the limit on phones and tablets, wherever it is`() {
+        val places = listOf(GeoPoint(37.5553, 126.9731), GeoPoint(35.1580, 129.0600), GeoPoint(55.7608, 37.6272), GeoPoint(1.2900, 103.8500), GeoPoint(64.5, 40.5))
+        val screens = mapOf(
+            "phone" to (411.0 to 914.0),
+            "phone on its side" to (914.0 to 411.0),
+            "7-inch tablet" to (600.0 to 960.0),
+            "10-inch tablet" to (800.0 to 1280.0),
+            "10-inch tablet on its side" to (1280.0 to 800.0),
+        )
+        val worst = screens.mapValues { (_, size) ->
+            places.flatMap { p ->
+                // The centre slides across a whole tile: every way the map can sit on the grid.
+                (0 until 60).map { i ->
+                    val c = GeoPoint(p.latitude + i * 0.0004, p.longitude + i * 0.00041)
+                    Tiles.covering(Tiles.viewport(c, StaticSignalPolicy.MIN_ZOOM, size.first, size.second), StaticSignalPolicy.TILE_ZOOM).size
+                }
+            }.max()
+        }
+        assertTrue(worst.getValue("phone") <= 6 && worst.getValue("phone on its side") <= 6, "$worst")
+        assertTrue(worst.getValue("7-inch tablet") <= 9, "$worst")
+        assertTrue(worst.values.all { it <= StaticSignalPolicy.MAX_TILES }, "$worst")
+        // Zoom 13 on a phone would need more than a phone ever needs at 14.
+        assertTrue(Tiles.covering(Tiles.viewport(center, 13.0, 411.0, 914.0), StaticSignalPolicy.TILE_ZOOM).size > 6)
+        // The viewport is the map's own measure: 411 dp at zoom 14 in Seoul is about 1.56 km.
+        val box = Tiles.viewport(center, 14.0, 411.0, 914.0)
+        assertEquals(1_558.0, GeoMath.distanceMeters(GeoPoint(center.latitude, box.west), GeoPoint(center.latitude, box.east)), 15.0)
+    }
+
+    @Test
+    fun `a phase reported without a countdown is shown alone while fresh, never with seconds made up`() {
+        val crossing = GeoMath.destination(center, 0.0, 60.0)
+        val phaseOnly = pinned(indication("A", crossing, 0.0, SignalPhase.GREEN, remaining = null))
+        val marker = SignalDisplayPolicy.approachMarkers(phaseOnly, center, null, 17.0, 0).single()
+        assertEquals(SignalPhase.GREEN to null, marker.phase to marker.secondsLeft)
+        assertTrue(SignalDisplayPolicy.approachMarkers(phaseOnly, center, null, 17.0, SignalFreshness.TTL_MILLIS + 1).isEmpty(), "gone with the TTL")
+        // Lanes of one approach, one with a countdown: its seconds are shown.
+        val mixed = pinned(indication("A", crossing, 0.0, SignalPhase.RED, remaining = null), indication("A", crossing, 0.0, SignalPhase.RED, remaining = 9_000))
+        assertEquals(9, SignalDisplayPolicy.approachMarkers(mixed, center, null, 17.0, 0).single().secondsLeft)
+        // Phases that disagree: nothing, with or without countdowns.
+        val conflicting = pinned(indication("A", crossing, 0.0, SignalPhase.RED, remaining = null), indication("A", crossing, 0.0, SignalPhase.GREEN, remaining = null))
+        assertTrue(SignalDisplayPolicy.approachMarkers(conflicting, center, null, 17.0, 0).isEmpty())
     }
 }

@@ -37,11 +37,23 @@ data class SignalIndication(
     val observedAtMillis: Long,
 )
 
+/** What a traffic-light node of OpenStreetMap stands for. */
+enum class StaticSignalKind {
+    /** `highway=traffic_signals`: lights for vehicles, at a junction or at a crossing on the road. */
+    VEHICLE,
+
+    /**
+     * `crossing=traffic_signals` or `crossing:signals=yes` without `highway=traffic_signals`: a crossing with lights for
+     * pedestrians (the node is the crossing; lights for vehicles may be mapped apart or not at all).
+     */
+    CROSSING,
+}
+
 /**
- * A traffic light mapped in OpenStreetMap (`highway=traffic_signals`): where it stands — nothing about its colour or
- * timing, which OpenStreetMap does not know.
+ * A traffic light mapped in OpenStreetMap: where it stands and what it is for — nothing about its colour or timing,
+ * which OpenStreetMap does not know.
  */
-data class StaticSignal(val id: String, val location: GeoPoint)
+data class StaticSignal(val id: String, val location: GeoPoint, val kind: StaticSignalKind = StaticSignalKind.VEHICLE)
 
 /** A signalised intersection covered by a live source. */
 data class SignalSite(val id: String, val name: String?, val location: GeoPoint)

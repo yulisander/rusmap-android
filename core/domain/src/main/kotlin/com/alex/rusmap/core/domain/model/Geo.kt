@@ -13,6 +13,10 @@ data class BoundingBox(val south: Double, val west: Double, val north: Double, v
     operator fun contains(point: GeoPoint): Boolean =
         point.latitude in south..north && point.longitude in west..east
 
+    /** Whether [other] lies wholly inside this box. */
+    operator fun contains(other: BoundingBox): Boolean =
+        other.south >= south && other.north <= north && other.west >= west && other.east <= east
+
     fun expandedBy(fraction: Double): BoundingBox {
         val dLat = (north - south) * fraction
         val dLon = (east - west) * fraction

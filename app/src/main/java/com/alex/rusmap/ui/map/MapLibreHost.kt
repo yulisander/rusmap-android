@@ -4,6 +4,8 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.graphics.PointF
+import android.graphics.RectF
 import android.location.Location
 import android.util.Log
 import androidx.compose.foundation.layout.Box
@@ -39,9 +41,11 @@ import com.alex.rusmap.core.domain.model.CameraPosition
 import com.alex.rusmap.core.domain.model.GeoPoint
 import com.alex.rusmap.core.domain.model.LocationFix
 import com.alex.rusmap.core.domain.model.StaticSignal
+import com.alex.rusmap.core.domain.model.StaticSignalKind
 import com.alex.rusmap.core.domain.signal.SignalMarker
 import com.alex.rusmap.ui.signals.SignalMarkersOverlay
 import com.alex.rusmap.ui.signals.StaticSignalSemantics
+import org.maplibre.android.camera.CameraPosition as MlCameraPosition
 import org.maplibre.android.camera.CameraUpdateFactory
 import org.maplibre.android.geometry.LatLng
 import org.maplibre.android.geometry.LatLngBounds
@@ -54,7 +58,6 @@ import org.maplibre.android.maps.MapLibreMap
 import org.maplibre.android.maps.MapLibreMapOptions
 import org.maplibre.android.maps.MapView
 import org.maplibre.android.maps.Style
-import org.maplibre.android.camera.CameraPosition as MlCameraPosition
 
 /** Callbacks from the native map to the view models. */
 interface MapHostListener {
@@ -140,7 +143,8 @@ fun MapLibreHost(
                 val feature = runCatching {
                     m.queryRenderedFeatures(screen, MapOverlays.LAYER_RESULTS, MapOverlays.LAYER_FAVORITES)
                 }.getOrNull()?.firstOrNull { it.hasProperty(MapOverlays.PROP_ID) }
-                currentListener.onMapClick(latLng.toGeoPoint(), feature?.getStringProperty(MapOverlays.PROP_ID))
+                val id = feature?.getStringProperty(MapOverlays.PROP_ID) ?: staticSignalAt(m, screen, STATIC_TAP_SLACK_DP * density.density)
+                currentListener.onMapClick(latLng.toGeoPoint(), id)
                 true
             }
             m.addOnMapLongClickListener { latLng ->
@@ -503,3 +507,23 @@ private fun LocationFix.toAndroidLocation(): Location = Location("rusmap").apply
     bearingDegrees?.let { bearing = it }
     speedMetersPerSecond?.let { speed = it }
 }
+
+/** A small symbol is hard to hit: a tap this close to an OpenStreetMap light still finds it. */
+private const val STATIC_TAP_SLACK_DP = 12f
+
+/**
+ * The OpenStreetMap light symbol under a tap at [screen] (within [slackPx]), as a feature id of [StaticSignalFeature]: one
+ * light, or a symbol that stands for several ([StaticSignalFeature.clusterIdOf]).
+ */
+private fun staticSignalAt(m: MapLibreMap, screen: PointF, slackPx: Float): String? {
+    val box = RectF(screen.x - slackPx, screen.y - slackPx, screen.x + slackPx, screen.y + slackPx)
+    val layers = listOf(MapOverlays.LAYER_STATIC_SIGNALS to StaticSignalKind.VEHICLE, MapOverlays.LAYER_STATIC_CROSSINGS to StaticSignalKind.CROSSING)
+    for ((layer, kind) in layers) {
+        val feature = runCatching { m.queryRenderedFeatures(box, layer) }.getOrNull()?.firstOrNull() ?: continue
+        if (feature.hasProperty(MapOverlays.PROP_ID)) return feature.getStringProperty(MapOverlays.PROP_ID)
+        val count = runCatching { feature.getNumberProperty("point_count")?.toInt() }.getOrNull() ?: continue
+        return StaticSignalFeature.clusterIdOf(kind, count)
+    }
+    return null
+}
+

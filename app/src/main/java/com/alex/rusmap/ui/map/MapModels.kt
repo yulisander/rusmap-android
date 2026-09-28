@@ -125,6 +125,8 @@ data class MapUiState(
     val currentLocation: LocationFix? = null,
     val followMode: FollowMode = FollowMode.NONE,
     val sheet: PlaceSheet? = null,
+    /** A tapped OpenStreetMap light: what it is, and that its colour and seconds are not known. */
+    val signalInfo: StaticSignalTap? = null,
     val results: ResultsState? = null,
     val favoriteMarkers: List<FavoriteMarker> = emptyList(),
     val measure: MeasureState? = null,

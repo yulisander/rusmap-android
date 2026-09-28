@@ -27,8 +27,8 @@ android {
         applicationId = "com.alex.rusmap"
         minSdk = 26
         targetSdk = 37
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.2.1"
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         buildConfigField("String", "PROVIDER_CONTACT", "\"${providerContact.replace("\"", "")}\"")
         buildConfigField("String", "SIGNAL_API_KEY", "\"${signalApiKey.filter { it.code in 0x21..0x7e && it != '"' && it != '\\' }}\"")
@@ -125,6 +125,8 @@ tasks.withType<Test>().configureEach {
         layout.buildDirectory.dir("robolectric-android-all").get().asFile.absolutePath,
     )
     systemProperty("robolectric.logging.enabled", "false")
+    // Golden images of the map symbols (src/test/resources/golden) are written anew with -Prusmap.recordGoldens=true.
+    systemProperty("rusmap.recordGoldens", providers.gradleProperty("rusmap.recordGoldens").getOrElse("false"))
 }
 
 dependencies {

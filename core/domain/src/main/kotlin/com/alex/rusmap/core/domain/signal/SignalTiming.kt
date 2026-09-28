@@ -10,8 +10,11 @@ import com.alex.rusmap.core.domain.model.SignalPhase
 import com.alex.rusmap.core.domain.model.SignalSite
 import com.alex.rusmap.core.domain.model.SignalSnapshot
 import com.alex.rusmap.core.domain.model.StaticSignal
+import com.alex.rusmap.core.domain.model.StaticSignalKind
 import kotlin.math.abs
 import kotlin.math.ceil
+import kotlin.math.cos
+import kotlin.math.floor
 
 /**
  * A received indication pinned to the device's monotonic clock: its age and the time left in its phase are counted on
@@ -102,8 +105,11 @@ data class SignalMarker(
     val intersectionId: String,
     val location: GeoPoint,
     val phase: SignalPhase,
-    /** Whole seconds left, rounded up (shows 1 during the last second, then the marker disappears). */
-    val secondsLeft: Int,
+    /**
+     * Whole seconds left, rounded up (shows 1 during the last second, then the marker disappears); null when the source
+     * reports the phase without a countdown — then only the lit lens is shown, while the report is fresh.
+     */
+    val secondsLeft: Int?,
     val distanceMeters: Double,
     /** Direction of travel of the approach it belongs to (degrees from north): where the marker is drawn. */
     val travelBearingDegrees: Double,
@@ -184,17 +190,23 @@ object SignalDisplayPolicy {
     }
 
     /**
-     * The countdown of one approach from its indications: one phase, countdowns that agree, time left — else nothing
-     * (never a guess between two phases, never a next phase after this one ran out).
+     * The marker of one approach from its indications: one phase, and the seconds left where the source gives them —
+     * countdowns that agree and have not run out — else nothing (never a guess between two phases, never a next phase
+     * after this one ran out). Without any countdown the phase alone is shown while it is fresh, with no seconds.
      */
     private fun approachMarker(id: String, location: GeoPoint, approach: List<TimedIndication>, now: Long, distance: Double, ahead: Boolean): SignalMarker? {
         val travel = approach.firstOrNull()?.indication?.travelBearingDegrees ?: return null
         val phase = approach.map { it.indication.phase }.distinct().singleOrNull() ?: return null
-        val remaining = approach.map { it.remainingAt(now) ?: return null }
-        if (remaining.max() - remaining.min() > MAX_DISAGREEMENT_MILLIS) return null
-        val left = remaining.min()
-        if (left <= 0) return null
-        return SignalMarker(id, location, phase, ceil(left / 1000.0).toInt(), distance, travel, ahead)
+        val remaining = approach.mapNotNull { it.remainingAt(now) }
+        val seconds = if (remaining.isEmpty()) {
+            null
+        } else {
+            if (remaining.max() - remaining.min() > MAX_DISAGREEMENT_MILLIS) return null
+            val left = remaining.min()
+            if (left <= 0) return null
+            ceil(left / 1000.0).toInt()
+        }
+        return SignalMarker(id, location, phase, seconds, distance, travel, ahead)
     }
 
     /** Browsing the map (no guidance): live countdowns from this zoom on. */
@@ -262,26 +274,78 @@ object SignalDisplayPolicy {
 
 /**
  * Traffic lights from OpenStreetMap: positions only. They are asked for by fixed tiles of [TILE_ZOOM] (cacheable, a few
- * per street-level map) and shown from [MIN_ZOOM] on — all those loaded, a little beyond the map, so that panning finds
- * them in place; where a live countdown of an intersection is shown, its static lights within [DEDUP_METERS] give way.
+ * per close city map) and shown — all those loaded, a little beyond the map, so that panning finds them in place — for
+ * vehicles from [MIN_ZOOM], signalised pedestrian crossings from [CROSSING_MIN_ZOOM] (those at a junction with mapped
+ * vehicle lights are left to them, see [withoutJunctionCrossings]); where a live countdown of an intersection is shown,
+ * its static vehicle lights within [DEDUP_METERS] give way (a crossing's lights for pedestrians stay).
  */
 object StaticSignalPolicy {
-    const val MIN_ZOOM = 15.0
+    /** Vehicle lights from this zoom on: a close city map, the streets of a district. */
+    const val MIN_ZOOM = 14.0
+
+    /** Signalised pedestrian crossings from this zoom on: there are many, and they matter at street level. */
+    const val CROSSING_MIN_ZOOM = 16.0
+
+    /** From this zoom on (below [MIN_ZOOM]) the map says that it must be zoomed in; farther out it says nothing. */
+    const val STATUS_MIN_ZOOM = 12.0
+
     const val TILE_ZOOM = 14
 
-    /** A map needing more tiles than this is not street level: nothing is asked. */
-    const val MAX_TILES = 6
+    /**
+     * A map needing more tiles than this is too wide: nothing is asked. At zoom z a [TILE_ZOOM] tile is 512·2^(z−14) dp
+     * wide, so a W × H dp map at zoom 14 touches at most (⌈W/512⌉ + 1) · (⌈H/512⌉ + 1) tiles: 6 on a phone (411 × 914 dp),
+     * 9 on a 7" tablet (600 × 960), 12 on a 10" tablet (800 × 1280, upright or on its side) — whatever the latitude.
+     */
+    const val MAX_TILES = 12
 
     /** How long the map must rest before its area is asked about. */
     const val DEBOUNCE_MILLIS = 500L
 
     const val DEDUP_METERS = 60.0
 
+    /** A signalised crossing this close to vehicle lights belongs to their junction: those lights stand for it. */
+    const val JUNCTION_METERS = 30.0
+
+    /** What to draw at [zoom] of the loaded lights (see [withoutJunctionCrossings]), giving way to [live] countdowns. */
     fun visible(signals: List<StaticSignal>, zoom: Double, live: List<SignalMarker>): List<StaticSignal> {
         if (!ZoomThreshold.reached(zoom, MIN_ZOOM)) return emptyList()
+        val crossings = ZoomThreshold.reached(zoom, CROSSING_MIN_ZOOM)
         val liveAt = live.map { it.location }.distinct()
-        return signals.filter { signal -> liveAt.none { GeoMath.distanceMeters(it, signal.location) <= DEDUP_METERS } }
+        return signals.filter { signal ->
+            when (signal.kind) {
+                // A live countdown stands for the vehicle lights of its intersection…
+                StaticSignalKind.VEHICLE -> liveAt.none { GeoMath.distanceMeters(it, signal.location) <= DEDUP_METERS }
+                // …not for a crossing's lights for pedestrians, which stay.
+                StaticSignalKind.CROSSING -> crossings
+            }
+        }
     }
+
+    /**
+     * The loaded lights without the crossings of junctions whose vehicle lights are mapped (within [JUNCTION_METERS]):
+     * one junction, one kind of symbol. Done once per answer (a grid of cells about [JUNCTION_METERS] wide), not per frame.
+     */
+    fun withoutJunctionCrossings(signals: List<StaticSignal>): List<StaticSignal> {
+        val vehicles = signals.filter { it.kind == StaticSignalKind.VEHICLE }
+        if (vehicles.isEmpty() || vehicles.size == signals.size) return signals
+        // One cell size for all (a degree of longitude is shortest at the highest latitude): every cell is at least
+        // JUNCTION_METERS wide, so the lights near a crossing are in its cell or the eight around it.
+        val cellLat = JUNCTION_METERS / METERS_PER_DEGREE
+        val cellLon = cellLat / cos(Math.toRadians(signals.maxOf { abs(it.location.latitude) })).coerceAtLeast(0.01)
+        fun key(point: GeoPoint) = floor(point.latitude / cellLat).toLong() to floor(point.longitude / cellLon).toLong()
+        val grid = vehicles.groupBy { key(it.location) }
+        return signals.filter { signal ->
+            if (signal.kind == StaticSignalKind.VEHICLE) return@filter true
+            val (row, column) = key(signal.location)
+            (row - 1..row + 1).none { r ->
+                (column - 1..column + 1).any { c ->
+                    grid[r to c].orEmpty().any { GeoMath.distanceMeters(it.location, signal.location) <= JUNCTION_METERS }
+                }
+            }
+        }
+    }
+
+    private const val METERS_PER_DEGREE = 111_320.0
 }
 
 /**

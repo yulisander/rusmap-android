@@ -28,6 +28,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalResources
 import androidx.compose.ui.platform.LocalWindowInfo
@@ -48,9 +49,9 @@ import com.alex.rusmap.core.domain.model.LabelLanguage
 import com.alex.rusmap.core.domain.model.MapStyleChoice
 import com.alex.rusmap.core.domain.model.Place
 import com.alex.rusmap.core.domain.model.Route
+import com.alex.rusmap.core.domain.model.ShortcutKind
 import com.alex.rusmap.core.domain.model.SignalSourceStatus
 import com.alex.rusmap.core.domain.model.StaticSignal
-import com.alex.rusmap.core.domain.model.ShortcutKind
 import com.alex.rusmap.core.domain.model.TravelMode
 import com.alex.rusmap.core.domain.model.UnitSystem
 import com.alex.rusmap.core.domain.model.Waypoint
@@ -84,6 +85,7 @@ import com.alex.rusmap.ui.map.RouteOverlay
 import com.alex.rusmap.ui.map.ScaleBar
 import com.alex.rusmap.ui.map.SearchAreaOverlay
 import com.alex.rusmap.ui.map.SearchBarButton
+import com.alex.rusmap.ui.map.StaticSignalFeature
 import com.alex.rusmap.ui.map.StyleSpec
 import com.alex.rusmap.ui.map.StyleState
 import com.alex.rusmap.ui.map.WaypointKind
@@ -113,6 +115,9 @@ import com.alex.rusmap.ui.route.geometry
 import com.alex.rusmap.ui.search.PickTarget
 import com.alex.rusmap.ui.search.SearchActions
 import com.alex.rusmap.ui.search.SearchPurpose
+import com.alex.rusmap.ui.signals.SignalLayerStatusChip
+import com.alex.rusmap.ui.signals.StaticLayerStatus
+import com.alex.rusmap.ui.signals.StaticSignalCard
 import com.alex.rusmap.ui.signals.signalDescription
 import com.alex.rusmap.ui.signals.staticSignalDescription
 
@@ -276,10 +281,13 @@ private fun BottomCorner(
     onOpenLicenses: () -> Unit,
     /** Top edge (in root coordinates) of the scale bar and attribution, to know how much map they cover. */
     onChromeTop: (Float) -> Unit = {},
+    /** A status over the scale bar (the traffic-light layer's chip). */
+    status: @Composable () -> Unit = {},
     controls: @Composable () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp), verticalAlignment = Alignment.Bottom) {
         Column(Modifier.onGloballyPositioned { onChromeTop(it.boundsInRoot().top) }, verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            status()
             ScaleBar(state.metersPerPixel, state.settings.unitSystem)
             // An offline package carries its own attribution (the user is responsible for the data's licence).
             val packageAttribution = (state.style as? StyleState.Package)?.pkg?.let { pkg ->
@@ -290,6 +298,13 @@ private fun BottomCorner(
         Spacer(Modifier.weight(1f))
         controls()
     }
+}
+
+/** What the traffic-light chip and card on the map can do besides moving the map. */
+interface SignalLayerActions {
+    fun enable()
+    fun retry()
+    fun openSettings()
 }
 
 /**
@@ -307,10 +322,13 @@ fun MapTabOverlay(
     panelsInPane: Boolean = false,
     /** Heights of the map covered by the search bar/chips (top) and the card or results with the attribution (bottom). */
     onObscuredChange: (top: Dp, bottom: Dp) -> Unit = { _, _ -> },
+    /** The OpenStreetMap traffic-light layer's state, said in a chip over the scale bar. */
+    signalStatus: StaticLayerStatus = StaticLayerStatus.Hidden,
+    signalActions: SignalLayerActions? = null,
 ) {
     // Search results and category results are fitted between the search bar/chips and the panel below.
     val tracker = remember { ObscuredTracker() }
-    val panelShown = !panelsInPane && (state.sheet != null || state.results != null || state.measure != null)
+    val panelShown = !panelsInPane && (state.sheet != null || state.results != null || state.measure != null || state.signalInfo != null)
     ReportObscured(tracker, topShown = true, panelShown = panelShown, onChange = onObscuredChange)
     Box(Modifier.fillMaxSize().obscuredArea(tracker)) {
         Column(
@@ -339,7 +357,20 @@ fun MapTabOverlay(
             }
         }
         Column(Modifier.align(Alignment.BottomCenter).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
-            BottomCorner(state, onOpenLicenses, onChromeTop = tracker::onChromeTop) {
+            val chip: @Composable () -> Unit = {
+                // Not over an open card, results or measuring: those have the user's attention (and the bottom of the map).
+                if (signalActions != null && !panelShown && !state.pickingOnMap) {
+                    SignalLayerStatusChip(
+                        status = signalStatus,
+                        onEnable = signalActions::enable,
+                        onZoomIn = vm::zoomInForSignals,
+                        onRetry = signalActions::retry,
+                        onOpenSettings = signalActions::openSettings,
+                        modifier = Modifier.widthIn(max = 290.dp),
+                    )
+                }
+            }
+            BottomCorner(state, onOpenLicenses, onChromeTop = tracker::onChromeTop, status = chip) {
                 MapControlColumn(
                     bearing = state.camera.bearing,
                     tilted = state.camera.tilt > 1.0,
@@ -372,8 +403,17 @@ private fun MapPanels(state: MapUiState, vm: MapViewModel, placeActions: PlaceAc
     val sheet = state.sheet
     val results = state.results
     val measure = state.measure
+    val signal = state.signalInfo
+    val context = LocalContext.current
     when {
         measure != null -> MeasurePanel(measure, state.settings.unitSystem, vm::undoMeasurePoint, vm::stopMeasure, modifier)
+        signal != null -> StaticSignalCard(
+            tap = signal,
+            onClose = vm::closeSignalInfo,
+            onZoom = { vm.zoomToSignals(signal) },
+            onOpenOsm = { node -> ExternalActions.openWeb(context, StaticSignalFeature.osmUrl(node)) },
+            modifier = modifier,
+        )
         sheet != null -> PlaceCard(
             sheet = sheet,
             settings = state.settings,

@@ -127,7 +127,8 @@ class SignalTimingTest {
         assertTrue(SignalDisplayPolicy.markers(disagreeing, user, 0.0, 17.0, 0).isEmpty(), "two countdowns that disagree")
         val agreeing = timed(indication(cross, remaining = 10_000, id = "A"), indication(cross, remaining = 10_400, id = "A"))
         assertEquals(10, SignalDisplayPolicy.markers(agreeing, user, 0.0, 17.0, 0).single().secondsLeft, "lanes of one approach agree: the smaller")
-        assertTrue(SignalDisplayPolicy.markers(timed(indication(cross, remaining = null)), user, 0.0, 17.0, 0).isEmpty(), "no countdown")
+        val phaseOnly = SignalDisplayPolicy.markers(timed(indication(cross, remaining = null)), user, 0.0, 17.0, 0).single()
+        assertEquals(SignalPhase.RED to null, phaseOnly.phase to phaseOnly.secondsLeft, "no countdown: the lit phase alone, no seconds")
         assertTrue(SignalDisplayPolicy.markers(timed(indication(ahead(150.0, 180.0))), user, 0.0, 17.0, 0).isEmpty(), "behind the user")
         assertTrue(SignalDisplayPolicy.markers(timed(indication(ahead(900.0))), user, 0.0, 17.0, 0).isEmpty(), "too far")
     }

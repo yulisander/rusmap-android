@@ -1,6 +1,7 @@
 package com.alex.rusmap.data
 
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.stringPreferencesKey
 import com.alex.rusmap.core.domain.model.AppSettings
@@ -42,4 +43,22 @@ class SettingsRepositoryTest {
         repo.saveCamera(camera)
         assertEquals(camera.sanitized(), repo.lastCamera())
     }
+
+    @Test
+    fun `an update keeps the traffic-light switch as the user left it`() = runTest {
+        // Written by 0.1.0/0.2.0 as the user left it: the same key, read by this version.
+        val off = PreferenceDataStoreFactory.create(scope = backgroundScope, produceFile = { tmp.newFile("off.preferences_pb").also { it.delete() } })
+        off.edit { it[booleanPreferencesKey("traffic_signals")] = false }
+        assertEquals(false, DataStoreSettingsRepository(off).settings.first().trafficSignals, "an opt-out is kept, never reset")
+        val on = PreferenceDataStoreFactory.create(scope = backgroundScope, produceFile = { tmp.newFile("on.preferences_pb").also { it.delete() } })
+        on.edit { it[booleanPreferencesKey("traffic_signals")] = true }
+        assertEquals(true, DataStoreSettingsRepository(on).settings.first().trafficSignals)
+        val never = PreferenceDataStoreFactory.create(scope = backgroundScope, produceFile = { tmp.newFile("never.preferences_pb").also { it.delete() } })
+        never.edit { it[stringPreferencesKey("theme")] = "DARK" }
+        assertEquals(true, DataStoreSettingsRepository(never).settings.first().trafficSignals, "never touched: on")
+        // Switched on again from the map's chip: stored under the same key.
+        DataStoreSettingsRepository(off).update { it.copy(trafficSignals = true) }
+        assertEquals(true, off.data.first()[booleanPreferencesKey("traffic_signals")])
+    }
 }
+

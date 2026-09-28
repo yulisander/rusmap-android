@@ -39,4 +39,23 @@ object Tiles {
         val se = tileOf(GeoPoint(area.south, area.east), zoom)
         return (nw.y..se.y).flatMap { y -> (nw.x..se.x).map { x -> Tile(zoom, x, y) } }
     }
+
+    /**
+     * The area a map of [widthDp] × [heightDp] shows around [center] at [zoom] (MapLibre: a tile is 512 dp at its own
+     * zoom). For checking tile limits against screen sizes.
+     */
+    fun viewport(center: GeoPoint, zoom: Double, widthDp: Double, heightDp: Double): BoundingBox {
+        val worldDp = 512.0 * Math.pow(2.0, zoom)
+        val lat = Math.toRadians(center.latitude.coerceIn(-MAX_LATITUDE, MAX_LATITUDE))
+        val x = (center.longitude + 180.0) / 360.0 * worldDp
+        val y = (1 - ln(tan(lat) + 1 / kotlin.math.cos(lat)) / PI) / 2 * worldDp
+        fun lon(px: Double) = px / worldDp * 360.0 - 180.0
+        fun latOf(py: Double) = Math.toDegrees(atan(sinh(PI * (1 - 2.0 * py / worldDp))))
+        return BoundingBox(
+            south = latOf(y + heightDp / 2),
+            west = lon(x - widthDp / 2),
+            north = latOf(y - heightDp / 2),
+            east = lon(x + widthDp / 2),
+        )
+    }
 }
