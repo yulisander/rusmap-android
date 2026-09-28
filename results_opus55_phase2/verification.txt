@@ -1,0 +1,378 @@
+RusMap — фаза 2 «светофоры в обычном режиме и видимые границы» (Claude Opus 5.5, max effort), 2026-09-28
+Ветка feature/opus55-map-ui-poi-signals, база b163c66. Все команды — из /mnt/storage500/hermes/claude-workspaces/rusmap-android после `source scripts/env.sh`
+(JDK 17.0.20.1, Gradle 9.7.1, AGP 9.4.1, Kotlin 2.4.20, MapLibre Android 13.6.1, build-tools 36.0.0). Логи — .autonomous/
+(локально, вне Git). Gradle и эмулятор не работали одновременно; хост общий с другой сессией (свой эмулятор и Gradle),
+поэтому у эмулятора RusMap свой adb-сервер (порт 5143) и порт 5590.
+
+=====================================================================================================================
+1. Исследование реальных данных
+=====================================================================================================================
+
+Стили OpenFreeMap (фикстуры core/data/src/test/resources/fixtures/openfreemap_{liberty,dark}.json), source-layer boundary:
+  Liberty: boundary_3 (admin 3–6, z5+, hsl(0,0%,70%) пунктир), boundary_2 (admin 2, без морских/спорных,
+           hsl(248,1%,41%), ширина 1–3, прозрачность 0,4 на z0 → 1 на z4), boundary_disputed (пунктир); морские скрыты.
+  Dark:    boundary_state (admin 4, hsl(0,0%,21%)), boundary_country_z0-4 (maxzoom 5) и boundary_country_z5-
+           (hsl(0,0%,23%) на фоне rgb(12,12,12)).
+  Контраст страны с сушей: Liberty 5,1:1 вблизи и 1,7:1 на обзорных масштабах; Dark 1,74:1; регионы/страны в Dark 1,08:1.
+  RusMap: день #7A2E8E / суша #EEEAE2 — 6,7:1 (ореол #FFFFFF 8,1:1), ночь #E596EE / #1D2227 — 7,6:1 (ореол 9,1:1);
+  регионы 2,5:1 / 3,6:1 — слабее.
+  Порядок слоёв: первый символьный слой Dark — water_name, ниже всех дорог; Liberty — road_one_way_arrow, ниже мостов.
+Overpass API (User-Agent без личных данных, с паузами):
+  node["highway"="traffic_signals"](37.560,126.970,37.570,126.985) -> 18 узлов; crossing=traffic_signals там же -> 29
+  (по заданию не показываются); (55.750,37.600,55.760,37.625) -> 27; кадр телефона z17 у Сеульского вокзала
+  (37.5553,126.9731) и у Лубянки (55.7608,37.6272) -> по 17. Записанный ответ (2 узла у мэрии) — фикстура
+  overpass_traffic_signals_seoul_city_hall.json. overpass-api.de в тот день отвечал 504/ошибкой диспетчера, z./lz4. — да.
+T-DATA: настоящего ключа нет — живые секунды end-to-end не проверялись.
+
+=====================================================================================================================
+2. Регрессионный тест падения NetworkOnMainThreadException (HttpGateway)
+=====================================================================================================================
+
+Эмулятор, первый прогон со слоем OSM (visual-1): 2 × «FATAL EXCEPTION: main android.os.NetworkOnMainThreadException»
+в HttpGateway.read — Overpass закрывает соединение после ответа, дочитывание тела шло в главном потоке.
+Исправление: HttpGateway читает кэш и ответ на IO-диспетчере. Тест «the answer is read off the caller's thread, also
+when the server closes the connection» (MockWebServer, Connection: close, вызов из newSingleThreadContext("caller")):
+$ (HttpGateway.kt из HEAD) ./gradlew :core:data:test --tests com.alex.rusmap.core.data.HttpGatewayTest
+  -> 9 tests completed, 1 failed: java.lang.AssertionError: read on caller          (старый код падает по нужной причине)
+$ (исправленный HttpGateway.kt) ./gradlew :core:data:test
+  -> 101 tests, 0 failures                                                         (новый код проходит)
+Повторные прогоны на эмуляторе (visual-2, visual-3, итоговый): 0 строк crash-буфера, 0 FATAL/ANR.
+
+
+=====================================================================================================================
+3. Итоговая проверка с нуля (.autonomous/opus55p2/tools/final-gate2.sh)
+=====================================================================================================================
+
+$ ./gradlew --no-daemon clean
+$ ./gradlew --no-daemon --no-build-cache testDebugUnitTest
+$ ./gradlew --no-daemon --no-build-cache lintDebug assembleDebug
+$ ./gradlew --no-daemon --no-build-cache assembleRelease
+$ проверка DEX: строки флага отладочной подделки, имена её перекрёстков, имя класса (в debug они должны быть — контроль)
+start 16:14:14 HEAD b163c66 dirty=48
+clean-exit=0 16:15:08
+test-exit=0 16:19:45
+lint-assemble-exit=0 16:24:12
+release-exit=0 16:30:02
+from-cache-or-up-to-date test tasks: 3
+tests app: 199 failures 0 skipped 0 stale-files 0
+tests core/domain: 84 failures 0 skipped 0 stale-files 0
+tests core/data: 103 failures 0 skipped 0 stale-files 0
+tests total 386
+lint {'Hint': 1} [('AndroidGradlePluginVersion', 'Hint')]
+apk app/build/outputs/apk/debug/app-debug.apk 3b9c289228e12ec21863c6cb1487463aac0152693ede9da2650bdbc89c6a86d0 52466592 abis ['arm64-v8a', 'armeabi-v7a', 'x86_64'] flag-in-dex:True names-in-dex:True class-in-dex:True
+apk app/build/outputs/apk/release/app-release-unsigned.apk 01a7a32ccd474274484f153ca532a79e1fef517a78de0446326023bc73e07289 32549017 abis ['arm64-v8a', 'armeabi-v7a', 'x86_64'] flag-in-dex:False names-in-dex:False class-in-dex:False
+done 16:30:04
+
+Проверено дерево, закоммиченное затем как 4084110 (после старта проверки менялись только PRIVACY.md и PROVIDERS.md —
+документация, в сборку не входит). Первый прогон той же проверки (15:17–15:49, до правки формулировки «один запрос —
+один перекрёсток впереди» в двух строках интерфейса) дал те же 386 тестов без падений и тот же результат lint и DEX;
+проверка повторена целиком, чтобы итоговые APK соответствовали проверенному коду.
+Тестовые задачи :core:domain:test, :core:data:test, :app:testDebugUnitTest выполнены (не UP-TO-DATE/FROM-CACHE; 3 такие
+строки в логе — служебные задачи без тестов: preDebugUnitTestBuild, testFixturesClasses, testClasses).
+
+=====================================================================================================================
+4. Release arm64 и подпись тем же сертификатом
+=====================================================================================================================
+
+$ ./gradlew --no-daemon assembleRelease -Prusmap.abiFilter=arm64-v8a
+arm64 unsigned sha256 312ed606ed574009a4d5b5b0a596614b934709df934b73dda9126ba9a7586f65
+arm64 lib/ ABIs: ['arm64-v8a']
+arm64 DEX identical to the gate release (universal): True
+flag "debug-fake-traffic-signals": release arm64 False, debug (control) True
+names "Тестовый перекрёсток": release arm64 False, debug (control) True
+class FakeTrafficSignals: release arm64 False, debug (control) True
+OSM layer present in release (Overpass query "traffic_signals"): True
+
+$ .autonomous/opus55p2/tools/sign.sh <unsigned> <signed>   # zipalign -p 4; apksigner v2+v3+v4, debug.keystore тулчейна
+--- arm64 ---
+--- zipalign -c -p 4
+aligned: yes
+--- apksigner verify (with v4 signature file)
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): true
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: 4f8a8c0ad6881bf753942f9269b5a17d4fbb7fed6c368266a9258389937a4a36
+Signer #1 certificate SHA-1 digest: de025fdf31c3d1e1a64083c1fd0bacf1019fe050
+Signer #1 certificate MD5 digest: 3bfa4c25aae3eb83e777f5ac827f53ca
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: ab549954471eb3651cc0245cb132ce4e66d9aa988fb4617aaa92b523c7d89264
+Signer #1 public key SHA-1 digest: 0da41dc98b1f7550a1cbe4dbeb84cfd48112840d
+Signer #1 public key MD5 digest: 1043e38b8ccd44ccaeab2b791119c909
+--- aapt badging
+package: name='com.alex.rusmap' versionCode='2' versionName='0.2.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'
+sdkVersion:'26'
+targetSdkVersion:'37'
+native-code: 'arm64-v8a'
+--- sha256 / bytes
+ebfe8865e91731dcd599eefa3c9d61af5b286c49048bf971a190c700a32eaa36  .autonomous/opus55p2/final/RusMap-opus55-phase2-release-arm64.apk
+951c1374eacb4a10753f0f9580a92b33b35051f7cc8ada338c4844adebd8e80e  .autonomous/opus55p2/final/RusMap-opus55-phase2-release-arm64.apk.idsig
+13352240 .autonomous/opus55p2/final/RusMap-opus55-phase2-release-arm64.apk
+112003 .autonomous/opus55p2/final/RusMap-opus55-phase2-release-arm64.apk.idsig
+
+--- universal (для эмулятора x86_64 и проверки обновления) ---
+--- zipalign -c -p 4
+aligned: yes
+--- apksigner verify (with v4 signature file)
+Verifies
+Verified using v1 scheme (JAR signing): false
+Verified using v2 scheme (APK Signature Scheme v2): true
+Verified using v3 scheme (APK Signature Scheme v3): true
+Verified using v3.1 scheme (APK Signature Scheme v3.1): false
+Verified using v4 scheme (APK Signature Scheme v4): true
+Verified for SourceStamp: false
+Number of signers: 1
+Signer #1 certificate DN: C=US, O=Android, CN=Android Debug
+Signer #1 certificate SHA-256 digest: 4f8a8c0ad6881bf753942f9269b5a17d4fbb7fed6c368266a9258389937a4a36
+Signer #1 certificate SHA-1 digest: de025fdf31c3d1e1a64083c1fd0bacf1019fe050
+Signer #1 certificate MD5 digest: 3bfa4c25aae3eb83e777f5ac827f53ca
+Signer #1 key algorithm: RSA
+Signer #1 key size (bits): 2048
+Signer #1 public key SHA-256 digest: ab549954471eb3651cc0245cb132ce4e66d9aa988fb4617aaa92b523c7d89264
+Signer #1 public key SHA-1 digest: 0da41dc98b1f7550a1cbe4dbeb84cfd48112840d
+Signer #1 public key MD5 digest: 1043e38b8ccd44ccaeab2b791119c909
+--- aapt badging
+package: name='com.alex.rusmap' versionCode='2' versionName='0.2.0' platformBuildVersionName='17' platformBuildVersionCode='37' compileSdkVersion='37' compileSdkVersionCodename='17'
+sdkVersion:'26'
+targetSdkVersion:'37'
+native-code: 'arm64-v8a' 'armeabi-v7a' 'x86_64'
+--- sha256 / bytes
+1b97123affaced56099ad7bda3553f38f457e2ee6ffb4a2dd39ee1dd27611eaa  .autonomous/opus55p2/final/RusMap-opus55-phase2-release-universal.apk
+611099b4dd1650e4e719a747943db1549f52b8d278555863db2299937411f630  .autonomous/opus55p2/final/RusMap-opus55-phase2-release-universal.apk.idsig
+32554789 .autonomous/opus55p2/final/RusMap-opus55-phase2-release-universal.apk
+263555 .autonomous/opus55p2/final/RusMap-opus55-phase2-release-universal.apk.idsig
+
+Установленная версия 0.1.0 (RusMap-opus55-release-arm64.apk / RusMap-opus55-release-signed.apk в deliverables):
+versionCode 1, сертификат SHA-256 4f8a8c0ad6881bf753942f9269b5a17d4fbb7fed6c368266a9258389937a4a36 — тот же.
+
+=====================================================================================================================
+5. Эмулятор: итоговая debug-сборка (.autonomous/opus55p2/tools/visual3.sh … signals)
+=====================================================================================================================
+
+AVD rusmap_smoke_api36_phone (Android 16 ATD, x86_64, без трансляции ARM), -gpu swangle_indirect, 1080×2400.
+16:31:49 boot rusmap_smoke_api36_phone (swangle_indirect)
+16:33:48 booted; abilist=x86_64 nativebridge=0
+16:33:54 installed 3b9c2892: Success
+    versionCode=2 minSdk=26 targetSdk=37
+    versionName=0.2.0
+16:34:09 tap 'Далее' at 900 2274
+16:34:14 tap 'Далее' at 900 2274
+16:34:18 tap 'Начать' at 891 2274
+16:34:44 shot day-border-z3
+16:35:05 shot day-border-z4
+16:35:26 shot day-border-z6
+16:35:47 shot day-border-z9
+16:36:08 shot day-border-z12
+16:36:28 shot day-region-z9
+16:36:49 shot day-border-z14-narva
+16:37:31 shot day-osm-signals-z15
+16:37:56 shot day-osm-signals-z16
+16:38:19 shot day-osm-signals-z17
+16:38:44 shot day-osm-signals-z15-again
+16:39:11 shot day-osm-signals-moscow-z16
+16:39:34 shot day-osm-signals-moscow-z17
+16:39:55 shot day-before-live
+16:39:55 debug fake live signals flag set
+16:40:14 shot day-live-browse-1
+16:40:22 shot day-live-browse-2
+16:40:54 shot night-live-browse
+16:40:57 debug fake live signals flag removed
+16:41:35 shot night-border-z4
+16:41:56 shot night-border-z9
+16:42:17 shot night-border-z14-narva
+16:42:39 shot night-osm-signals-z17
+16:43:02 shot night-osm-signals-moscow-z17
+16:43:02 app alive pid 2759
+16:43:03 crash lines: 0, ANR/FATAL lines: 0
+16:43:03 done
+16:43:06 emulator stopped
+
+Узлы TalkBack (uiautomator dump):
+  day-osm-signals-z15-ui: узлов OSM 14, узлов таймеров 0, плашка debug False
+      «Светофор по данным OpenStreetMap, сигнал неизвестен, 55 м к северу от центра карты»
+      «Светофор по данным OpenStreetMap, сигнал неизвестен, 55 м к юго-западу от центра карты»
+  day-osm-signals-ui: узлов OSM 12, узлов таймеров 0, плашка debug False
+      «Светофор по данным OpenStreetMap, сигнал неизвестен, 55 м к северу от центра карты»
+      «Светофор по данным OpenStreetMap, сигнал неизвестен, 55 м к юго-западу от центра карты»
+  day-osm-signals-moscow-ui: узлов OSM 8, узлов таймеров 0, плашка debug False
+      «Светофор по данным OpenStreetMap, сигнал неизвестен, 35 м к юго-западу от центра карты»
+      «Светофор по данным OpenStreetMap, сигнал неизвестен, 55 м к югу от центра карты»
+  day-live-browse-1-ui: узлов OSM 1, узлов таймеров 8, плашка debug True
+      «Светофор по данным OpenStreetMap, сигнал неизвестен, 140 м к юго-западу от центра карты»
+      «Светофор, подъезд с юга: зелёный, 11 секунд»
+      «Светофор, подъезд с запада: красный, 16 секунд»
+      «Светофор, подъезд с севера: зелёный, 11 секунд»
+      «Светофор, подъезд с востока: красный, 16 секунд»
+  day-live-browse-2-ui: узлов OSM 1, узлов таймеров 8, плашка debug True
+      «Светофор по данным OpenStreetMap, сигнал неизвестен, 140 м к юго-западу от центра карты»
+      «Светофор, подъезд с юга: зелёный, 3 секунды»
+      «Светофор, подъезд с запада: красный, 8 секунд»
+      «Светофор, подъезд с севера: зелёный, 3 секунды»
+      «Светофор, подъезд с востока: красный, 8 секунд»
+  night-live-browse-ui: узлов OSM 1, узлов таймеров 8, плашка debug True
+      «Светофор по данным OpenStreetMap, сигнал неизвестен, 140 м к юго-западу от центра карты»
+      «Светофор, подъезд с юга: красный, 6 секунд»
+      «Светофор, подъезд с запада: зелёный, 1 секунда»
+      «Светофор, подъезд с севера: красный, 6 секунд»
+      «Светофор, подъезд с востока: зелёный, 1 секунда»
+
+=====================================================================================================================
+6. Эмулятор: обновление release 0.1.0 -> 0.2.0 (.autonomous/opus55p2/tools/update-test.sh)
+=====================================================================================================================
+
+16:43:11 boot rusmap_smoke_api36_phone (swangle_indirect)
+16:44:51 booted; abilist=x86_64 nativebridge=0
+16:45:00 previous release installed c894dfdd: Install command complete in 2761 ms
+    versionCode=1 minSdk=26 targetSdk=37
+    versionName=0.1.0
+16:45:17 tap 'Далее' at 900 2274
+16:45:21 tap 'Далее' at 900 2274
+16:45:25 tap 'Начать' at 891 2274
+16:45:51 shot before-day-border-z4
+16:46:12 shot before-day-border-z9
+16:46:42 shot before-night-border-z4
+16:47:15 shot before-seoul-station-z17
+16:47:17 update install 1b97123a: Serving... All files should be loaded. Notifying the device. Performing Incremental Install Success Install command complete in 1426 ms 
+    versionCode=2 minSdk=26 targetSdk=37
+    versionName=0.2.0
+    lastUpdateTime=2026-09-28 16:47:16
+      firstInstallTime=2026-09-28 16:44:59
+16:47:36 shot after-update-launch
+onboarding shown again: False
+static OSM light nodes: 12
+countdown nodes: 0
+debug banner: False
+16:48:03 shot release-osm-signals-moscow-z17
+16:48:27 shot after-day-border-z4
+16:48:48 shot after-day-border-z9
+16:49:18 shot after-night-border-z4
+16:49:31 tap 'Ещё' at 980 2337
+16:49:37 not found: 'Светофоры'
+16:49:42 shot release-settings-signals-1
+16:49:47 shot release-settings-signals-2
+16:49:53 shot release-settings-signals-3
+16:49:53 app alive pid 2418
+16:49:53 crash lines: 0, ANR/FATAL lines: 0
+16:49:53 done
+16:49:59 emulator stopped
+
+(Шаг «Ещё → Светофоры» в этом сценарии не нашёл пункт без прокрутки — экран настроек снят отдельно, раздел 7.)
+
+=====================================================================================================================
+7. Эмулятор: экран «Светофоры» в release без ключа (.autonomous/opus55p2/tools/settings-shots.sh)
+=====================================================================================================================
+
+16:50:04 boot rusmap_smoke_api36_phone (swangle_indirect)
+16:51:38 booted; abilist=x86_64 nativebridge=0
+16:51:43 installed 1b97123a: Install command complete in 2500 ms
+16:51:58 tap 'Далее' at 900 2274
+16:52:02 tap 'Далее' at 900 2274
+16:52:06 tap 'Начать' at 891 2274
+16:52:13 tap 'Ещё' at 980 2337
+16:52:20 not found: 'Светофоры'
+16:52:25 not found: 'Светофоры'
+16:52:30 tap 'Светофоры' at 266 1986
+16:52:35 shot settings-signals-1
+16:52:41 shot settings-signals-2
+16:52:46 shot settings-signals-3
+16:52:52 shot settings-signals-4
+16:53:09 shot settings-signals-night-1
+   Назад
+   Светофоры
+   Секунды не подключены: нужен ваш ключ API T-DATA (Сеул). Светофоры OpenStreetMap показываются и без ключа — без цвета и времени.
+   Показывать светофоры на карте
+   Положение светофоров берётся из OpenStreetMap и видно на крупном масштабе без маршрута и ключа. Цвет сигнала и секунды до смены требуют ключа T-DATA и есть только для перекрёстков C-ITS Сеула.
+   Обозначения
+   Светофор по данным OpenStreetMap: только положение, цвет и время неизвестны
+   Пример обозначения: красный, 12 секунд
+   Живые данные T-DATA: цвет текущей фазы и секунды до смены (только свежие данные)
+   При ведении по маршруту — только сигнал вашего подъезда к перекрёстку впереди. При просмотре карты — по кружку на каждый подъезд перекрёстка у центра карты, каждый у своего въезда (масштаб 16 и крупнее).
+   Таймер показывается только по свежим данным (не старше 5 с) и только для сигнала движения прямо. Если данные устарели, противоречат друг другу или фаза закончилась, таймер исчезает — следующая фаза не предсказывается.
+   Таймеры светофоров — справочная информация из открытых данных C-ITS. Данные могут запаздывать, прерываться или не совпадать с фактическим сигналом. Всегда ориентируйтесь на светофор перед вами, дорожные знаки и обстановку и не отвлекайтесь на экран во время движения.
+   Источник данных
+   Карта
+   Маршрут
+   Транспорт
+   Избранное
+   Ещё
+   Светофоры OpenStreetMap (Overpass API)
+   Светофоры: © участники OpenStreetMap (ODbL), Overpass API
+   Только положение светофоров, без цвета и времени. Запрашиваются тайлами на крупном масштабе (от 15), с паузой после движения карты, не чаще 1 запроса в 5 секунд; хранятся на устройстве неделю. Покрытие зависит от разметки OpenStreetMap.
+   Сигналы светофоров Сеула (T-DATA, C-ITS)
+   Сигналы светофоров: Seoul T-DATA (서울교통빅데이터플랫폼), CC BY
+   Нужен собственный бесплатный ключ T-DATA (ввод в «Ещё → Светофоры»). Ключ разработки — 1 000 запросов в сутки, рабочий — 100 000; один запрос — один перекрёсток: впереди при ведении или у центра карты при просмотре (масштаб 16+). Покрытие — перекрёстки C-ITS Сеула. Данные справочные: возможны задержки и перерывы, таймер показывается только по свежим данным.
+   Ключ не задан.
+   Ключ API T-DATA
+   Бесплатный ключ: t-data.seoul.go.kr → регистрация Seoul → заявка на наборы 10381 и 10121. Ключ не попадает в резервные копии и экспорт.
+   Сохранить ключ
+   Суточный лимит ключа
+   Ключ разработки: 1 000 запросов в сутки
+   Рабочий ключ: 100 000 запросов в сутки
+   Один запрос — один перекрёсток (впереди при ведении или у центра карты при просмотре), не чаще раза в 3 с. Запросы прекращаются до исчерпания лимита и возобновляются в полночь по корейскому времени.
+16:53:09 app alive pid 1803
+16:53:09 crash lines: 0, ANR/FATAL lines: 0
+16:53:09 done
+16:53:12 emulator stopped
+
+
+=====================================================================================================================
+8. Общий smoke-тест устройства: ./scripts/device-smoke.sh --apk <итоговый debug>
+=====================================================================================================================
+
+INFO  APK sha256 3b9c289228e12ec21863c6cb1487463aac0152693ede9da2650bdbc89c6a86d0, 52466592 байт
+PASS  статическая проверка APK (apk-verify.txt)
+PASS  Android загрузился за 125 с
+INFO  устройство: Android 16 (API 36), x86_64, экран 1080x2400, 420 dpi
+PASS  APK установлен через adb
+PASS  am start com.alex.rusmap/.MainActivity: TotalTime: 2120
+PASS  запуск: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  запуск: процесс приложения жив
+PASS  запуск: в logcat нет FATAL EXCEPTION/ANR приложения
+PASS  первый запуск: русский онбординг показан
+PASS  главный экран: карта и строка поиска на русском
+PASS  телефон: одна панель, поиск поверх карты — поле поиска x 169–631, карта x 0–1080 px
+PASS  карта: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  карта: процесс приложения жив
+PASS  карта: в logcat нет FATAL EXCEPTION/ANR приложения
+PASS  диплинк rusmap://place открыл карточку места
+PASS  диплинк: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  диплинк: процесс приложения жив
+PASS  диплинк: в logcat нет FATAL EXCEPTION/ANR приложения
+PASS  поиск «аптека»: места рядом с картой найдены (публичный Nominatim ответил)
+PASS  поиск: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  поиск: процесс приложения жив
+PASS  поиск: в logcat нет FATAL EXCEPTION/ANR приложения
+PASS  маршрут построен (публичный OSRM ответил), кнопка «Начать навигацию» показана
+PASS  живая навигация запущена, режим подписан как навигация по GPS
+PASS  навигация получает местоположение эмулятора: «Осталось 5 м · < 1 мин»
+PASS  навигация: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  навигация: процесс приложения жив
+PASS  навигация: в logcat нет FATAL EXCEPTION/ANR приложения
+PASS  офлайн-пакет MBTiles подключён: баннер пакета показан
+PASS  атрибуция пакета показана вместо обычной
+PASS  офлайн-пакет: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  офлайн-пакет: процесс приложения жив
+PASS  офлайн-пакет: в logcat нет FATAL EXCEPTION/ANR приложения
+PASS  итог: com.alex.rusmap/.MainActivity в состоянии RESUMED (dumpsys)
+PASS  итог: процесс приложения жив
+PASS  итог: в logcat нет FATAL EXCEPTION/ANR приложения
+RESULT PASS
+smoke-exit=0
+Итого: PASS 35, FAIL 0; снимки и logcat — .autonomous/device-smoke/20260928T075317Z-phone/
+
+=====================================================================================================================
+9. Ревью
+=====================================================================================================================
+
+Собственное — см. implementation_report_ru.md, раздел 4.
+Независимое №1 (весь дифф фазы 2): обязательное — тест подключения резервных серверов Overpass в ProviderRegistry
+  (добавлен: ProviderRegistrySignalsTest); желательные учтены (отрисовка по масштабу, описания TalkBack с расстоянием и
+  направлением, граница 6/7 тайлов, проверка на устройстве).
+Независимое №2 (правки после №1): обязательных замечаний нет; возвращён тест «при ведении без курса ничего не
+  запрашивается», уточнён комментарий к радиусу кластера.
