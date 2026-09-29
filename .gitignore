@@ -10,6 +10,7 @@ captures/
 *.aab
 *.ap_
 *.dex
+*.idsig
 
 # IDEs
 .idea/
@@ -33,5 +34,6 @@ Thumbs.db
 /watchdog.py
 /PHASE2_REQUEST.md
 /hourly_report.py
+/.rusmap_*_watchdog/
 __pycache__/
 *.pyc
